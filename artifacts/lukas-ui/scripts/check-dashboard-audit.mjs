@@ -39,7 +39,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
       else data=memories.filter(m=>!u.searchParams.get('search')||m.content.includes(u.searchParams.get('search')));
     }else if(/^\/api\/lukas\/memories\/\d+$/.test(path)){const i=memories.findIndex(m=>m.id===Number(path.split('/').at(-1)));if(method==='DELETE'&&i>=0)memories.splice(i,1);return route.fulfill({status:204});}
     else if(path==='/api/lukas/goals'){
-      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',createdAt:stamp,updatedAt:stamp,doneWhen:'',evidence:'',planText:null,nextRun:null,lastRun:null,running:false};goals.push(data);}else data=goals;
+      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',origin:'operator',steps:[],questions:[],createdAt:stamp,updatedAt:stamp,doneWhen:'',evidence:'',planText:null,nextRun:null,lastRun:null,running:false};goals.push(data);}else data=goals;
     }else if(/^\/api\/lukas\/goals\/\d+$/.test(path)){const i=goals.findIndex(g=>g.id===Number(path.split('/').at(-1)));if(method==='DELETE'){goals.splice(i,1);return route.fulfill({status:204});}data=Object.assign(goals[i],req.postDataJSON());}
     else if(/^\/api\/lukas\/goals\/\d+\/reports$/.test(path)||['/api/lukas/agents','/api/lukas/groups'].includes(path))data=[];
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];

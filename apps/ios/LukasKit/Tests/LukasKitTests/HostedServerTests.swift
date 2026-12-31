@@ -31,6 +31,18 @@ struct GoogleSignInTests {
         #expect(GoogleSignIn(client: "a b.apps.googleusercontent.com", nonce: "n") == nil)
     }
 
+    @Test func xIsAskedForTheNameOnlyAndReturnsOverTheServer() throws {
+        let x = XSignIn(.init(client: "x-client-0123", redirect: "https://lukas.example.com/api/cloud/x/callback"))
+        let items = try #require(URLComponents(url: x.url, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+        #expect(x.url.host() == "x.com" && query["redirect_uri"] == "https://lukas.example.com/api/cloud/x/callback" && query["scope"] == "tweet.read users.read")
+        #expect(x.verifier.count == 43 && query["code_challenge"]?.count == 43 && query["code_challenge"] != x.verifier)
+        let state = try #require(query["state"])
+        #expect(try x.code(in: #require(URL(string: "lukas://x?state=\(state)&code=c%2F1"))) == "c/1")
+        #expect(throws: LukasError.notLukas) { try x.code(in: #require(URL(string: "lukas://x?state=other&code=1"))) }
+        #expect(throws: CancellationError.self) { try x.code(in: #require(URL(string: "lukas://x?state=\(state)&error=access_denied"))) }
+    }
+
     @Test func theFingerprintIsTheOneOfTheServer() {
         // The example of FIPS 180-2.
         #expect(Fingerprint.hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -58,7 +70,7 @@ struct HostedServer {
 
     @Test func whatIsOnOfferNeedsNoAccount() async throws {
         let offer = try await service().offer()
-        #expect(offer.signIn.email && offer.signIn.apple && offer.signIn.guest == 2 && offer.signIn.google == nil && !offer.signIn.isEmpty)
+        #expect(offer.signIn.email && offer.signIn.apple && offer.signIn.guest == 2 && offer.signIn.google == nil && offer.signIn.x == nil && !offer.signIn.isEmpty)
         #expect(offer.plans.map(\.name) == ["free", "pro", "max"])
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
@@ -66,6 +78,20 @@ struct HostedServer {
         #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10 && offer.plans.map(\.searches) == [0, 300, 500])
         #expect(offer.plans.allSatisfy { $0.computer == false }, "no computers are connected to this test service")
         #expect(try await service().nonce().count > 20)
+    }
+
+    /// The start page shows the ways in at once, before the server has answered again.
+    @Test func theOfferCanBeKept() async throws {
+        let offer = try await service().offer()
+        #expect(try JSONDecoder().decode(LukasCloud.Offer.self, from: JSONEncoder().encode(offer)) == offer)
+    }
+
+    @Test func aKeyOfOnesOwnIsLookedAtBeforeItIsKept() async throws {
+        let cloud = try service(await signIn("schluessel@example.com").token)
+        #expect(try await cloud.account().ownKeys == [])
+        await #expect(throws: LukasError.server(status: 422, message: "Das sieht nicht nach einem API-Schlüssel von OpenAI aus. Kopiere ihn bitte vollständig.")) { _ = try await cloud.save(key: "hallo", of: .openai) }
+        #expect(try await cloud.ownKeys().isEmpty)
+        #expect(try await cloud.removeKey(of: .anthropic).isEmpty)
     }
 
     @Test func aWrongCodeSaysSo() async throws {

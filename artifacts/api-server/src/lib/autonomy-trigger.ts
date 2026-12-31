@@ -64,7 +64,7 @@ async function loadStand(): Promise<void> {
  */
 async function worldview(): Promise<{ signatur: string; teile: Record<string, string> }> {
   const [goals, approvalsValue, notificationsRows] = await Promise.all([
-    db.select().from(goalsTable).where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent))),
+    db.select().from(goalsTable).where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent), isNull(goalsTable.schritte))),
     db.select().from(approvals).where(inArray(approvals.status, ["pending", "allowed"])),
     db.select().from(notifications).where(eq(notifications.status, "erledigt")),
   ]);

@@ -9,19 +9,22 @@ import FoundationNetworking
 /// The chat itself speaks the language of `HTTPLukas`.
 public final class LukasCloud: Sendable {
     /// What can be used without an account. The app shows nothing the server does not offer.
-    public struct Offer: Decodable, Equatable, Sendable {
-        public struct SignIn: Decodable, Equatable, Sendable {
+    public struct Offer: Codable, Equatable, Sendable {
+        public struct SignIn: Codable, Equatable, Sendable {
+            /// The client of this service at X, and where X sends the browser back to.
+            public struct X: Codable, Equatable, Sendable { public var client: String; public var redirect: String }
             public var apple: Bool
             /// The Google client of this app. nil: Google is not offered.
             public var google: String?
+            public var x: X?
             public var email: Bool
             /// Whether somebody can invite others here. Then there is a place for a code.
             public var invite: Bool?
             /// Questions without signing in, once per device.
             public var guest: Int?
-            public var isEmpty: Bool { !apple && google == nil && !email }
+            public var isEmpty: Bool { !apple && google == nil && x == nil && !email }
         }
-        public struct Plan: Decodable, Equatable, Identifiable, Sendable {
+        public struct Plan: Codable, Equatable, Identifiable, Sendable {
             public var name: String
             public var title: String
             public var products: [String]
@@ -75,6 +78,8 @@ public final class LukasCloud: Sendable {
         public var owner: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
+        /// The AI providers this account pays itself, the one in use first. nil: this service keeps no keys.
+        public var ownKeys: [String]?
         /// The computer he has used for this person so far.
         public var computer: Computer?
         /// Questions left without signing in. nil: not a guest.
@@ -82,6 +87,18 @@ public final class LukasCloud: Sendable {
         /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
         public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
+    }
+    /// A key of one's own. The key itself never comes back, only its last four characters.
+    public struct OwnKey: Decodable, Equatable, Identifiable, Sendable {
+        public enum Provider: String, Decodable, Sendable, CaseIterable {
+            case openai, anthropic
+            public var name: String { self == .openai ? "OpenAI" : "Anthropic" }
+            /// Where one makes a key.
+            public var page: URL { URL(string: self == .openai ? "https://platform.openai.com/api-keys" : "https://platform.claude.com/settings/keys")! }
+        }
+        public var provider: Provider
+        public var hint: String
+        public var id: Provider { provider }
     }
     public struct Standing: Decodable, Equatable, Sendable { public var plan: String; public var title: String; public var until: Date? }
     /// What somebody says about themselves. An empty text takes an earlier answer back.
@@ -217,6 +234,9 @@ public final class LukasCloud: Sendable {
     public func signIn(google token: String, nonce: String) async throws -> Entry {
         try await enter("google", ["token": token, "nonce": nonce])
     }
+    public func signIn(x code: String, verifier: String) async throws -> Entry {
+        try await enter("x", ["code": code, "verifier": verifier])
+    }
     public func sendCode(to email: String) async throws { _ = try await line.call("POST", "/cloud/sign-in/email", body: ["email": email]) }
     public func signIn(email: String, code: String, ticket: String? = nil) async throws -> Entry {
         var body = ["email": email, "code": code]
@@ -257,6 +277,17 @@ public final class LukasCloud: Sendable {
     /// For somebody who already has an account.
     public func redeem(invite code: String) async throws { _ = try await line.call("POST", "/cloud/invite", body: ["code": code]) }
 
+    // MARK: Keys of one's own
+
+    public func ownKeys() async throws -> [OwnKey] { try await line.get("/cloud/keys") }
+    /// The service asks the provider whether the key is valid. That costs nothing.
+    public func save(key: String, of provider: OwnKey.Provider) async throws -> [OwnKey] {
+        try ServerLine.decoded([OwnKey].self, await line.call("PUT", "/cloud/keys/\(provider.rawValue)", body: ["key": key]))
+    }
+    public func removeKey(of provider: OwnKey.Provider) async throws -> [OwnKey] {
+        try ServerLine.decoded([OwnKey].self, await line.call("DELETE", "/cloud/keys/\(provider.rawValue)"))
+    }
+
     // MARK: Getting to know each other
 
     public func introduce(_ person: Introduction) async throws {
@@ -273,17 +304,25 @@ public final class LukasCloud: Sendable {
     }
     /// What the person has confirmed.
     /// The server may skip duplicates and facts that do not fit. Only report confirmed additions.
-    public func importMemories(_ draft: MemoryDraft) async throws -> Int {
-        let facts = draft.selection
-        guard !facts.isEmpty else { return 0 }
+    /// A long list goes in parts, and after each he says how many he has seen.
+    public func importMemories(_ draft: MemoryDraft, sent: @MainActor (Int) -> Void = { _ in }) async throws -> Int {
         struct Reply: Decodable { let saved: Int }
-        let data = try await line.call("POST", "/cloud/facts", body: ["facts": facts])
-        let saved = try ServerLine.decoded(Reply.self, data).saved
-        guard (0...facts.count).contains(saved) else { throw LukasError.notLukas }
+        var saved = 0, seen = 0
+        for part in draft.parts {
+            let new = try ServerLine.decoded(Reply.self, await line.call("POST", "/cloud/facts", body: ["facts": part])).saved
+            guard (0...part.count).contains(new) else { throw LukasError.notLukas }
+            saved += new
+            seen += part.count
+            await sent(seen)
+        }
         return saved
     }
 
-    public func remember(_ facts: [String]) async throws { _ = try await line.call("POST", "/cloud/facts", body: ["facts": facts]) }
+    public func remember(_ facts: [String]) async throws {
+        for start in stride(from: 0, to: facts.count, by: MemoryDraft.part) {
+            _ = try await line.call("POST", "/cloud/facts", body: ["facts": Array(facts[start..<min(start + MemoryDraft.part, facts.count)])])
+        }
+    }
 
     // MARK: Invitations, only for the owner
 

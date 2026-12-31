@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { approvalTraits, type ApprovalTraits } from "./approval-traits";
 import { APPROVAL_REVISION } from "./approval-revision";
 export { APPROVAL_REVISION };
 import { noticeIsStale } from "./notification-status";
@@ -35,7 +36,7 @@ export type PendingApproval = {
   riskTier: string;
   argumentsPreview: string;
   expiresAt: string;
-};
+} & ApprovalTraits;
 
 export type Pending = {
   meldungen: PendingNotice[];
@@ -82,6 +83,7 @@ export async function pending(nowValue = Date.now()): Promise<Pending> {
       tool: a.tool,
       riskTier: a.riskTier,
       argumentsPreview: a.argumentsPreview,
+      ...approvalTraits(a),
       expiresAt: a.expiresAt.toISOString(),
     })),
     /*

@@ -280,7 +280,9 @@ jobs:
       - name: List of chats on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: node artifacts/api-server/scripts/check-chats-sql.mjs
+        run: |
+          node artifacts/api-server/scripts/check-chats-sql.mjs
+          node artifacts/api-server/scripts/check-log-retention-sql.mjs
 
       - name: Goals, agents and groups on PostgreSQL
         env:
@@ -417,7 +419,7 @@ jobs:
         working-directory: services/browser
         run: |
           npm ci --ignore-scripts --no-audit
-          node --test --test-concurrency=1 test.mjs film.test.mjs wallet-security.test.mjs wallet-guards.test.mjs
+          node --test --test-concurrency=1 test.mjs film.test.mjs wallet-security.test.mjs wallet-guards.test.mjs guard.test.mjs
 
       - name: Local reviewer demo with real policy and synthetic checkout
         run: node --test scripts/approval-demo/demo.test.mjs

@@ -18,7 +18,7 @@ import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
-import { prefixChange, withLaterTools, withoutLaterTools } from "./request-prefix";
+import { prefixChange, withLaterEffort, withLaterTools, withoutLaterEffort, withoutLaterTools } from "./request-prefix";
 import { COMPACTION_BATCH, compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
@@ -100,6 +100,12 @@ type CallInput = {
    * models never receive them). Never set together with `tools`.
    */
   idleTools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  /**
+   * Names of the tools every conversation of this channel has. They stand in front of the
+   * instructions, the others behind them, so that all conversations read the same beginning from the
+   * cache (GPT-5.6 and later).
+   */
+  sharedTools?: readonly string[];
   maxTokens?: number;
   /*
    * Directs similar requests to the same machine so that the cache can reach at all. per
@@ -593,6 +599,9 @@ const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.
 /** Set once a gateway in front of OpenAI has refused the cache fields; later calls leave them out. */
 let boundariesRefused = false;
 let laterToolsRefused = false;
+let laterEffortRefused = false;
+/** The level can be changed inside the history since GPT-6. */
+const effortCanFollow = (model: string) => !laterEffortRefused && /^gpt-[6-9]/.test(model);
 const cacheBoundaries = (model: string) => !boundariesRefused && supportsCacheBoundaries(model);
 
 function usesIdleTools(input: CallInput): boolean {
@@ -640,7 +649,13 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
   recordToolSchema(tools);
-  if (boundaries && !laterToolsRefused) ({ tools, input: request.input } = withLaterTools(`${request.model}|${request.prompt_cache_key}`, tools, request.input));
+  const space = `${request.model}|${request.prompt_cache_key}`;
+  if (boundaries && !laterToolsRefused) ({ tools, input: request.input } = withLaterTools(space, tools, request.input, input.sharedTools));
+  if (boundaries && effort && tools.length && effortCanFollow(input.route.model)) {
+    const kept = withLaterEffort(space, effort, request.input);
+    request.reasoning = { effort: kept.effort };
+    request.input = kept.input;
+  }
   if (tools.length) request.tools = tools;
   if (boundaries) {
     const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle, input.growingText);
@@ -684,12 +699,15 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     // Refused for its form: nothing was computed or billed, so the same request may be sent plainly.
     if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400) throw err;
     const refused = String((err as Error)?.message ?? "");
-    const marks = /prompt_cache_(options|breakpoint)/.test(refused), later = /additional_tools/.test(refused);
-    if (!marks && !later) throw err;
-    if (marks) boundariesRefused = true; else laterToolsRefused = true;
-    logger.warn({ model: request.model, field: marks ? "boundaries" : "later tools" }, "Newer cache field refused, continuing without it");
+    const marks = /prompt_cache_(options|breakpoint)/.test(refused), later = /additional_tools/.test(refused), level = /configuration_update/.test(refused);
+    if (!marks && !later && !level) throw err;
+    if (marks) boundariesRefused = true;
+    if (later) laterToolsRefused = true;
+    if (level) laterEffortRefused = true;
+    logger.warn({ model: request.model, field: marks ? "boundaries" : later ? "later tools" : "later effort" }, "Newer cache field refused, continuing without it");
     if (input.attemptLimit) throw err;
-    return send(marks ? withoutLaterTools(withoutCacheBoundaries(request)) : withoutLaterTools(request));
+    // Sent once more in the plainest form, so that a second refusal cannot follow.
+    return send(withoutLaterEffort(withoutLaterTools(marks ? withoutCacheBoundaries(request) : request)));
   });
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
@@ -1227,7 +1245,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     // budget on its own. The hold uses the exact messages of this route.
     const fund = async (limit: number) => {
       if (!fromWorkBudget) return;
-      prepared.workCharge = await reserveWork(route,
+      prepared.workCharge = await reserveWork(route.provider === "local" ? { ...route, base } : route,
         estimateTokens({ messages: prepared.messages, tools: declared }) + (input.webSearch ? WEB_SEARCH_INPUT_TOKENS : 0), limit,
         input.webSearch ? WEB_SEARCHES_PER_CALL * WEB_SEARCH_USD : 0).catch(err => {
         logger.warn({ err }, "Work budget not readable");
@@ -1334,8 +1352,11 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (route === mainRoute) primaryError = err;
       const unavailable = isModelUnavailable(err);
       if (route.base) fastServerFailed(route.base, route.model, err);
-      else if (unavailable) markModelBroken(route, err);
-      logger.warn({ err, ...route }, "Lukas provider call failed");
+      // What a customer's own key may not use says nothing about the shared one, and the provider can repeat
+      // that customer's words in its error.
+      else if (unavailable && !input.providerKey) markModelBroken(route, err);
+      if (input.providerKey) logger.warn({ provider: route.provider, model: route.model, status: (err as { status?: unknown })?.status }, "Call with a customer's own key failed");
+      else logger.warn({ err, ...route }, "Lukas provider call failed");
       // Auth/budget/rate limit/payload error does not solve a model change. An own server further down
       // needs neither that key nor that balance.
       if (route.provider === "openai" && !unavailable && !routes.slice(index + 1).some((next) => next.base)) throw primaryError ?? err;

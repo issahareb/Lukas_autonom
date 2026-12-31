@@ -70,12 +70,22 @@ final class ServerLine: Sendable {
     }
 }
 
+/// The chat that was read last, with the server's mark for exactly this state.
+private final class OpenedChat: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: (mark: String, detail: ConversationDetail)?
+
+    func read(_ id: Int) -> (mark: String, detail: ConversationDetail)? { lock.withLock { last?.detail.id == id ? last : nil } }
+    func keep(_ detail: ConversationDetail, mark: String?) { lock.withLock { last = mark.map { ($0, detail) } } }
+}
+
 /// The user's own Lukas, over the same private API the dashboard uses. The hosted Lukas speaks it
 /// too: there the code is the session of the account.
 public final class HTTPLukas: LukasService {
     public var address: ServerAddress { line.address }
     public var isDemo: Bool { false }
     private let line: ServerLine
+    private let opened = OpenedChat()
     private var transport: Transport { line.transport }
 
     /// `zone` only for the hosted Lukas. A server of one's own knows where its owner lives.
@@ -94,14 +104,20 @@ public final class HTTPLukas: LukasService {
     private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T { try ServerLine.decoded(type, data) }
 
     /// A personal server stores reviewed facts as external memories with their source.
-    public func importMemories(_ draft: MemoryDraft, from source: OtherAI) async throws -> Int {
-        let entries = draft.selection.map { ["inhalt": $0, "kategorie": "personal"] }
-        guard !entries.isEmpty else { return 0 }
+    /// It takes a long list in parts and says after each how many it has seen.
+    public func importMemories(_ draft: MemoryDraft, from source: OtherAI, sent: @MainActor (Int) -> Void = { _ in }) async throws -> Int {
         let provider = source.name?.lowercased() ?? "sonstige"
         struct Reply: Decodable { let gespeichert: Int }
-        let data = try await call("POST", "/lukas/erinnerungen/import", body: ["eintraege": entries, "anbieter": provider])
-        let saved = try decoded(Reply.self, data).gespeichert
-        guard (0...entries.count).contains(saved) else { throw LukasError.notLukas }
+        var saved = 0, seen = 0
+        for part in draft.parts {
+            let entries = part.map { ["inhalt": $0, "kategorie": "personal"] }
+            let data = try await call("POST", "/lukas/erinnerungen/import", body: ["eintraege": entries, "anbieter": provider])
+            let new = try decoded(Reply.self, data).gespeichert
+            guard (0...entries.count).contains(new) else { throw LukasError.notLukas }
+            saved += new
+            seen += part.count
+            await sent(seen)
+        }
         return saved
     }
 
@@ -109,7 +125,9 @@ public final class HTTPLukas: LukasService {
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
     public func wear(accent hex: UInt32) async throws { _ = try await call("PUT", "/lukas/betrieb", body: ["farbe": Accent.text(hex)]) }
+    public func comfort() async throws -> LukasStatus.Feeling? { try JSONDecoder().decode(LukasStatus.Feeling.self, from: try await call("POST", "/lukas/comfort")) }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
+    public func startHints() async throws -> StartHints { try await get("/lukas/prompt-suggestions") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 
     public func providers() async throws -> [AIProvider] {
@@ -171,12 +189,18 @@ public final class HTTPLukas: LukasService {
     public func goals() async throws -> [Goal] { try await get("/lukas/goals") }
     public func reports(goal: Int) async throws -> [GoalReport] { try await get("/lukas/goals/\(goal)/reports") }
     public func save(goal: GoalDraft, as id: Int?) async throws -> Goal {
-        try decoded(Goal.self, await call(id == nil ? "POST" : "PATCH", "/lukas/goals" + (id.map { "/\($0)" } ?? ""), body: goal.body()))
+        var body = goal.body()
+        // A new goal begins at once. One with a rhythm begins at its time.
+        if id == nil, goal.plan == nil { body["start"] = true }
+        return try decoded(Goal.self, await call(id == nil ? "POST" : "PATCH", "/lukas/goals" + (id.map { "/\($0)" } ?? ""), body: body))
     }
     public func move(goal: Int, _ step: GoalStep) async throws -> Goal {
         try decoded(Goal.self, await call("PATCH", "/lukas/goals/\(goal)", body: ["status": step.status]))
     }
     public func run(goal: Int) async throws -> Goal { try decoded(Goal.self, await call("POST", "/lukas/goals/\(goal)/run")) }
+    public func answer(goal: Int, _ answers: [String]) async throws -> Goal {
+        try decoded(Goal.self, await call("POST", "/lukas/goals/\(goal)/answers", body: ["answers": answers]))
+    }
     public func delete(goal: Int) async throws { _ = try await call("DELETE", "/lukas/goals/\(goal)") }
     public func agents() async throws -> [Agent] { try await get("/lukas/agents") }
 
@@ -209,7 +233,18 @@ public final class HTTPLukas: LukasService {
         try decoded(Conversation.self, await call("POST", "/anthropic/conversations", body: ["title": title]))
     }
 
-    public func conversation(_ id: Int) async throws -> ConversationDetail { try await get("/anthropic/conversations/\(id)") }
+    /// While Lukas works the app asks every few seconds. A server that sees nothing new says so without sending the chat again.
+    public func conversation(_ id: Int) async throws -> ConversationDetail {
+        var request = request("GET", "/anthropic/conversations/\(id)")
+        let before = opened.read(id)
+        if let before { request.setValue(before.mark, forHTTPHeaderField: "If-None-Match") }
+        let (head, data) = try await transport.load(request, limit: 24 * 1024 * 1024)
+        if head.statusCode == 304, let before { return before.detail }
+        try ServerLine.check(head, data)
+        let detail = try decoded(ConversationDetail.self, data)
+        opened.keep(detail, mark: head.value(forHTTPHeaderField: "ETag"))
+        return detail
+    }
     public func deleteConversation(_ id: Int) async throws { _ = try await call("DELETE", "/anthropic/conversations/\(id)") }
     public func see(message: Int, in conversation: Int) async throws {
         _ = try await call("POST", "/anthropic/conversations/\(conversation)/seen", body: ["messageId": message])
@@ -218,7 +253,7 @@ public final class HTTPLukas: LukasService {
     public func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error> {
         var body: [String: Any] = [
             "content": message.text, "attachmentIds": message.approval == nil ? message.attachments : [Int](),
-            "sprache": message.language, "frontier": true,
+            "sprache": message.language, "frontier": true, "grafiken": true,
         ]
         if let approval = message.approval { body["freigabe"] = approval }
         if let notice = message.notice { body["meldung"] = notice }

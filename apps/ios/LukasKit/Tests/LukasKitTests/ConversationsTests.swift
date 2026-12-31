@@ -36,6 +36,24 @@ import Testing
         #expect(list.rows.first?.id == chat.conversationId, "the newest message comes first")
     }
 
+    @Test func aShortLookShowsTheEndAndMarksNothing() async {
+        let service = DemoLukas(language: "en", pace: 0), list = ConversationsModel(service: service)
+        await list.load()
+        guard let new = list.rows.first(where: \.isUnread) else { Issue.record("the demo has a new answer"); return }
+        let last = await list.peek(new, 2), whole = try? await service.conversation(new.id)
+        #expect(last?.isEmpty == false && last?.last?.id == whole?.messages.last?.id && (last?.count ?? 9) <= 2)
+        await list.load()
+        #expect(list.news == 1, "a look is not reading")
+        var gone = new
+        gone.id = -1
+        #expect(await list.peek(gone) == nil)
+        // The end of a long text begins with a paragraph, and never in the middle of code.
+        let long = String(repeating: "word ", count: 500)
+        #expect(ConversationsModel.end(of: "short") == "short")
+        #expect(ConversationsModel.end(of: long + "\n\nThe end.") == "The end.")
+        #expect(ConversationsModel.end(of: "```\n" + long + "\n\nlet a = 1\n```").hasPrefix("…"))
+    }
+
     @Test func groupsByAge() async {
         let now = Date(timeIntervalSince1970: 1_798_632_000)
         var calendar = Calendar(identifier: .gregorian)

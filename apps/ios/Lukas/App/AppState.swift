@@ -33,7 +33,9 @@ final class AppState {
     static let hosted: ServerAddress? = {
         var name = Bundle.main.object(forInfoDictionaryKey: "LukasCloud") as? String ?? ""
         #if DEBUG
+        // "off" tries the app out without accounts.
         name = UserDefaults.standard.string(forKey: "LukasCloud") ?? name
+        if name == "off" { return nil }
         #endif
         return try? ServerAddress(name)
     }()
@@ -48,6 +50,8 @@ final class AppState {
     /// nil at the hosted Lukas, which has jobs instead.
     private(set) var goals: GoalsModel?
     private(set) var providers: [AIProvider] = []
+    /// For the start page.
+    private(set) var hints: [StartHint] = []
     /// AI providers that joined after the user agreed. No message leaves before a new yes.
     private(set) var newProviders: [AIProvider] = []
     private(set) var isLocked = false
@@ -63,8 +67,9 @@ final class AppState {
     private(set) var jobs: [LukasCloud.Job] = []
     /// Jobs with a result that was not opened yet.
     var news: Int { jobs.count { $0.news > 0 } }
-    /// How one can sign in there and which plans exist.
+    /// How one can sign in there and which plans exist. The last answer is kept, so that the start page is complete at once.
     private(set) var offer: LukasCloud.Offer?
+    @ObservationIgnored private var offerIsNew = false
     let shop = Shop()
     let brain = BrainModel()
     var showsPlans = false
@@ -77,6 +82,8 @@ final class AppState {
     private(set) var webTool = Tool.studio
     /// The side bar with every conversation.
     var showsChats = false
+    /// How far a finger has pulled it in, from 0 to 1. Nothing while no finger does.
+    var chatsPull: Double?
     var showsTools = false
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
@@ -125,6 +132,7 @@ final class AppState {
 
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-LukasStartFresh") {
+            defaults.removeObject(forKey: "offer")
             forget()
         } else if arguments.contains("-LukasDemo") {
             startDemo()
@@ -135,6 +143,7 @@ final class AppState {
             start(service, at: address, cloud: defaults.bool(forKey: "hosted") ? LukasCloud(address: address, token: code, language: AppLanguage.code) : nil)
             isLocked = locksWithFaceID
         }
+        offer = defaults.data(forKey: "offer").flatMap { try? JSONDecoder().decode(LukasCloud.Offer.self, from: $0) }
     }
 
     var isDemo: Bool { service?.isDemo == true }
@@ -225,8 +234,11 @@ final class AppState {
     }
 
     func loadOffer() async throws {
-        guard offer == nil, let address = Self.hosted else { return }
-        offer = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        guard !offerIsNew, let address = Self.hosted else { return }
+        let now = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        offerIsNew = true
+        if now != offer { withAnimation(.smooth) { offer = now } }
+        defaults.set(try? JSONEncoder().encode(now), forKey: "offer")
     }
 
     /// The user has seen who receives the messages and agreed.
@@ -254,7 +266,8 @@ final class AppState {
             Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
         }
         // Whoever came by invitation and signs in now gets a session of the new way in.
-        if let before, candidate.account != nil { Task { try? await before.signOut() } }
+        // And whoever moves to a server of their own leaves no open session behind.
+        if let before { Task { try? await before.signOut() } }
         return true
     }
 
@@ -280,6 +293,7 @@ final class AppState {
         inbox = InboxModel(service: service)
         conversations = ConversationsModel(service: service)
         goals = cloud == nil ? GoalsModel(service: service) : nil
+        hints = []
         waitingRoom = WaitingRoom()
         chat = newModel(service)
         isSignedOut = false
@@ -288,6 +302,7 @@ final class AppState {
         signIn = nil
         tab = .chat
         showsChats = false
+        chatsPull = nil
     }
 
     private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
@@ -463,6 +478,31 @@ final class AppState {
         chat?.send()
     }
 
+    /// Asked whenever the start page opens. The hosted Lukas has nothing of this kind; the app knows enough there.
+    func readHints() async {
+        guard let service, !service.isDemo, !isHosted else { return }
+        for round in 0..<2 {
+            guard let found = try? await service.startHints(), !Task.isCancelled, service === self.service else { return }
+            withAnimation(.smooth) { hints = found.suggestions }
+            guard found.pending, round == 0 else { return }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    /// The file waits in a new conversation. The person sends it.
+    func give(_ file: FileToSend, saying text: String) {
+        open(nil)
+        chat?.draft = text
+        Task { [chat] in await chat?.attach([file]) }
+    }
+
+    func ask(about goal: Goal) {
+        open(nil)
+        chat?.draft = t("Explain your goal “\(goal.title)” (no. \(goal.id)) to me in simple words: where does it come from, what do I get out of it, what have you done so far, and do I still need it?",
+                        "Erkläre mir dein Ziel „\(goal.title)“ (Nr. \(goal.id)) in einfachen Worten: Woher kommt es, was habe ich davon, was hast du schon gemacht und brauche ich es noch?")
+        chat?.send()
+    }
+
     func open(_ url: URL) {
         switch url.host()?.lowercased() {
         // A link can come from anyone. It only fills in the fields, the user connects.
@@ -489,7 +529,7 @@ final class AppState {
         if await Self.isOwner(t("Open L.U.K.A.S.", "L.U.K.A.S. öffnen")) { isLocked = false }
     }
 
-    /// Money, messages to others and access data ask for the owner of the phone once more.
+    /// Money, contracts, access data and deleting ask for the owner of the phone once more. A tap is enough for the rest.
     func mayDecide(_ approval: Approval) async -> Bool {
         guard confirmsWithFaceID, approval.isSensitive, !isDemo else { return true }
         return await Self.isOwner(ToolLabels.label(approval.tool, .request, language: AppLanguage.code))

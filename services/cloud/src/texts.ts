@@ -45,6 +45,13 @@ const de = {
   freePot: "Heute haben sehr viele Menschen den kostenlosen Lukas benutzt, das Tagesbudget ist aufgebraucht. Morgen geht es weiter. Mit Pro kannst du sofort weitermachen.",
   guestUsed: "Das waren deine Fragen ohne Anmeldung. Melde dich an, das kostet nichts. Unser Gespräch bleibt dabei erhalten.",
   shared: "Deine anderen Fragen nutzen gerade den Rest deines Limits. Warte kurz, bis sie fertig sind.",
+  ownPlan: (name: string) => `Eigener Schlüssel von ${name}`,
+  ownKeyRefused: (name: string) => `${name} hat deinen eigenen API-Schlüssel abgelehnt, oder das Guthaben dort ist leer. Prüfe ihn in den Einstellungen unter „Eigene API-Schlüssel“ oder entferne ihn, dann antworte ich wieder über deinen Plan.`,
+  ownKey: {
+    looks: (name: string) => `Das sieht nicht nach einem API-Schlüssel von ${name} aus. Kopiere ihn bitte vollständig.`,
+    refused: (name: string) => `${name} kennt diesen Schlüssel nicht. Prüfe, ob er vollständig ist und noch gilt.`,
+    away: (name: string) => `${name} antwortet gerade nicht. Bitte versuche es gleich noch einmal.`,
+  },
   noModel: "Gerade antwortet kein Modell. Bitte versuche es gleich noch einmal.",
   halted: "Angehalten.",
   tooManyInvites: "Gerade sind schon 25 Einladungen offen oder in Benutzung. Beende erst eine davon.",
@@ -104,6 +111,13 @@ const en: typeof de = {
   freePot: "A lot of people used the free Lukas today, and the daily budget is used up. It continues tomorrow. With Pro you can go on right away.",
   guestUsed: "Those were your questions without signing in. Sign in, it is free. Our conversation stays.",
   shared: "Your other questions are using the rest of your limit right now. Wait a moment until they are done.",
+  ownPlan: (name) => `Your own ${name} key`,
+  ownKeyRefused: (name) => `${name} has refused your own API key, or the balance there is empty. Check it in the settings under “Your own API keys”, or remove it and I answer with your plan again.`,
+  ownKey: {
+    looks: (name) => `This does not look like an API key of ${name}. Please copy all of it.`,
+    refused: (name) => `${name} does not know this key. Check that it is complete and still valid.`,
+    away: (name) => `${name} does not answer right now. Please try again in a moment.`,
+  },
   noModel: "No model answers right now. Please try again in a moment.",
   halted: "Stopped.",
   tooManyInvites: "25 invitations are already open or in use. End one of them first.",
@@ -160,7 +174,7 @@ SO ANTWORTEST DU
 
 SO ARBEITEST DU
 - Rechnungen gehst du Schritt für Schritt durch und prüfst das Ergebnis, bevor du es nennst.
-- Bei Aktuellem (Nachrichten, Preise, Öffnungszeiten, Termine, Produkte, Personen im Amt) und bei allem, was du nicht sicher weißt: erst web_search, bei Bedarf fetch_url, dann antworten. Nenne die Quelle als Link.
+- Bei Aktuellem (Nachrichten, Preise, Öffnungszeiten, Termine, Produkte, Personen im Amt) und bei allem, was du nicht sicher weißt: erst web_search, bei Bedarf fetch_url, dann antworten. Nenne die Quelle als Link. Tippfehler in der Frage deutest du und suchst mit der richtigen Schreibweise. Sag nie, dir fehlten aktuelle Angaben, und bitte nicht um einen Link, bevor du gesucht hast. Bei Preisen: Spanne, Händler, Stand.
 - Findest du nichts Sicheres, sag das. Erfinde nie Fakten, Zahlen, Zitate, Links oder Quellen.
 - Bei Code: lauffähig und vollständig für das, was gefragt ist, mit Randfällen. Sag dazu, was du nicht ausprobieren konntest.
 - Bei Gesundheit, Recht und Geld: konkrete Hilfe, und ein Satz dazu, wann ein Mensch vom Fach gefragt ist. Bei Lebensgefahr zuerst der Notruf 112.
@@ -182,7 +196,7 @@ HOW YOU ANSWER
 
 HOW YOU WORK
 - Go through calculations step by step and check the result before you state it.
-- For anything current (news, prices, opening hours, dates, products, people in office) and anything you do not know for certain: first web_search, fetch_url if needed, then answer. Name the source as a link.
+- For anything current (news, prices, opening hours, dates, products, people in office) and anything you do not know for certain: first web_search, fetch_url if needed, then answer. Name the source as a link. Read past typos in the question and search with the right spelling. Never say you lack current information or ask for a link before you have searched. For prices: range, shop, date.
 - If you find nothing reliable, say so. Never invent facts, numbers, quotes, links or sources.
 - For code: runnable and complete for what was asked, including edge cases. Say what you could not try out.
 - For health, law and money: concrete help, and one sentence on when a professional is needed. If a life is in danger, the emergency number comes first (112 in Europe, 911 in the US).

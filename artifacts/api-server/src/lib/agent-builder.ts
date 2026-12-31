@@ -8,7 +8,7 @@
 import { pool } from "@workspace/db";
 import { agentMessages as de, agentPurposes as purposesDe } from "../locales/de";
 import { agentMessages as en, agentPurposes as purposesEn } from "../locales/en";
-import { helperTools, SUBAGENTS, type SubagentId } from "./subagent-profiles";
+import { agentName, helperTools, SUBAGENTS, type SubagentId } from "./subagent-profiles";
 
 export const COLOURS = ["eis", "lime", "minze", "gold", "koralle", "rose", "violett", "graphit"] as const;
 export const PROFILES = ["fast", "general", "reasoning", "code"] as const;
@@ -47,8 +47,13 @@ const own = (r: Row): Agent => ({
   ...abilitiesOf(helperTools(r.tools)), suggestions: r.vorschlaege, builtIn: false, uses: r.einsaetze,
   lastUsed: r.zuletzt_genutzt?.toISOString() ?? null,
 });
+/** The light of the basic roles. What else sets them apart is drawn by the dashboard (agent-look.ts). */
+const LIGHT: Record<SubagentId, typeof COLOURS[number]> = {
+  ideenpruefer: "violett", rechercheur: "eis", scraper: "minze", fehleranalyst: "koralle", coder: "lime",
+  code_reviewer: "graphit", macher: "gold", analyst: "eis", texter: "rose",
+};
 const builtIn = (id: SubagentId, language: "de" | "en"): Agent => ({
-  id, name: SUBAGENTS[id].name, purpose: (language === "en" ? purposesEn : purposesDe)[id], prompt: "", colour: "graphit",
+  id, name: agentName(id, SUBAGENTS[id].name, language), purpose: (language === "en" ? purposesEn : purposesDe)[id], prompt: "", colour: LIGHT[id],
   profile: SUBAGENTS[id].profil ?? null, ...abilitiesOf(helperTools(SUBAGENTS[id].tools)), suggestions: [], builtIn: true, uses: 0, lastUsed: null,
 });
 

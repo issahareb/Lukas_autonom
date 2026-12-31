@@ -14,6 +14,8 @@ import { conversationTitle, plainLine } from "./plain-line";
 export type PromptSuggestion = {
   kind: "resume" | "pulls" | "repository" | "connection" | "mail" | "calls" | "goal" | "conversation";
   subject: string;
+  /** The newest pull request, or what a goal is about. Shown, never part of an order. */
+  detail?: string;
   count?: number;
   conversationId?: number;
   purpose?: Purpose;
@@ -60,7 +62,9 @@ async function readRepositories(): Promise<PromptSuggestion[]> {
     const subject = row.full_name as string;
     // GitHub counts pull requests as issues: without any there is nothing to ask for.
     const open = row.open_issues_count === 0 ? [] : await githubRequest(`/repos/${subject}/pulls?state=open&per_page=30`).catch(() => []);
-    return Array.isArray(open) && open.length ? { kind: "pulls", subject, count: open.length } : { kind: "repository", subject };
+    if (!Array.isArray(open) || !open.length) return { kind: "repository", subject };
+    const detail = plainLine((open[0] as { title?: unknown }).title, 90);
+    return { kind: "pulls", subject, ...(detail && { detail }), count: open.length };
   }));
 }
 
@@ -100,7 +104,7 @@ async function readOwnState(db: Query): Promise<PromptSuggestion[]> {
     db.query(`SELECT c.id, c.title, ${firstMessage} FROM lukas_conversations c
       JOIN (SELECT conversation_id, max(created_at) AS at FROM lukas_messages WHERE created_at > now() - interval '14 days' GROUP BY conversation_id) l ON l.conversation_id=c.id
       WHERE c.title NOT LIKE 'WhatsApp%' ORDER BY l.at DESC LIMIT 3`),
-    db.query(`SELECT title FROM lukas_goals WHERE status='active'
+    db.query(`SELECT title, description FROM lukas_goals WHERE status='active'
       ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, updated_at DESC LIMIT 2`),
     db.query(`SELECT count(*)::int AS count FROM lukas_telefon_anfragen t WHERE status='neu'
       AND NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings s WHERE s.id=1 AND s.personal_number=t.nummer)`),
@@ -112,7 +116,10 @@ async function readOwnState(db: Query): Promise<PromptSuggestion[]> {
   return [
     ...work.rows.map(talk("resume")),
     ...talks.rows.filter(row => row.first && !interrupted.has(row.id)).slice(0, 1).map(talk("conversation")),
-    ...goals.rows.map((row): PromptSuggestion => ({ kind: "goal", subject: plainLine(row.title) })),
+    ...goals.rows.map((row): PromptSuggestion => {
+      const detail = plainLine(row.description, 140);
+      return { kind: "goal", subject: plainLine(row.title), ...(detail && { detail }) };
+    }),
     ...(fresh ? [{ kind: "calls" as const, subject: "", count: fresh }] : []),
   ];
 }

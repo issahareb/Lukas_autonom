@@ -9,7 +9,7 @@ import { ShieldCheck, RefreshCw, CheckCheck, Clock, Search, History } from "luci
 import { ApprovalButtons, ApprovalDetails, ApprovalTitle } from "@/components/approval-card";
 import { labelForAgent } from "@/components/tool-steps";
 import { Page, Card, Chip, EmptyState, Loading, Error as ErrorValue, stagger } from "@/components/page";
-import { approvalLabel, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
+import { approvalLabel, riskLabel } from "@/lib/approval-labels";
 import { useLanguage } from "@/lib/i18n";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -25,6 +25,9 @@ type Approval = {
   decidedAt: string | null;
   expiresAt: string;
   expired: boolean;
+  sitzung?: boolean;
+  heikel?: boolean;
+  seite?: string | null;
 };
 
 // Preserve the same risk colours when switching languages.
@@ -172,7 +175,7 @@ export default function Approvals() {
             */}
             <Card verzoegerung={stagger(idx)} className="ring-1 ring-[color:var(--warn-line)]">
               <div className="grid gap-3.5">
-                <ApprovalTitle tool={r.tool} riskTier={r.riskTier} preview={r.argumentsPreview} expiresAt={r.expiresAt} />
+                <ApprovalTitle tool={r.tool} riskTier={r.riskTier} preview={r.argumentsPreview} expiresAt={r.expiresAt} site={r.seite} grave={r.heikel} />
                 <ApprovalDetails tool={r.tool} preview={r.argumentsPreview} />
                 {/* Bei R3 gibt es bewusst keine Auftragsfreigabe: Geld, Zugangsdaten und
                     Unumkehrbares bleiben Einzelentscheidungen. */}
@@ -181,12 +184,6 @@ export default function Approvals() {
               <details className="approval-details"><summary>{t("What this approval covers")}</summary><p className="mt-2 leading-relaxed">
                 <strong className="font-medium text-foreground/80">{t("Allow once")}</strong>{" "}
                 {t("applies once to these exact arguments. Changes require a new approval.")}
-                {offersTaskApproval(r) && (
-                  <>{" "}
-                    <strong className="font-medium text-foreground/80">{t("Allow for this task")}</strong>{" "}
-                    {t("applies to this tool in the same conversation, even with different arguments. By default, it ends after 30 minutes or 25 calls, whichever comes first.")}
-                  </>
-                )}
               </p></details>
             </Card>
           </motion.div>

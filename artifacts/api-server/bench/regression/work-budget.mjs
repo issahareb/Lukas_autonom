@@ -233,6 +233,30 @@ if (!process.argv[2]) {
     await blocked(() => call("autonomie", "fixture"), "Withdrawn budget");
     console.log("PASS end during a run, unknown and free prices, invalid amounts and withdrawal");
 
+    // A model on the own machine costs no money. Its allowance counts tokens and never pays for anything else.
+    await pool.query("TRUNCATE lukas_work_charges");
+    await save({ monthlyUsd: null, monthlyTokens: 30_000 });
+    assert.equal(await backgroundSpending(), "available");
+    await call("autonomie", "thinking");
+    let own = (await rows("SELECT held_microusd::int usd, held_tokens::int held, charged_tokens::int charged, basis FROM lukas_work_charges"))[0];
+    assert.deepEqual([own.usd, own.charged, own.basis], [0, 250, "own"]);
+    assert.ok(own.held > 250);
+    assert.equal((await workBudget()).remainingTokens, 29_750);
+    assert.equal(await reserveWork({ provider: "openai", model: "gpt-6-luna" }, 100, 100), undefined, "Tokens never pay a provider");
+    assert.equal(await reserveWork({ provider: "local", model: "x", base: "https://relay.example.com/v1" }, 100, 100), undefined, "A public address may cost money");
+    assert.equal(await reserveWork({ provider: "local", model: "x", base }, 29_000, 1_000), undefined, "More than what is left");
+    process.env.ANTHROPIC_API_KEY = "fixture";
+    assert.equal(await backgroundSpending(), "missing", "With a paid provider connected, only money counts");
+    assert.equal((await workBudgetOverview()).counts, "money");
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.deepEqual([(await workBudgetOverview()).counts, (await workBudgetOverview()).spentTokens], ["tokens", 250]);
+    await save({ monthlyUsd: null });
+    assert.equal((await workBudget()).monthlyTokens, 30_000, "An older client keeps the tokens");
+    for (const monthlyTokens of [-1, 0.5, 1e15]) await assert.rejects(save({ monthlyUsd: null, monthlyTokens }), RangeError);
+    await save({ monthlyUsd: null, monthlyTokens: null });
+    assert.equal(await backgroundSpending(), "missing");
+    console.log("PASS own machine: tokens instead of money, never for a paid provider");
+
     // Background embeddings pay from the same amount, media still needs an account.
     const request = globalThis.fetch;
     let embedded = 0;

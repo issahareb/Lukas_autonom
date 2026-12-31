@@ -4,20 +4,18 @@ import { useState } from "react";
 import { getGetAgentsQueryKey, useCreateAgent, useDeleteAgent, useDraftAgent, useUpdateAgent, type Agent, type AgentAbilitiesItem, type AgentColour, type AgentDraft, type AgentProfile } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
-import { LukasAvatar } from "@/components/lukas-avatar";
+import { AgentFace } from "@/components/agent-face";
 import { Error } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { agentId } from "@/lib/agent-look";
 import { abilities, AGENT_LIGHT, colourNames } from "@/lib/agents";
 import { useT } from "@/lib/i18n";
 import { reasonOf } from "@/lib/plan-words";
 
 const BLANK: AgentDraft = { name: "", purpose: "", prompt: "", colour: "minze", abilities: ["web", "memory"], suggestions: [] };
-
-export const AgentFace = ({ colour, className = "" }: { colour?: AgentColour; className?: string }) =>
-  <span className={"agent-gesicht " + className} style={{ "--robot-accent": AGENT_LIGHT[colour ?? "eis"] ?? AGENT_LIGHT.eis } as React.CSSProperties}><LukasAvatar expression="happy" /></span>;
 
 /** Say in one sentence what the agent is for, then look over what Lukas made of it. */
 export function AgentForm({ agent, idea: firstIdea = "", onClose, onSaved }: { agent?: Agent; idea?: string; onClose: () => void; onSaved: (agent: Agent) => void }) {
@@ -67,7 +65,7 @@ export function AgentForm({ agent, idea: firstIdea = "", onClose, onSaved }: { a
         <button type="button" className="agent-selbst" disabled={busy} onClick={() => { setProblem(""); setForm({ ...BLANK, purpose: idea.trim().slice(0, 200) }); }}>{t("Fill it in myself")}</button>
       </div> : <form className="formular" onSubmit={save}>
         <div className="agent-farben" role="radiogroup" aria-label={t("Colour")}>
-          <AgentFace colour={form.colour} />
+          <AgentFace id={agent?.id ?? agentId(form.name)} colour={form.colour} />
           <div>{(Object.keys(AGENT_LIGHT) as AgentColour[]).map(colour => <button key={colour} type="button" role="radio" aria-checked={form.colour === colour} aria-label={colourNames(t)[colour]}
             style={{ background: AGENT_LIGHT[colour] }} onClick={() => set("colour", colour)} />)}</div>
         </div>

@@ -43,12 +43,21 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 | R0 | Read memory, search the web or retrieve a public page | Usually automatic. Reads can introduce untrusted content or disclose data to providers. |
 | R1 | Save a memory, update a goal, make a motion video from a public website or run an isolated command | Usually automatic within the configured environment. Some tools require additional checks. |
 | R2 | Send email or SMS, call a contact | Requires applicable authorization. |
-| R3 | Interact with a browser using `browser_do` or run a host command on any host backend | Requires approval. Service restrictions still apply. |
+| R3 | Interact with a browser using `browser_do` or run a host command on any host backend | Requires approval. Service restrictions still apply. A browser plan that only opens a normal page, scrolls or waits is reading and counts as R0. |
 
 - Calls and callbacks requested by the model require R2 for the exact action and separate destination checks. Caller ID is not proof of identity.
 - Proposing a code change and applying it are separate operations.
 - An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions. You can let single reading tools of an R2 server run without a question. See [connector permissions](engineering/CONNECTOR-CONTRACTS.md#personal).
 - Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. R3 is mandatory even if a legacy installation sets the flag to false. Direct SSH commands require explicit opt-in. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
+
+## Approval for a session
+
+"Always allow in this session" on an approval card covers one kind of action in one conversation. Defaults are 200 calls and 8 hours, `LUKAS_AUFTRAG_AUFRUFE` and `LUKAS_AUFTRAG_MINUTEN` change them.
+
+- **Browser.** The grant names the website it was given for. Before every step the browser service looks at the real element on the page. It refuses, and Lukas asks one by one, when the step leaves the website, buys, books, orders, sends, publishes, deletes, signs in, uploads a file, or touches password, code, card or wallet fields. Without a browser service that can check this (`/healthz` reports `schutz: 1`), the button is not offered.
+- **Never by session.** Host commands, payments, wallet changes, email, SMS, calls and an unknown connector target.
+- **Age question.** If the user has told his age in the conversation and asks for it, Lukas may answer a plain "Are you over 18?" himself. A date of birth, an identity check and a captcha stay with the user.
+- **iPhone app.** Face ID is asked for money, contracts, access data, deleting and server commands. Other approvals take a tap. The server decides which is which (`heikel`).
 
 ## Approval records and external content
 

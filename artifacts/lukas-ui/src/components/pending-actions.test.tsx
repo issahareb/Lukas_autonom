@@ -53,7 +53,7 @@ describe("Waiting for you", () => {
     withAnswer({ meldungen: [], freigaben: [{ ...approval, tool }], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<NeedsAttention />);
     await screen.findByText(tool);
-    expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
   it("Shows notification and approval with what matters", async () => {
@@ -112,7 +112,7 @@ describe("Waiting for you", () => {
     render(<NeedsAttention />);
     await screen.findByText(tool);
 
-    await userEvent.click(screen.getByRole("button", { name: /Für die Aufgabe/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Für diese Sitzung immer erlauben/ }));
 
     await waitFor(() => {
       const post = callsValue.find((r) => r.init?.method === "POST");
@@ -133,7 +133,7 @@ describe("Waiting for you", () => {
     render(<NeedsAttention />);
     await screen.findByText("email_send");
 
-    expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
 
@@ -250,14 +250,14 @@ describe("home inbox integrity", () => {
     expect(screen.queryByText(/Alles erledigt/)).toBeNull();
   });
 
-  it.each([["email_send","Allow once","allow"],["mcp__office__preview","Allow for this task","allow-auftrag"]])("keeps the original message and tool arguments while localizing %s", async (tool,label,path) => {
+  it.each([["email_send","Allow once","allow"],["mcp__office__preview","Always allow in this session","allow-auftrag"]])("keeps the original message and tool arguments while localizing %s", async (tool,label,path) => {
     const calls = withAnswer({...data,freigaben:[{...approval,tool}]});
     render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     expect(await screen.findByText(notice.betreff)).toBeVisible();
     expect(screen.getByText(notice.text)).toBeVisible();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
-    if (path === "allow-auftrag") expect(screen.getByText(/even with different arguments/)).toBeVisible();
-    else expect(screen.queryByText(/even with different arguments/)).not.toBeInTheDocument();
+    if (path === "allow-auftrag") expect(screen.getByText(/Holds for this kind of action/)).toBeVisible();
+    else expect(screen.queryByText(/Holds for this kind of action/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: label }));
     expect(calls.filter(r => r.init?.method === "POST").map(r => r.url)).toEqual(["/api/lukas/approvals/42/" + path]);
   });

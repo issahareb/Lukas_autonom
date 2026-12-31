@@ -49,9 +49,10 @@ Test the actual request path, action and error state in both languages.
 ## Operator controls
 
 - **Approvals.** Check the tool and arguments. A single approval covers exactly
-  that invocation. A task grant may cover changed arguments for the same tool
-  in that conversation. Defaults are 30 minutes and 25 calls, configurable via
-  `LUKAS_AUFTRAG_MINUTEN` and `LUKAS_AUFTRAG_AUFRUFE`. High-risk R3 actions and
+  that invocation. A session grant may cover changed arguments for the same tool
+  in that conversation, in the browser only for one website. Defaults are 8 hours
+  and 200 calls, configurable via
+  `LUKAS_AUFTRAG_MINUTEN` and `LUKAS_AUFTRAG_AUFRUFE`. Other R3 actions and
   `mcp_call` need individual decisions. The server verifies scope.
 - **Stop and recovery.** An operator can stop work from the dashboard. Verify
   the saved state through `GET /api/lukas/notstopp`. A stop cannot undo a write

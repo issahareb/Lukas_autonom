@@ -53,3 +53,46 @@ import Testing
         for key in "aä1ß🙂ж漢" { #expect((0...1).contains(KeyPlace.place(of: key, german: false).x)) }
     }
 }
+
+@Suite struct TypingGazes {
+    /// Left and right in turn, eight keys a second: that made him look nervous.
+    @Test func fastTypingDoesNotMakeHimJump() {
+        var gaze = TypingGaze(), places: [KeyPlace.Place] = []
+        for number in 0..<80 {
+            if let place = gaze.typed(.init(x: number % 2 == 0 ? 0.05 : 0.95, y: 0.3), at: Double(number) * 0.125) { places.append(place) }
+        }
+        #expect(places.count < 12, "\(places.count) movements in ten seconds")
+        #expect(zip(places, places.dropFirst()).allSatisfy { abs($0.x - $1.x) < 0.5 } && places.dropFirst(3).allSatisfy { abs($0.x - 0.5) < 0.15 })
+    }
+
+    @Test func heFollowsTheHandsAndBeginsAnewAfterAPause() throws {
+        var gaze = TypingGaze()
+        let start = gaze.typed(.init(x: 0.05, y: 0.3), at: 0), first = try #require(start)
+        let soon = gaze.typed(.init(x: 0.95, y: 0.3), at: 0.2)
+        #expect(first.x < 0.4 && soon == nil)
+        var last = first
+        for step in 1...12 { last = gaze.typed(.init(x: 0.95, y: 0.3), at: 0.2 + Double(step) * 0.2) ?? last }
+        #expect(last.x > 0.6)
+        let anew = gaze.typed(.init(x: 0.05, y: 0.3), at: 9)
+        #expect(try #require(anew).x < 0.4)
+    }
+}
+
+/// The conversations come with a finger to the right, and with no other.
+@Suite struct SidePullTests {
+    @Test func onlyAClearWayToTheRightPullsThemIn() {
+        #expect(SidePull.begins(right: 300, down: 40, held: 0.05))
+        #expect(!SidePull.begins(right: -300, down: 0, held: 0.05), "to the left")
+        #expect(!SidePull.begins(right: 200, down: -190, held: 0.05), "somebody scrolls")
+        #expect(!SidePull.begins(right: 300, down: 0, held: 0.8), "the end of a long press")
+    }
+
+    @Test func theyFollowTheFingerAndEndOpenOrShut() {
+        let width = SidePull.width(on: 390)
+        #expect(width < 390 && SidePull.width(on: 1200) == 360)
+        #expect(SidePull.share(moved: -20, width: width) == 0 && SidePull.share(moved: 900, width: width) == 1)
+        #expect(abs(SidePull.share(moved: width / 2, width: width) - 0.5) < 0.001)
+        #expect(SidePull.opens(share: 0.1, speed: 900) && !SidePull.opens(share: 0.9, speed: -900))
+        #expect(SidePull.opens(share: 0.6, speed: 0) && !SidePull.opens(share: 0.2, speed: 0))
+    }
+}

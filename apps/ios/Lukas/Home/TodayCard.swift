@@ -48,6 +48,9 @@ struct TodayCard: View {
     @ViewBuilder private var left: some View {
         tile("key", usage.plan == nil ? t("Balance", "Guthaben") : "Lukas", badge: usage.plan?.name) {
             if let plan = usage.plan {
+                if plan.month == nil && plan.session == nil && plan.week == nil {
+                    note(t("You pay your AI provider directly. There is no limit for answers here.", "Du zahlst deinen KI-Anbieter direkt. Für Antworten gibt es hier keine Grenze."))
+                }
                 if let session = plan.session { window(t("Today", "Heute"), session) }
                 if let week = plan.week { window(t("Week", "Woche"), week) }
                 if let month = plan.month {

@@ -14,6 +14,7 @@ import type {ChildResultSlot} from "./child-results";
 import {
   helperTools,
   SUBAGENTS,
+  roleId,
   type SubagentId,
   type Subagent,
 } from "./subagent-profiles";
@@ -195,22 +196,25 @@ export function subagentList(): string {
     .join(", ");
 }
 
-type Known = { agent: Subagent; saved?: DbSubagent };
+type Known = { id: string; agent: Subagent; saved?: DbSubagent };
 
 /** A built-in role or one the operator or Lukas has set up. */
 export async function findAgent(id: string): Promise<Known | undefined> {
-  if (Object.hasOwn(SUBAGENTS, id)) return { agent: SUBAGENTS[id as SubagentId] };
+  if (Object.hasOwn(SUBAGENTS, id)) return { id, agent: SUBAGENTS[id as SubagentId] };
   // Own employees come from the database – that’s why they still exist when Lukas needs them weeks
   // later.
   const [saved] = await db.select().from(subagentsTable).where(eq(subagentsTable.slug, id));
-  if (!saved) return undefined;
+  if (!saved) {
+    const role = roleId(id);
+    return role && { id: role, agent: SUBAGENTS[role] };
+  }
   const profil = ["code", "reasoning", "general", "fast"].includes(saved.profil ?? "") ? saved.profil as Subagent["profil"] : undefined;
-  return { saved, agent: { name: saved.name, tools: saved.tools, prompt: saved.prompt, profil } };
+  return { id: saved.slug, saved, agent: { name: saved.name, tools: saved.tools, prompt: saved.prompt, profil } };
 }
 
 /** One turn of an agent with his own assignment and his own tools. The text is his, unframed. */
 export async function askAgent(
-  id: string, { agent, saved }: Known, job: string, options: { signal?: AbortSignal; progressKey?: string } = {},
+  id: string, { agent, saved }: Omit<Known, "id">, job: string, options: { signal?: AbortSignal; progressKey?: string } = {},
 ): Promise<string> {
   // The tool type is a Union (function | custom); only the functional variant has a name that
   // filters. The employee also gets the policy truth attached to his tools — he works with the same

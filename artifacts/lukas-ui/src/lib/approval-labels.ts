@@ -28,12 +28,15 @@ export function approvalLabel(status: string, t: Translate): string {
 
 // The home feed omits conversationId. The server verifies scope on submission.
 // An unknown tier is never advertised as suitable for a multi-call grant.
-export function offersTaskApproval(item: { tool: string; riskTier: string; conversationId?: number | null }, feed = false): boolean {
+export function offersTaskApproval(item: { tool: string; riskTier: string; conversationId?: number | null; sitzung?: boolean }, feed = false): boolean {
+  // The server knows the website and the content of the request. Older servers do not say it.
+  if (typeof item.sitzung === "boolean") return item.sitzung;
   return ["R0", "R1", "R2"].includes(item.riskTier)
     && !["mcp_call", "email_send", "send_sms", "ruf_an", "firmenwissen_speichern"].includes(item.tool)
     && ((feed && !("conversationId" in item)) || (item.conversationId ?? 0) > 0);
 }
 
-export function approvalScope(t: Translate): string {
-  return t("For this tool in the same conversation, even with different arguments. Defaults are up to 30 minutes and 25 calls.");
+export function approvalScope(t: Translate, site?: string | null): string {
+  return site ? t("Holds in this conversation for {site}. Lukas still asks each time before buying, sending, deleting or signing in.", { site })
+    : t("Holds for this kind of action in this conversation. Lukas still asks each time about money, contracts, sending and deleting.");
 }

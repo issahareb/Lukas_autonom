@@ -1,0 +1,65 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Charts and calculators inside an answer. The four colours of the rows are checked for colour blindness, light and dark. */
+.figure { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; margin: 18px 0; padding: 18px 20px; border: 1px solid var(--hd-line); border-radius: 20px; background: var(--hd-card); }
+.dark .figure { --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; }
+.figure :is(figcaption, .figure-title) { margin: 0 0 12px; font-size: 15px; font-weight: 650; line-height: 1.4; }
+.chat-rich-text .figure ul { margin: 0; padding: 0; list-style: none; }
+.chat-rich-text .figure li { margin: 0; padding: 0; }
+.figure-coming { color: var(--hd-muted); font-size: 14px; animation: figure-coming 1.6s ease-in-out infinite; }
+@keyframes figure-coming { 50% { opacity: .5; } }
+
+.figure-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--hd-muted); }
+.chat-rich-text .figure .figure-legend { margin-bottom: 10px; }
+.figure-legend li { display: flex; align-items: center; gap: 7px; }
+.figure-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.figure-legend i[data-line] { width: 14px; height: 3px; }
+
+.figure-plot, .figure-way { position: relative; }
+.figure svg { display: block; overflow: visible; outline-offset: 4px; border-radius: 8px; }
+.figure-plot svg { touch-action: pan-y; }
+.figure svg text { fill: var(--hd-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.figure svg path:not(.figure-bar) { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.figure svg circle { stroke: var(--hd-card); stroke-width: 2; }
+.figure-grid { stroke: var(--hd-line); }
+.figure-base, .figure-hair { stroke: var(--hd-line-strong); }
+.figure-bar { transition: opacity .15s; }
+.figure-bar[data-dim] { opacity: .45; }
+.figure-tip { position: absolute; top: 4px; z-index: 1; padding: 8px 12px; border-radius: 12px; background: var(--hd-raised); box-shadow: 0 0 0 1px var(--hd-line), var(--hd-float); font-size: 13px; line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.figure-tip span { color: var(--hd-muted); font-size: 12px; }
+.chat-rich-text .figure-tip p { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hd-muted); }
+.figure-tip b { color: var(--hd-ink); font-weight: 650; }
+.figure-tip i { width: 12px; height: 3px; border-radius: 2px; }
+
+.figure-rows { display: grid; gap: 12px; font-size: 14px; }
+.figure-rows li { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; }
+.figure-rows b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.figure-rows li > i { grid-column: 1 / -1; height: 10px; border-radius: 0 4px 4px 0; background: var(--hd-sunken); }
+.figure-rows li > i > i { display: block; min-width: 2px; height: 100%; border-radius: 0 4px 4px 0; background: var(--series-1); }
+
+.figure details { margin-top: 12px; font-size: 13px; color: var(--hd-muted); }
+.figure summary { width: fit-content; cursor: pointer; }
+.figure summary:hover { color: var(--hd-ink); }
+.figure :is(td, th) + :is(td, th) { text-align: right; font-variant-numeric: tabular-nums; }
+
+.figure-result span { display: block; font-size: 13px; color: var(--hd-muted); }
+.figure-result strong { display: block; font-size: clamp(30px, 6vw, 40px); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
+.figure dl { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 10px 0 0; font-size: 14px; }
+.figure dl div { display: flex; gap: 8px; }
+.figure dt { color: var(--hd-muted); }
+.figure dd { margin: 0; font-weight: 600; }
+.figure-way { margin: 14px 0 6px; }
+.chat-rich-text .figure-way p { display: flex; justify-content: space-between; gap: 10px; margin: 2px 0 0; font-size: 11.5px; color: var(--hd-muted); }
+.figure-slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; margin-top: 14px; font-size: 14px; }
+.figure-slider output { font-weight: 600; font-variant-numeric: tabular-nums; }
+.figure-slider input { grid-column: 1 / -1; width: 100%; height: 30px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: pan-y; }
+.figure-slider input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--series-1) var(--done), var(--hd-line) var(--done)); }
+.figure-slider input::-moz-range-track { height: 6px; border-radius: 3px; background: var(--hd-line); }
+.figure-slider input::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--series-1); }
+.figure-slider input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -9px; appearance: none; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #1d1e1b1a, 0 2px 8px #1d1e1b40; }
+.figure-slider input::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #1d1e1b1a, 0 2px 8px #1d1e1b40; }
+.figure-calculator > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 8px; padding: 0 12px 0 0; border: 0; background: none; color: var(--hd-muted); font-size: 13px; cursor: pointer; }
+.figure-calculator > button:hover { color: var(--hd-ink); }
+@media (max-width: 560px) { .figure { padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .figure-coming { animation: none; } }
+@media (forced-colors: active) { .figure-rows i, .figure-legend i, .figure-bar { forced-color-adjust: none; } }

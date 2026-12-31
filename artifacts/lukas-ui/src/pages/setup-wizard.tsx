@@ -12,7 +12,7 @@ import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
 import { AiLogo } from "@/components/ai-logo";
 import { AiConnect } from "@/components/connect-ai";
 import { MorphButton, type ButtonState } from "@/components/morph-button";
-import { AmountChoice, readAmount, useMoney, useWorkBudget } from "@/components/work-budget";
+import { AmountChoice, budgetMatters, readAmount, readTokens, TokenChoice, useMoney, useTokens, useWorkBudget } from "@/components/work-budget";
 import { api, type SetupStatus, type Profile } from "@/lib/lukas-api";
 import { useLanguage, type LanguagePreference } from "@/lib/i18n";
 import "./setup-wizard.css";
@@ -50,9 +50,14 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   const money = useMoney();
   const budget = useWorkBudget();
   const [budgetChoice, setBudgetChoice] = useState<string | null>(null);
-  const currentBudget = budget.data?.monthlyUsd ?? null;
-  const chosenBudget = budgetChoice ?? (currentBudget === null ? null : String(currentBudget));
-  const budgetAmount = chosenBudget === null ? null : readAmount(chosenBudget);
+  const inTokens = budget.data?.counts === "tokens", tokens = useTokens();
+  const reloadBudget = budget.reload;
+  // Whether there is anything to budget depends on the AI connected one step earlier.
+  useEffect(() => { if (aiConnected) reloadBudget?.(); }, [aiConnected, reloadBudget]);
+  const currentBudget = (inTokens ? budget.data?.monthlyTokens : budget.data?.monthlyUsd) ?? null;
+  const chosenBudget = budgetChoice ?? (currentBudget === null ? null : String(inTokens ? currentBudget / 1_000_000 : currentBudget));
+  const budgetAmount = chosenBudget === null ? null : (inTokens ? readTokens : readAmount)(chosenBudget);
+  const asksBudget = budgetMatters(budget.data);
   // The reminder import reports what the main button should do (split, take over) – otherwise it is
   // called "Skippe" or "Next".
   const importControls = useRef<ImportControls>(null);
@@ -61,8 +66,8 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   useEffect(() => { sessionStorage.removeItem("lukas_einrichtung_weiter"); }, []);
 
   const steps: Step[] = useMemo(
-    () => ["willkommen", "name", "art", "ki", "budget", "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
-    [profile.art],
+    () => ["willkommen", "name", "art", "ki", ...(asksBudget ? (["budget"] as const) : []), "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
+    [profile.art, asksBudget],
   );
   const index = Math.max(0, steps.indexOf(step));
   const firstName = (profile.name ?? "").trim().split(/\s+/)[0] ?? "";
@@ -85,7 +90,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   // Only this click approves the amount. The suggestion alone changes nothing.
   const approveBudget = async () => {
     setKnopf("laedt"); setError(null);
-    if (await budget.save({ monthlyUsd: budgetAmount, dailyUsd: budget.data?.dailyUsd ?? null })) { setBudgetChoice(null); next(); }
+    if (await budget.save(inTokens ? { monthlyUsd: null, dailyUsd: null, monthlyTokens: budgetAmount } : { monthlyUsd: budgetAmount, dailyUsd: budget.data?.dailyUsd ?? null })) { setBudgetChoice(null); next(); }
     else setKnopf("bereit");
   };
 
@@ -122,7 +127,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
       case "budget":
         if (budget.data?.separateAccount || (currentBudget && budgetAmount === currentBudget)) return { text: t("Continue"), tun: next };
         if (chosenBudget === null) return { text: t("Decide later"), tun: next };
-        return { text: budgetAmount ? t("Allow {amount} per month", { amount: money(budgetAmount) }) : t("Continue"), tun: () => void approveBudget(), aus: !budgetAmount };
+        return { text: budgetAmount ? t("Allow {amount} per month", { amount: (inTokens ? tokens : money)(budgetAmount) }) : t("Continue"), tun: () => void approveBudget(), aus: !budgetAmount };
       case "erinnerungen": return importState.aktion
         ? { text: importState.aktion.text, tun: () => importControls.current?.weiter(), aus: importState.aktion.aus, laedt: importState.laedt }
         : { text: supplied ? t("Continue") : t("Skip"), tun: next };
@@ -172,9 +177,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                   {step === "name" && number(1)}
                   {step === "art" && number(2)}
                   {step === "ki" && number(3)}
-                  {step === "budget" && number(4, true)}
-                  {step === "erinnerungen" && number(5, true)}
-                  {step === "firmenwissen" && number(6, true)}
+                  {(step === "budget" || step === "erinnerungen" || step === "firmenwissen") && number(index, true)}
                   {step === "fertig" && t("Done")}
                 </motion.p>
               </AnimatePresence>
@@ -252,12 +255,14 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
 
                   {step === "budget" && (
                     <div className="einrichtung-form">
-                      <h2>{t("How much may I spend on my own?")}</h2>
-                      <p className="einrichtung-text">{t("Scheduled tasks and goals use AI while you are away. Choose the most this may cost per month. I stop at that amount and tell you.")}</p>
+                      <h2>{t(inTokens ? "How much may I work on my own?" : "How much may I spend on my own?")}</h2>
+                      <p className="einrichtung-text">{inTokens ? t("Your model runs on your own computer and costs no money. Choose how many tokens I may use per month while you are away. I stop there and tell you.")
+                        : t("Scheduled tasks and goals use AI while you are away. Choose the most this may cost per month. I stop at that amount and tell you.")}</p>
                       {budget.data?.separateAccount
                         ? <p className="einrichtung-hinweis">{t("A separate spending account is configured on this server. It applies instead of a monthly amount.")}</p>
+                        : inTokens ? <TokenChoice value={chosenBudget} onChange={setBudgetChoice} suggested={budget.data?.suggestedTokens ?? 20_000_000} />
                         : <AmountChoice value={chosenBudget} onChange={setBudgetChoice} suggested={budget.data?.suggestedUsd ?? 20} />}
-                      <p className="einrichtung-hinweis">{t("This covers AI costs only, never purchases or transfers. Our chat works without it. Without an amount I do no paid work on my own.")}</p>
+                      <p className="einrichtung-hinweis">{inTokens ? t("Our chat works without it. Without a choice I do not start work on my own.") : t("This covers AI costs only, never purchases or transfers. Our chat works without it. Without an amount I do no paid work on my own.")}</p>
                       {budget.error && <p role="alert" className="ki-fehler">{budget.error}</p>}
                     </div>
                   )}
@@ -285,7 +290,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                       <ul className="einrichtung-zusammenfassung">
                         {[
                           profile.art === "selbststaendig" ? `${t("Self-employed")}${profile.firma ? ` · ${profile.firma}` : ""}` : t("Personal #2"),
-                          ...(currentBudget ? [t("{amount} per month for autonomous work", { amount: money(currentBudget) })] : []),
+                          ...(currentBudget ? [t("{amount} per month for autonomous work", { amount: (inTokens ? tokens : money)(currentBudget) })] : []),
                           ...(supplied > 0 ? [t("{n} memories imported", { n: supplied })] : []),
                           ...(knowledge > 0 ? [t("{n} company knowledge entries", { n: knowledge })] : []),
                         ].map((text, i) => (

@@ -11,7 +11,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot} from "./child-results";
 import { isFailure } from "./tool-result";
 import { markJob, withUsageJob, jobStatus } from "./usage-job";
-import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, SHARED_TOOLS } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
@@ -230,6 +230,7 @@ export async function runLukasTurn(opts: {
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route: premium ?? route,
       tools,
+      sharedTools: SHARED_TOOLS,
       messages: convo,
       signal: opts.signal,
       kontext: context.setting,

@@ -140,8 +140,17 @@ const machines = {
 };
 
 // --- The service ---------------------------------------------------------------------------------------
-let m, pool, news, chats, jobs, computers, base, listening, config, database, idTokens;
-const post = { letters: [], down: false };
+let m, pool, news, ownKeys, chats, jobs, computers, base, listening, config, database, idTokens;
+const post = { letters: [], down: false }, checks = [];
+/** X's side of a sign-in: a code belongs to one client, one address and one secret number. */
+const x = { calls: [], status: 200, person: { id: "4711", name: "Xaver <b>" } };
+function xAnswers(address, init) {
+  const form = init.body && Object.fromEntries(init.body);
+  x.calls.push([address.replace("https://api.x.com/2/", ""), form ?? init.headers.authorization]);
+  if (address.endsWith("/oauth2/token")) return form.code === "good" ? Response.json({ access_token: "x-token" }) : new Response("{}", { status: 400 });
+  if (address.endsWith("/users/me")) return x.status === 200 ? Response.json({ data: x.person }) : new Response("{}", { status: x.status });
+  throw Error("offline"); // ending the access is a courtesy, not a condition
+}
 const codes = new Map(), revoked = [], web = { searches: [], pages: new Map(), result: "1. Wetter\n   https://wetter.example/essen\n   Regen" };
 const client = new pg.Client({ connectionString: admin });
 
@@ -151,12 +160,13 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
   config = m.readConfig({ DATABASE_URL: url.href, LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_APPLE_TEAM: "TEAM", LUKAS_CLOUD_APPLE_KEY_ID: "KEY", LUKAS_CLOUD_APPLE_KEY: (await exportPKCS8(pair.privateKey)).replaceAll("\n", "\\n"),
+    LUKAS_CLOUD_X_CLIENT: "x-client-0123", LUKAS_CLOUD_SECRET: Buffer.alloc(32, 7).toString("base64"),
     LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_NEWS_FROM: "L.U.K.A.S. <post@example.com>", LUKAS_CLOUD_NEWS_IMPRINT: "Hareb Digital\\nMusterweg 1", LUKAS_CLOUD_ADDRESS: "https://cloud.example/", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_FREE_DAILY_USD: "5", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
   pool = await m.openDb(config.databaseUrl);
   await (await m.openDb(config.databaseUrl)).end(); // a second start on the same database
@@ -166,7 +176,7 @@ before(async () => {
     .setIssuer(who === "apple" ? "https://appleid.apple.com" : "https://accounts.google.com").setAudience(more.audience ?? (who === "apple" ? APP : GOOGLE)).sign((more.key ?? keys[who]).privateKey);
   const identity = new m.Identity(pool, config, async (to, code) => { if (to.startsWith("kaputt")) throw Error("smtp"); codes.set(to, code); }, {
     keys: { apple: await set(keys.apple), google: await set(keys.google) },
-    fetch: async (address, init) => { if (init.body.get("code") === "weg") throw Error("Apple is away"); if (init.body.get("code") === "falsch") return new Response("", { status: 400 }); revoked.push([String(address), Object.fromEntries(init.body)]); return Response.json({ refresh_token: "r1" }); },
+    fetch: async (address, init) => { if (String(address).startsWith("https://api.x.com/")) return xAnswers(String(address), init); if (init.body.get("code") === "weg") throw Error("Apple is away"); if (init.body.get("code") === "falsch") return new Response("", { status: 400 }); revoked.push([String(address), Object.fromEntries(init.body)]); return Response.json({ refresh_token: "r1" }); },
   });
   const outside = {
     searchMicros: 5000, search: async (query) => { web.searches.push(query); if (web.fails) throw web.fails; return { ok: true, text: web.result, micros: web.costs ?? 5000 }; },
@@ -174,9 +184,10 @@ before(async () => {
   };
   jobs = new m.Jobs(pool);
   computers = new m.Computers(pool, machines, config.grants);
-  chats = new m.Chats(pool, config, outside, jobs, computers);
+  ownKeys = new m.Keys(pool, config.secret, async (address, init) => { checks.push([address, init.headers]); if (checks.down) throw Error("offline"); return new Response("{}", { status: JSON.stringify(init.headers).includes("wrong") ? 401 : JSON.stringify(init.headers).includes("narrow") ? 403 : 200 }); });
+  chats = new m.Chats(pool, config, outside, jobs, computers, ownKeys);
   news = new m.News(pool, config.news, async (letter) => { if (post.down) throw Error("smtp"); if (letter.to === post.refused) throw new m.Undeliverable("no such user"); post.letters.push(letter); });
-  const app = m.createApp({ pool, config, identity, chats, jobs, computers, news, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
+  const app = m.createApp({ pool, config, identity, chats, jobs, computers, news, keys: ownKeys, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
   await new Promise((ready) => { listening = app.listen(0, "127.0.0.1", ready); });
   base = `http://127.0.0.1:${listening.address().port}/api`;
 });
@@ -252,6 +263,9 @@ test("a complete configuration is read as it is meant", () => {
 test("a half-finished configuration is a start error", () => {
   const good = { DATABASE_URL: "postgres://x", LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE };
   assert.equal(m.readConfig(good).freeDailyUsd, 0.5);
+  const x = { LUKAS_CLOUD_X_CLIENT: "x-client-0123", LUKAS_CLOUD_ADDRESS: "https://c.example/" }, secret = Buffer.alloc(32, 1).toString("base64");
+  assert.deepEqual([m.readConfig({ ...good, ...x }).x, m.readConfig({ ...good, ...x, LUKAS_CLOUD_X_SECRET: "s", LUKAS_CLOUD_SECRET: secret }).x.secret, m.readConfig({ ...good, LUKAS_CLOUD_SECRET: secret }).secret.length], [{ client: "x-client-0123", address: "https://c.example" }, "s", 32]);
+  for (const [bad, reason] of [[{ ...x, LUKAS_CLOUD_ADDRESS: "" }, /LUKAS_CLOUD_ADDRESS is required/], [{ ...x, LUKAS_CLOUD_X_CLIENT: "a b" }, /X_CLIENT/], [{ LUKAS_CLOUD_X_SECRET: "s" }, /needs LUKAS_CLOUD_X_CLIENT/], [{ LUKAS_CLOUD_SECRET: "short" }, /32 random bytes/]]) assert.throws(() => m.readConfig({ ...good, ...bad }), reason);
   const news = { LUKAS_CLOUD_MAIL_FROM: "a@b.de", LUKAS_CLOUD_NEWS_FROM: "n@b.de", LUKAS_CLOUD_NEWS_IMPRINT: "A\\nB", LUKAS_CLOUD_ADDRESS: "https://c.example/" }, sends = m.readConfig({ ...good, ...news, LUKAS_CLOUD_RESEND_KEY: "re_1" });
   assert.deepEqual([sends.mail, sends.news], [{ resend: "re_1", from: "a@b.de" }, { from: "n@b.de", imprint: "A\nB", address: "https://c.example" }]);
   for (const [bad, reason] of [[news, /missing: LUKAS_CLOUD_SMTP_URL/], [{ ...news, LUKAS_CLOUD_MAIL_FROM: "" }, /needs LUKAS_CLOUD_MAIL_FROM and a way to send/], [{ LUKAS_CLOUD_RESEND_KEY: "re_1" }, /LUKAS_CLOUD_MAIL_FROM/],
@@ -280,7 +294,7 @@ test("what a plan contains is a decision, not a side effect", () => {
 
 test("the app learns what is on offer without an account, and nothing else", async () => {
   const { data } = await phone().get("/cloud");
-  assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, email: true, invite: true, guest: 3 });
+  assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, x: { client: "x-client-0123", redirect: config.x.address + "/api/cloud/x/callback" }, email: true, invite: true, guest: 3 });
   assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 16, 2], ["max", 26, 2]]);
   for (const route of ["/cloud/account", "/lukas/status", "/anthropic/conversations", "/attachments/1", "/cloud/facts", "/lukas/limits"]) {
     assert.equal((await phone().get(route)).status, 401, route);
@@ -352,6 +366,92 @@ test("Google: an address that Google does not vouch for needs a code", async () 
   assert.deepEqual((await phone(again.data.token).get("/cloud/account")).data.signIn, ["email", "google"]);
   assert.equal((await enter({ sub: "g-2", email: "dora@gmail.com" })).status, 200);
   assert.equal((await enter({ sub: "g-3", email: "emil@team.example", hd: "team.example" })).status, 200);
+});
+
+test("X: the service trades the code in itself and keeps only who it is", async () => {
+  const verifier = "v".repeat(43), visitor = phone(), enter = (code, more = {}) => visitor.ask("POST", "/cloud/sign-in/x", { code, verifier, ...more });
+  const first = await enter("good");
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.deepEqual(x.calls, [["oauth2/token", { client_id: "x-client-0123", grant_type: "authorization_code", code: "good", redirect_uri: config.x.address + "/api/cloud/x/callback", code_verifier: verifier }],
+    ["users/me", "Bearer x-token"], ["oauth2/revoke", { client_id: "x-client-0123", token: "x-token", token_type_hint: "access_token" }]]);
+  const { data: account } = await phone(first.data.token).get("/cloud/account");
+  assert.deepEqual([account.signIn, account.name, account.email], [["x"], "Xaver b", ""]);
+  assert.deepEqual([(await enter("good")).data.created, first.data.created], [false, true], "the second time it is the same account");
+  assert.equal((await enter("other")).status, 401);
+  x.calls.length = 0;
+  for (const wrong of [{ verifier: "short" }, { verifier: undefined }, { code: "" }, { code: { a: 1 } }]) assert.equal((await enter("good", wrong)).status, 401);
+  assert.equal(x.calls.length, 0, "nothing incomplete is sent to X");
+  x.status = 402;
+  try { assert.equal((await enter("good")).status, 500, "no credit at X is our fault and not the person's"); } finally { x.status = 200; }
+
+  const back = await fetch(base + "/cloud/x/callback?state=s%26x&code=c%2F1&more=no", { redirect: "manual" });
+  assert.deepEqual([back.status, back.headers.get("location")], [302, "lukas://x?state=s%26x&code=c%2F1"]);
+});
+
+// --- Own keys ---------------------------------------------------------------------------------------------------
+test("own keys: checked, encrypted, only for this account, and the plan no longer limits", async () => {
+  const kim = await signIn("kim@example.com"), other = await signIn("other@example.com"), key = "sk-own-" + "k".repeat(30);
+  assert.deepEqual((await kim.get("/cloud/account")).data.ownKeys, []);
+  const put = (value, provider = "openai", who = kim) => who.ask("PUT", "/cloud/keys/" + provider, { key: value });
+  checks.length = 0;
+  for (const wrong of ["", "hello", "sk-ant-" + "k".repeat(30), undefined, "sk-" + "k".repeat(20) + "\nX: y"]) assert.equal((await put(wrong)).status, 422);
+  assert.equal(checks.length, 0, "what cannot be a key goes nowhere");
+  assert.deepEqual([(await put("sk-wrong-" + "k".repeat(30))).status, (await put(key, "gemini")).status], [422, 404]);
+  checks.down = true;
+  try { assert.equal((await put(key)).status, 502); } finally { checks.down = false; }
+  assert.deepEqual((await kim.get("/cloud/keys")).data, []);
+  const saved = await put(` ${key}\n`);
+  assert.deepEqual(saved.data.map(({ since, ...rest }) => (assert.ok(since), rest)), [{ provider: "openai", hint: "kkkk", name: "OpenAI" }]);
+  assert.deepEqual(checks.at(-1), ["https://api.openai.com/v1/models", { authorization: "Bearer " + key }]);
+  const { rows: [row] } = await pool.query("SELECT * FROM own_keys WHERE account_id=$1", [kim.id]);
+  assert.ok(!JSON.stringify(row).includes(key) && !Buffer.from(row.sealed, "base64").toString("latin1").includes(key));
+  await assert.rejects(new m.Keys(pool, Buffer.alloc(32, 8)).of(kim.id), "another secret opens nothing");
+  assert.ok(!JSON.stringify((await kim.get("/cloud/export")).data).includes(row.sealed));
+
+  // Everything of the plan is used up. With the own key he answers all the same, and the operator pays nothing.
+  await pool.query("UPDATE accounts SET session_start=now(), week_start=now() WHERE id=ANY($1::uuid[])", [[kim.id, other.id]]);
+  await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) SELECT unnest($1::uuid[]),'free','x',200000,false,0,0,0", [[kim.id, other.id]]);
+  const real = globalThis.fetch, seen = [];
+  let status = 200;
+  globalThis.fetch = async (address, init) => {
+    if (!String(address?.url ?? address).startsWith("https://api.openai.com/")) return real(address, init);
+    seen.push([new Headers(init.headers).get("authorization"), JSON.parse(init.body)]);
+    return status === 200 ? real(`http://127.0.0.1:${openai.port}/v1/responses`, { ...init, redirect: "follow" }) : new Response(JSON.stringify({ error: { message: "secret words of Kim" } }), { status, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const start = await other.get("/cloud/account");
+    assert.equal((await other.talk(await other.chat(), "Hallo")).status, 402, "without a key the limit counts");
+    assert.equal(start.status, 200);
+    provider.script = [say("Über deinen Schlüssel.")];
+    const chat = await kim.chat(), first = await kim.talk(chat, "Hallo");
+    assert.equal(first.answer, "Über deinen Schlüssel.", JSON.stringify(first));
+    assert.deepEqual([seen[0][0], seen[0][1].model, seen[0][1].store], ["Bearer " + key, "gpt-6-luna", false]);
+    const { data: limits } = await kim.get("/lukas/limits");
+    assert.deepEqual(limits.plan, { name: "Eigener Schlüssel von OpenAI", saving: false });
+    assert.deepEqual((await pool.query("SELECT plan, paid FROM charges WHERE account_id=$1 AND model<>'x'", [kim.id])).rows, [{ plan: "own", paid: false }]);
+    // A demanding task goes to the strong model of the same provider, and the helpers use the same key.
+    seen.length = 0;
+    provider.script = [say("Vorbereitet."), say("Fertig.")];
+    assert.equal((await kim.talk(chat, HARD)).answer, "Fertig.");
+    assert.deepEqual(seen.map(([sent, body]) => [sent, body.model]), [["Bearer " + key, "gpt-6-luna"], ["Bearer " + key, "gpt-6.2-sol"]]);
+    status = 401;
+    const refused = await kim.talk(chat, "Hallo");
+    assert.match(refused.events.find((event) => event.error).error, /OpenAI hat deinen eigenen API-Schlüssel abgelehnt/);
+    status = 200;
+    await kim.ask("POST", "/lukas/notstopp", { aktiv: true });
+    assert.equal((await kim.talk(chat, "Hallo")).status, 409, "the emergency stop counts here too");
+    await kim.ask("POST", "/lukas/notstopp", { aktiv: false });
+  } finally { globalThis.fetch = real; provider.script = []; }
+
+  // The newest key counts. A second provider can be added and taken away.
+  assert.equal((await put("sk-ant-narrow" + "k".repeat(30), "anthropic")).status, 200, "a key for some models only may not read the list");
+  assert.deepEqual((await kim.get("/cloud/account")).data.ownKeys, ["anthropic", "openai"]);
+  assert.deepEqual((await kim.get("/lukas/ki/zugaenge")).data.zugaenge, [{ id: "anthropic", name: "Anthropic", verbunden: true }]);
+  assert.deepEqual((await kim.ask("DELETE", "/cloud/keys/anthropic")).data.map((one) => one.provider), ["openai"]);
+  assert.equal((await kim.ask("DELETE", "/cloud/keys/openai")).data.length, 0);
+  assert.equal((await kim.talk(await kim.chat(), "Hallo")).status, 402);
+  const bare = new m.Keys(pool, undefined);
+  assert.deepEqual([bare.enabled, await bare.of(kim.id), await bare.list(kim.id)], [false, undefined, []]);
 });
 
 // --- Chat ------------------------------------------------------------------------------------------------------
@@ -1026,6 +1126,10 @@ test("what another AI knew: one line one fact, no secrets, and only what the per
   assert.deepEqual((await anna.get("/cloud/facts")).data, []);
   assert.equal((await anna.ask("POST", "/cloud/facts", { facts: [...data.facts.slice(0, 2), data.facts[0], 5, "Passwort: x1"] })).data.saved, 2);
   assert.equal((await anna.ask("POST", "/cloud/facts", { facts: data.facts.slice(0, 2) })).data.saved, 0, "nothing twice");
+  // Years of projects arrive in parts, and a part that is sent again adds nothing.
+  const many = Array.from({ length: 900 }, (_, i) => `Projekt ${i} läuft noch`);
+  for (const [from, saved] of [[0, 500], [500, 400], [0, 0]]) assert.equal((await anna.ask("POST", "/cloud/facts", { facts: many.slice(from, from + 500) })).data.saved, saved);
+  assert.equal((await anna.ask("POST", "/cloud/meet/memories", { text: many.join("\n") })).data.facts.length, 900);
   const started = Date.now();
   assert.ok(m.factsFrom("9 ".repeat(150_000)).length <= 300 && m.factsFrom("- " + "a".repeat(200_000)).length <= 300 && Date.now() - started < 1500, "a strange text does not hold up the service");
 });
@@ -1039,8 +1143,8 @@ test("with many memories only the fitting ones stand in front of the model", asy
   const seen = JSON.stringify(provider.calls[0]);
   assert.ok(seen.includes("Balu") && seen.includes("Notiz Nummer 200") && !seen.includes("Notiz Nummer 50\\n") && /weitere findest du/.test(seen));
   assert.match(events.find((event) => event.step?.tool === "search_memory").step.result, /Balu/);
-  await pool.query("INSERT INTO facts(account_id,text) SELECT $1, 'Mehr ' || i FROM generate_series(1,299) i", [anna.id]);
-  assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["Eins davon", "Zwei davon"] })).data.saved, 1, "500 is the end");
+  await pool.query("INSERT INTO facts(account_id,text) SELECT $1, 'Mehr ' || i FROM generate_series(1,9799) i", [anna.id]);
+  assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["Eins davon", "Zwei davon"] })).data.saved, 1, "10,000 is the end");
 });
 
 const month = async (who) => (await who.get("/lukas/limits")).data.plan;
@@ -2551,9 +2655,9 @@ const english = { "accept-language": "en-GB" };
 
 test("every text exists in both languages, and the numbers in it are right", () => {
   const args = { filesTooBig: [4], sessionUsed: ["2026-12-30T10:00:00Z", "Europe/Berlin"], weekUsed: ["2026-12-30T10:00:00Z", "Europe/Berlin"], monthUsed: ["2026-12-30T10:00:00Z", "Europe/Berlin"], half: ["2026-12-30T10:00:00Z", "Europe/Berlin"],
-    most: ["2026-12-31T10:00:00Z", "2026-12-30T10:00:00Z", "Europe/Berlin"], saving: ["2026-12-31T10:00:00Z", "Europe/Berlin"], share: [3], mailSubject: ["123456"], mail: ["123456"] };
+    most: ["2026-12-31T10:00:00Z", "2026-12-30T10:00:00Z", "Europe/Berlin"], saving: ["2026-12-31T10:00:00Z", "Europe/Berlin"], share: [3], ownPlan: ["OpenAI"], ownKeyRefused: ["OpenAI"], mailSubject: ["123456"], mail: ["123456"] };
   const spoken = (value, name) => typeof value === "object" ? Object.entries(value).flatMap(([key, part]) => spoken(part, name + (name.endsWith(".") ? "" : ".") + key)) : [[name, typeof value === "function" ? value("https://a.example", "Impressum") : value]];
-  const all = (language) => Object.fromEntries(Object.entries(m.texts(language)).flatMap(([name, value]) => name === "news" ? spoken(value, "news.") : name === "refused" ? Object.entries(value).map(([key, text]) => ["refused." + key, text]) : [[name, typeof value === "function" ? value(...args[name]) : value]]));
+  const all = (language) => Object.fromEntries(Object.entries(m.texts(language)).flatMap(([name, value]) => name === "news" || name === "ownKey" ? spoken(value, name + ".") : name === "refused" ? Object.entries(value).map(([key, text]) => ["refused." + key, text]) : [[name, typeof value === "function" ? value(...args[name]) : value]]));
   const de = all("de"), en = all("en");
   assert.deepEqual(Object.keys(en), Object.keys(de));
   for (const name of Object.keys(de)) assert.ok(de[name].length > 8 && en[name].length > 7 && de[name] !== en[name] && !/[äöüß]|undefined/.test(en[name]) && !/undefined/.test(de[name]), name);
@@ -3029,11 +3133,11 @@ test("the database goes away while jobs are looked for or put away", async () =>
 });
 
 test("a sign that somebody is still thinking, and a service without everything", async () => {
-  const anna = await signIn("puls@example.com"), chat = await anna.chat(), bare = { ...config, google: undefined, guests: undefined, apple: undefined, mail: undefined, owners: new Set(), jobs: false };
+  const anna = await signIn("puls@example.com"), chat = await anna.chat(), bare = { ...config, google: undefined, x: undefined, guests: undefined, apple: undefined, mail: undefined, owners: new Set(), jobs: false };
   const back = await another({ config: bare, pulse: 20 });
   try {
     const { data } = await phone().get("/cloud");
-    assert.deepEqual(data.signIn, { apple: false, google: null, email: false, invite: false, guest: 0 });
+    assert.deepEqual(data.signIn, { apple: false, google: null, x: null, email: false, invite: false, guest: 0 });
     assert.deepEqual(data.plans.map((plan) => [plan.jobs, plan.computer]), [[0, false], [0, false], [0, false]]);
     assert.equal((await phone().ask("POST", "/cloud/sign-in/email", { email: "a@b.de" })).status, 404);
     assert.equal((await anna.ask("DELETE", "/cloud/computer")).status, 204);

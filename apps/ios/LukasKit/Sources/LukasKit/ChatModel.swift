@@ -38,6 +38,8 @@ public final class ChatModel {
     public var choice = ModelChoice()
     /// What the last answer really used.
     public private(set) var lastUsed: (model: String, depth: ThinkingDepth?, ownServer: Bool)?
+    /// Who else can take a message.
+    public private(set) var helpers: [Agent] = []
     /// What went out with the running question, until the saved message takes over.
     public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
 
@@ -217,6 +219,18 @@ public final class ChatModel {
         // Files alone are allowed. The server needs a sentence with them.
         let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
         begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
+    }
+
+    /// Asked once. Without an answer the choice is simply not there.
+    public func readHelpers() async {
+        guard helpers.isEmpty, let found = try? await service.agents() else { return }
+        helpers = found
+    }
+
+    /// The same words once more, this time for one of the agents. The answer comes into this conversation.
+    public func pass(_ message: Message, to agent: Agent) {
+        guard !isBusy, message.role == .user else { return }
+        begin(AgentCall(agent: agent.id, task: AgentCall(message.content)?.task ?? message.content).text, files: [], approval: nil, isDraft: false)
     }
 
     private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
@@ -521,10 +535,12 @@ public final class InboxModel {
     public var decided: [Approval] { approvals.filter { !$0.isOpen } }
     /// What Lukas asks or tells, without the daily reports.
     public var messages: [Notice] { openNotices.filter { $0.report == nil } }
-    /// The unread daily reports, newest day first.
-    public var reports: [Notice] { openNotices.filter { $0.report != nil }.sorted { ($0.report?.day ?? "") > ($1.report?.day ?? "") } }
-    /// What waits for a person. A quiet daily report waits for nobody.
-    public var count: Int { openApprovals.count + messages.count + reports.count { ($0.report?.toCheck ?? 0) > 0 } }
+    /// The unread daily reports, newest day first. A day that counts as open stands on top.
+    public var reports: [Notice] {
+        openNotices.filter { $0.report != nil }.sorted { ($0.isUnsettled ? 1 : 0, $0.report?.day ?? "") > ($1.isUnsettled ? 1 : 0, $1.report?.day ?? "") }
+    }
+    /// What waits for a person. A daily report does so only if an action ended without a clear result.
+    public var count: Int { openApprovals.count + messages.count + reports.count(where: \.isUnsettled) }
 
     public func load() async {
         do {

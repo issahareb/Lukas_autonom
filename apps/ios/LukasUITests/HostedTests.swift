@@ -103,6 +103,20 @@ final class HostedTests: XCTestCase {
         save.tap()
         _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
         find(app.buttons["memory-done"]).tap()
+        // What only a few need comes last: keys of one's own, or a whole server.
+        let keys = app.buttons["own-keys"]
+        scrollTo(keys)
+        keys.tap()
+        find(app.secureTextFields["key-openai"]).enter("hallo")
+        app.buttons["save-openai"].tap()
+        _ = find(text("Das sieht nicht nach einem API-Schlüssel"))
+        keep("53-own-keys")
+        app.navigationBars.buttons.firstMatch.tap()
+        let server = app.buttons["own-server"]
+        scrollTo(server)
+        server.tap()
+        _ = find(app.textFields["address"])
+        app.buttons["Abbrechen"].firstMatch.tap()
         scrollTo(delete)
         delete.tap()
         find(app.buttons["delete-for-good"].firstMatch).tap()

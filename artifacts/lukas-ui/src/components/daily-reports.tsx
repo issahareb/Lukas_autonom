@@ -46,7 +46,8 @@ export function DailyReports({ reports, busy, onRead }: { reports: DailyReport[]
   const [open, setOpen] = useState<number | null>(null);
   const [all, setAll] = useState(false);
   const base = useId();
-  const sorted = [...reports].sort((a, b) => b.report.day.localeCompare(a.report.day));
+  // What counts as open stands on top.
+  const sorted = [...reports].sort((a, b) => Number(b.report.toSettle > 0) - Number(a.report.toSettle > 0) || b.report.day.localeCompare(a.report.day));
   // A day with something to look at is never folded away.
   const shown = all || sorted.length <= 4 ? sorted : sorted.filter((item, place) => place < 3 || item.report.toCheck > 0);
   const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "long" });

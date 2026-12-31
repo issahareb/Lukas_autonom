@@ -19,6 +19,13 @@ export type Price = { inputUsd: number; outputUsd: number };
 export type WorkBudgetAnswer = {
   status: "missing" | "exhausted" | "unavailable" | "local" | "available";
   separateAccount: boolean;
+  /** "none": no AI is connected. "tokens": only models on the own machine, which cost no money. */
+  counts?: "none" | "money" | "tokens";
+  monthlyTokens?: number | null;
+  suggestedTokens?: number;
+  spentTokens?: number;
+  heldTokens?: number;
+  todayTokens?: number;
   monthlyUsd: number | null;
   dailyUsd: number | null;
   suggestedUsd: number;
@@ -36,6 +43,8 @@ export type WorkBudgetAnswer = {
 const PATH = "/lukas/work-budget";
 export const BUDGET_CHANGED = "lukas:work-budget";
 const AMOUNTS = [5, 10, 20, 50];
+const MILLION = 1_000_000;
+const TOKEN_AMOUNTS = [5, 20, 50, 100];
 const DOCS = "https://github.com/issahareb/Lukas_autonom/blob/main/docs/engineering/BUDGET.md";
 
 /** Accept both decimal separators. Anything ambiguous is invalid. */
@@ -52,18 +61,30 @@ export function useMoney() {
   }), [locale]);
 }
 
+export function useTokens() {
+  const { t, locale } = useLanguage();
+  return useCallback((value: number) => value >= MILLION
+    ? t("{n} million tokens", { n: (value / MILLION).toLocaleString(locale, { maximumFractionDigits: 1 }) })
+    : t("{n} tokens", { n: value.toLocaleString(locale) }), [locale, t]);
+}
+
+/** Whether there is anything to budget: an AI must be connected, and it must not be free anyway. */
+export const budgetMatters = (data: WorkBudgetAnswer | null | undefined) => data?.counts !== "none" && data?.status !== "local";
+
 export function useWorkBudget() {
   const { t } = useLanguage();
   const [data, setData] = useState<WorkBudgetAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [round, setRound] = useState(0);
+  const reload = useCallback(() => setRound(n => n + 1), []);
   useEffect(() => {
     let current = true;
     api<WorkBudgetAnswer>(PATH).then(value => { if (current) setData(value); })
       .catch(e => { if (current) setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")); });
     return () => { current = false; };
-  }, []);
-  const save = async (body: { monthlyUsd: number | null; dailyUsd?: number | null; rates?: Record<string, Price> }): Promise<boolean> => {
+  }, [round]);
+  const save = async (body: { monthlyUsd: number | null; dailyUsd?: number | null; monthlyTokens?: number | null; rates?: Record<string, Price> }): Promise<boolean> => {
     setSaving(true); setError(null);
     try {
       setData(await api<WorkBudgetAnswer>(PATH, { method: "PUT", body }));
@@ -73,19 +94,30 @@ export function useWorkBudget() {
     catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); return false; }
     finally { setSaving(false); }
   };
-  return { data, error, saving, save };
+  return { data, error, saving, save, reload };
 }
 
+/** The same choice for models on the own machine, in millions of tokens. */
+export function TokenChoice({ value, onChange, suggested }: { value: string | null; onChange: (value: string) => void; suggested: number }) {
+  const { t } = useLanguage();
+  return <AmountChoice value={value} onChange={onChange} suggested={suggested / MILLION} amounts={TOKEN_AMOUNTS}
+    write={n => t("{n} million tokens", { n })} name={t("Tokens per month")} field={t("Million tokens per month")} />;
+}
+export const readTokens = (text: string) => { const n = readAmount(text); return n === null ? null : Math.round(n * MILLION); };
+
 /** Amounts as radio buttons with a free field. `null` means that nothing is chosen yet. */
-export function AmountChoice({ value, onChange, suggested }: { value: string | null; onChange: (value: string) => void; suggested: number }) {
+export function AmountChoice({ value, onChange, suggested, amounts = AMOUNTS, write, name, field }: {
+  value: string | null; onChange: (value: string) => void; suggested: number;
+  amounts?: number[]; write?: (amount: number) => string; name?: string; field?: string;
+}) {
   const { t } = useLanguage();
   const money = useMoney();
-  const custom = value !== null && !AMOUNTS.includes(Number(value));
-  const options = [...AMOUNTS.map(amount => ({ key: String(amount), label: money(amount), hint: amount === suggested ? t("Suggestion") : "" })),
+  const custom = value !== null && !amounts.includes(Number(value));
+  const options = [...amounts.map(amount => ({ key: String(amount), label: (write ?? money)(amount), hint: amount === suggested ? t("Suggestion") : "" })),
     { key: "", label: t("Custom amount"), hint: "" }];
   return (
     <div className="work-budget-choice">
-      <div role="radiogroup" aria-label={t("Monthly amount")} className="work-budget-amounts">
+      <div role="radiogroup" aria-label={name ?? t("Monthly amount")} className="work-budget-amounts">
         {options.map(option => {
           const active = option.key === "" ? custom : value === option.key;
           return (
@@ -99,7 +131,7 @@ export function AmountChoice({ value, onChange, suggested }: { value: string | n
       </div>
       {custom && (
         <label className="work-budget-field">
-          <span>{t("Amount per month in US dollars")}</span>
+          <span>{field ?? t("Amount per month in US dollars")}</span>
           <Input autoFocus inputMode="decimal" maxLength={9} value={value} onChange={e => onChange(e.target.value)} aria-invalid={value !== "" && readAmount(value) === null} />
         </label>
       )}
@@ -186,7 +218,50 @@ function Prices({ data, saving, onSave }: { data: WorkBudgetAnswer; saving: bool
   );
 }
 
-/** Card in the settings. */
+/** Work on the own machine costs no money. It is limited in tokens, so the computer does not work all day. */
+function TokenBudget({ data, saving, save }: { data: WorkBudgetAnswer; saving: boolean; save: ReturnType<typeof useWorkBudget>["save"] }) {
+  const { t, locale } = useLanguage();
+  const tokens = useTokens(), money = useMoney();
+  const [amount, setAmount] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const total = data.monthlyTokens ?? null, spent = data.spentTokens ?? 0, held = data.heldTokens ?? 0;
+  const chosen = amount ?? (total === null ? null : String(total / MILLION));
+  const monthly = chosen === null ? null : readTokens(chosen);
+  const store = async (value: number | null) => {
+    setSaved(false);
+    if (await save({ monthlyUsd: null, dailyUsd: null, monthlyTokens: value })) { setAmount(null); setSaved(true); }
+  };
+  const share = total ? Math.min(100, ((spent + held) / total) * 100) : 0;
+  const date = new Date(data.resetsAt).toLocaleDateString(locale, { day: "numeric", month: "long", timeZone: "UTC" });
+  return <>
+    {data.status !== "available" && <div className="work-budget-alert" role="status"><p>
+      {data.status === "exhausted" ? t("The tokens are used up. Work continues next month or once you allow more.") : t("Nothing is set yet. Until then Lukas does not start work on his own.")}
+      {data.waitingJobs > 0 && " " + (data.waitingJobs === 1 ? t("One scheduled task is due and waiting.") : t("{n} scheduled tasks are due and waiting.", { n: data.waitingJobs }))}
+    </p></div>}
+    {total ? <div className="work-budget-meter">
+      <p className="work-budget-figure"><strong>{tokens(spent)}</strong> {t("of {amount} used this month", { amount: tokens(total) })}</p>
+      <div className="work-budget-bar" role="meter" aria-label={t("Used monthly budget")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share)}>
+        <span className="work-budget-bar-spent" style={{ width: `${Math.min(100, (spent / total) * 100)}%` }} />
+        <span className="work-budget-bar-held" style={{ width: `${Math.max(0, share - Math.min(100, (spent / total) * 100))}%` }} />
+      </div>
+      <ul className="work-budget-facts">
+        <li>{t("Today: {amount}", { amount: tokens(data.todayTokens ?? 0) })}</li>
+        <li>{t("Starts again on {date}", { date })}</li>
+      </ul>
+    </div> : data.monthlyUsd ? <p className="work-budget-note">{t("An amount of {amount} per month still applies. Choose tokens to replace it.", { amount: money(data.monthlyUsd) })}</p> : null}
+    <TokenChoice value={chosen} onChange={value => { setAmount(value); setSaved(false); }} suggested={data.suggestedTokens ?? 20 * MILLION} />
+    <div className="work-budget-actions">
+      <Button disabled={saving || !monthly || monthly === total} onClick={() => void store(monthly)}>
+        {saving ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}
+        {!monthly ? t("Choose an amount") : t(monthly === total ? "{amount} per month allowed" : "Allow {amount} per month", { amount: tokens(monthly) })}
+      </Button>
+      {(total !== null || data.monthlyUsd !== null) && <Button variant="ghost" disabled={saving} onClick={() => void store(null)}>{t("Stop autonomous work")}</Button>}
+      <span role="status" className="text-sm text-[color:var(--ok)]">{saved ? t("Saved") : ""}</span>
+    </div>
+  </>;
+}
+
+/** Card in the settings. It only appears when there is something to limit. */
 export function WorkBudgetSetting() {
   const { t } = useLanguage();
   const money = useMoney();
@@ -198,6 +273,7 @@ export function WorkBudgetSetting() {
   if (!data) return (
     <div>{heading}{error ? <ErrorValue text={error} /> : <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Loading …")}</p>}</div>
   );
+  if (!budgetMatters(data) && !data.separateAccount) return <span hidden className="work-budget-empty" />;
   const chosen = amount ?? (data.monthlyUsd === null ? null : String(data.monthlyUsd));
   const dailyText = daily ?? (data.dailyUsd === null ? "" : String(data.dailyUsd));
   const monthly = chosen === null ? null : readAmount(chosen);
@@ -214,14 +290,16 @@ export function WorkBudgetSetting() {
     <div>
       {heading}
       <p className="mb-4 text-sm text-muted-foreground">
-        {t("What Lukas may spend on AI per month when he works without you: scheduled tasks, goals and his own reviews. Purchases and transfers are not part of it. Chat works independently.")}
+        {data.counts === "tokens"
+          ? t("How much your own model may work per month when Lukas starts without you: scheduled tasks, goals and his own reviews. It costs no money. Chat works independently.")
+          : t("What Lukas may spend on AI per month when he works without you: scheduled tasks, goals and his own reviews. Purchases and transfers are not part of it. Chat works independently.")}
       </p>
       {data.separateAccount ? (
         <div className="work-budget-alert" role="status">
           <p>{t("A separate spending account is configured on this server. It applies instead of a monthly amount.")}</p>
           <a className="work-budget-link" href={DOCS} target="_blank" rel="noopener noreferrer">{t("About the spending account")}</a>
         </div>
-      ) : (
+      ) : data.counts === "tokens" ? <TokenBudget data={data} saving={saving} save={save} /> : (
         <>
           {(data.status === "missing" || data.status === "exhausted" || data.status === "unavailable") && (
             <div className="work-budget-alert" role="status">

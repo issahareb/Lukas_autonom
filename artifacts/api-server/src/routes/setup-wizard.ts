@@ -27,7 +27,7 @@ import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
 import { addOwnServer, isOwnServerId, ownServersOverview, removeOwnServer } from "../lib/own-servers";
 import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
-import { providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
+import { connectedProvider, providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
 import { CHOICE_SLOTS, isModelSpec, modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
 
 const router = Router();
@@ -130,7 +130,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending() });
+  res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending(), kiVerbunden: connectedProvider().length > 0 });
 });
 
 router.put("/lukas/betrieb", async (req, res) => {
@@ -147,7 +147,7 @@ router.put("/lukas/betrieb", async (req, res) => {
       if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));
     }
     await saveRuntime(raw);
-    res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending() });
+    res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending(), kiVerbunden: connectedProvider().length > 0 });
   } catch (err) { errorForAgent(res, err); }
 });
 

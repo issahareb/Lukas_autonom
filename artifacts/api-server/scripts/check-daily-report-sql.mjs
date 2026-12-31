@@ -90,13 +90,14 @@ try {
 
   // The inbox shows the same report as one line and a few numbers.
   const facts = m.reportFacts({ betreff: "Tagesbericht 16.12.2026", text });
-  assert.deepEqual({ ...facts, notes: facts.notes.length }, { day: TAG, toCheck: 2, notes: 2, actions: 2, approvals: 2, chats: 12, callsIn: 2, callsOut: 1, requests: 1, modelCalls: 2 });
+  assert.deepEqual({ ...facts, notes: facts.notes.length }, { day: TAG, toCheck: 2, toSettle: 1, notes: 2, actions: 2, approvals: 2, chats: 12, callsIn: 2, callsOut: 1, requests: 1, modelCalls: 2 });
   assert.match(facts.notes[1], /^Am Telefon gesagt „Das kostet 800 Euro/);
   assert.equal(m.isQuietReport({ betreff: "Tagesbericht 16.12.2026", text }), false);
   const calm = await m.erstelleTagesbericht("2026-11-03");
   assert.deepEqual(m.reportFacts({ betreff: "Tagesbericht 03.11.2026", text: calm }),
-    { day: "2026-11-03", toCheck: 0, notes: [], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 });
+    { day: "2026-11-03", toCheck: 0, toSettle: 0, notes: [], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 });
   assert.equal(m.isQuietReport({ betreff: "Tagesbericht 03.11.2026", text: calm }), true);
+  assert.equal(m.isQuietReport({ betreff: "Tagesbericht 16.12.2026", text: text.split("\n").filter(line => !line.includes("mit unklarem")).join("\n") }), true, "a sentence to read again waits for nobody");
   // The wording before December 30th, several uncertain results in one line, and what is no report.
   const older = calm.replace("Antworten im Website-Chat 0", "Website-Antworten 6");
   assert.equal(m.reportFacts({ betreff: "Tagesbericht 03.11.2026", text: older }).chats, 6);

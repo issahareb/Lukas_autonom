@@ -27,6 +27,9 @@ export const eq = (f, w) => (z) => z[f] === w;
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));
 export const desc = (f) => ({ feld: String(f), richtung: -1 });
 export const asc = (f) => ({ feld: String(f), richtung: 1 });
+export const isIsolatedBackend = () => true; export const isLinkFromEmail = () => false;
+export const browserGuards = async () => false; export const browserServiceConfigured = () => false;
+export const gt = () => () => true;
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 
 globalThis.__freigaben = [];
@@ -69,7 +72,7 @@ await build({
   outfile: out,
   alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)(logger|email|code-sandbox|browser-service)$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 });
@@ -102,7 +105,7 @@ const notice = (id, urgent, alterMin, subject = `Betreff ${id}`) => ({
   createdAt: new Date(NOW - alterMin * 60_000),
 });
 
-// A quiet daily report lies in the inbox. One with something to look at also waits here.
+// A quiet daily report lies in the inbox. One with an unclear result also waits here.
 {
   const report = (id, extra = "") => ({ ...notice(id, false, id, "Tagesbericht 03.11.2026"),
     text: `Tagesbericht für 03.11.2026\n\nAKTIONEN MIT WIRKUNG NACH AUSSEN: keine\n${extra}\nFREIGABEN: keine angefragt · jetzt offen 0\n\nKUNDENKONTAKT\nAntworten im Website-Chat 0 · Anrufe eingehend 0 · ausgehend 0 · Telefonanfragen 0\n\nMODELLAUFRUFE: 0 (0 Token rein, 0 raus)\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard.` });

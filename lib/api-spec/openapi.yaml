@@ -907,7 +907,7 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "status, separateAccount, monthlyUsd, dailyUsd, suggestedUsd, spentUsd, heldUsd, todayUsd, remainingUsd, limitedBy, resetsAt, waitingJobs, models with the price in use, rates and pricesChecked. monthlyUsd is null until the operator approves an amount." }
+        "200": { description: "status, separateAccount, monthlyUsd, dailyUsd, suggestedUsd, spentUsd, heldUsd, todayUsd, remainingUsd, limitedBy, resetsAt, waitingJobs, models with the price in use, rates and pricesChecked. counts is none, money or tokens, with monthlyTokens, spentTokens, heldTokens, todayTokens and suggestedTokens for models on the own machine. monthlyUsd is null until the operator approves an amount." }
         "401": { description: "Sign-in required" }
         "503": { description: "Budget not readable" }
     put:
@@ -927,6 +927,7 @@ paths:
               properties:
                 monthlyUsd: { type: [number, "null"], minimum: 0, maximum: 100000 }
                 dailyUsd: { type: [number, "null"], minimum: 0, maximum: 100000 }
+                monthlyTokens: { type: [integer, "null"], minimum: 0, maximum: 100000000000, description: "Allowance for models on the own machine. Omit to keep it." }
                 rates:
                   type: object
                   description: "Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them."
@@ -968,6 +969,7 @@ paths:
                       properties:
                         kind: { type: string, enum: [resume, pulls, repository, connection, mail, calls, goal, conversation] }
                         subject: { type: string, description: "Name of the repository, connection, goal or conversation. Empty for mail and calls." }
+                        detail: { type: string, description: "Title of the newest pull request, or what the goal is about." }
                         count: { type: integer }
                         conversationId: { type: integer }
                         purpose: { type: string, enum: [calendar, mail, tasks, numbers, files, other] }
@@ -2576,6 +2578,28 @@ paths:
               schema:
                 $ref: "#/components/schemas/LukasStatus"
 
+  /lukas/comfort:
+    post:
+      operationId: comfortLukas
+      tags: [lukas]
+      summary: Somebody strokes his head
+      description: Records a small good feeling, at most once in ten minutes, and returns the mood it leaves.
+      responses:
+        "200":
+          description: His mood afterwards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mood, energy, note]
+                properties:
+                  mood:
+                    type: string
+                  energy:
+                    type: string
+                  note:
+                    type: string
+
   # ── LUKAS MEMORY ─────────────────────────────────────────────────────────
   /lukas/reply-corrections:
     get:
@@ -2820,6 +2844,38 @@ paths:
       responses:
         "202":
           description: The run has started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Goal"
+
+  /lukas/goals/{id}/answers:
+    post:
+      operationId: answerGoal
+      tags: [lukas]
+      summary: Answer the open questions of a goal in their order. The work goes on by itself.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answers:
+                  type: array
+                  items:
+                    type: string
+              required:
+                - answers
+      responses:
+        "200":
+          description: The goal with the answers
           content:
             application/json:
               schema:
@@ -3244,8 +3300,8 @@ paths:
     post:
       operationId: allowApprovalForTask
       tags: [lukas]
-      summary: "Allow this tool for the current task"
-      description: "Limited by conversation, tool, expiry and call count. R3 actions involving money, credentials or irreversible effects require individual approval."
+      summary: "Always allow this tool in the current conversation"
+      description: "Limited by conversation, tool, expiry and call count; browser work also by website. Money, credentials, sending and irreversible effects require individual approval. When sitzung is false, only this one call is allowed."
       parameters:
         - name: id
           in: path
@@ -5460,6 +5516,15 @@ components:
         expired:
           type: boolean
           description: "Computed by the server to keep a single source of truth"
+        sitzung:
+          type: boolean
+          description: "The card may offer to always allow this in the current conversation"
+        heikel:
+          type: boolean
+          description: "Money, contracts, access data or deleting. The app asks for Face ID as well"
+        seite:
+          type: ["string", "null"]
+          description: "Website a browser plan works on"
         createdAt:
           type: string
           format: date-time
@@ -5545,6 +5610,9 @@ components:
         toCheck:
           type: integer
           description: How many points a person should look at. 0 for a quiet day
+        toSettle:
+          type: integer
+          description: How many actions ended without a clear result. Only these count as waiting
         notes:
           type: array
           items: { type: string }
@@ -5556,7 +5624,7 @@ components:
         callsOut: { type: integer }
         requests: { type: integer }
         modelCalls: { type: integer }
-      required: [day, toCheck, notes, actions, approvals, chats, callsIn, callsOut, requests, modelCalls]
+      required: [day, toCheck, toSettle, notes, actions, approvals, chats, callsIn, callsOut, requests, modelCalls]
 
     # ── PENDING DECISIONS ─────────────────────────────────────────────────────
     Wartendes:
@@ -5882,6 +5950,37 @@ components:
       required:
         - art
 
+    GoalStep:
+      type: object
+      properties:
+        title:
+          type: string
+        agent:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [open, working, done, failed]
+      required:
+        - title
+        - agent
+        - status
+
+    GoalQuestion:
+      type: object
+      properties:
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        answer:
+          type: string
+      required:
+        - question
+        - options
+        - answer
+
     Goal:
       type: object
       properties:
@@ -5901,6 +6000,10 @@ components:
           type: string
         evidence:
           type: string
+        origin:
+          description: Who wanted the goal. null for old goals nobody can tell it for.
+          type: ["string", "null"]
+          enum: ["operator", "lukas", null]
         agent:
           type: ["string", "null"]
         plan:
@@ -5915,6 +6018,16 @@ components:
         lastRun:
           type: ["string", "null"]
           format: date-time
+        steps:
+          description: The sections of the goal in their order. Empty until somebody has divided it.
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalStep"
+        questions:
+          description: What Lukas wants to know. An empty answer is still open.
+          type: array
+          items:
+            $ref: "#/components/schemas/GoalQuestion"
         running:
           type: boolean
         createdAt:
@@ -5932,11 +6045,14 @@ components:
         - progress
         - doneWhen
         - evidence
+        - origin
         - agent
         - plan
         - planText
         - nextRun
         - lastRun
+        - steps
+        - questions
         - running
         - createdAt
         - updatedAt
@@ -5958,6 +6074,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/GoalPlan"
             - type: "null"
+        start:
+          description: Begin at once. A goal with a rhythm begins at its time.
+          type: boolean
         timezone:
           type: string
       required:
@@ -6002,6 +6121,9 @@ components:
           type: string
         reached:
           type: ["string", "null"]
+        step:
+          description: The section it belongs to, counted from 1. null for the goal as a whole.
+          type: ["integer", "null"]
         createdAt:
           type: string
           format: date-time
@@ -6011,6 +6133,7 @@ components:
         - status
         - text
         - reached
+        - step
         - createdAt
 
     Agent:
@@ -6587,6 +6710,23 @@ components:
           type: string
           nullable: true
           description: Subject of that notice. Null when the notice no longer exists.
+        modell:
+          type: object
+          nullable: true
+          description: The model behind the answer to this question. Missing for answers and older questions.
+          required: [modell, denktiefe, auto]
+          properties:
+            modell:
+              type: string
+              description: Provider and model.
+            denktiefe:
+              type: string
+              nullable: true
+            auto:
+              type: boolean
+              description: Lukas chose it himself.
+            eigenerServer:
+              type: boolean
       required:
         - id
         - conversationId

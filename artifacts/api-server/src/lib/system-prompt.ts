@@ -15,6 +15,7 @@ import { getProposalContext } from "./proposals";
 import { logger } from "./logger";
 import { withOperator, operatorFullName } from "./operator";
 import { operatorSection } from "./profile-status";
+import { ANSWER_FIGURES } from "./answer-figures";
 import { authorHint } from "../../../../lib/lukas-core/src/author";
 
 const CONTINUITY_PROMPT = localizedCopy.identityContinuityRulesNotTransactable;
@@ -65,7 +66,7 @@ function executionContextText(): string {
  */
 export async function buildSystemPrompt(
   userQuery?: string,
-  opts: { ohneZieleUndTagebuch?: boolean; routingTask?: string; conversationId?: number | null; progressKey?: string } = {},
+  opts: { ohneZieleUndTagebuch?: boolean; routingTask?: string; conversationId?: number | null; progressKey?: string; /** The surface draws charts and calculators. */ figures?: boolean } = {},
 ): Promise<string> {
   // A dedicated workspace keeps the shared instructions and host checks.
   // Never query personal accounts, goals, diary, mood or prior proposals.
@@ -165,5 +166,5 @@ export async function buildSystemPrompt(
   logger.info({ module: prompt.module, kernZeichen: prompt.stabil.length,
     spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule selected");
   // Operator and author are in the stable part: they rarely change.
-  return withOperator(localizedCopy.buildSystemPromptCheckFactualClaimsJobItself(`${prompt.stabil}`, `${CONTINUITY_PROMPT}`, `${executionContext()}`, `${operatorSection()}`, `${authorHint({ betreiberName: operatorFullName(), privat: true })}`, `${CACHE_SEPARATOR}`, `${workspaceChecks(opts.routingTask ?? userQuery ?? "")}${prompt.dynamisch ? "AUFGABENSPEZIFISCHE REGELN:\n" + prompt.dynamisch + "\n" : ""}`, `${emotionalContext.slice(0, 1000)}`, `${status.obsession.slice(0, 300)}`, `${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}`, `${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}`, `${skills ? `\n${skills}\n` : ""}`, `${budget ? `\n${budget}\n` : ""}`, `${lessons ? `\n${lessons.slice(0, 2600)}\n` : ""}`, `${goalsContext}`, `${diaryContext}`, `${relevantContext}`));
+  return withOperator(localizedCopy.buildSystemPromptCheckFactualClaimsJobItself(`${prompt.stabil}`, `${CONTINUITY_PROMPT}`, `${executionContext()}${opts.figures ? "\n\n" + ANSWER_FIGURES : ""}`, `${operatorSection()}`, `${authorHint({ betreiberName: operatorFullName(), privat: true })}`, `${CACHE_SEPARATOR}`, `${workspaceChecks(opts.routingTask ?? userQuery ?? "")}${prompt.dynamisch ? "AUFGABENSPEZIFISCHE REGELN:\n" + prompt.dynamisch + "\n" : ""}`, `${emotionalContext.slice(0, 1000)}`, `${status.obsession.slice(0, 300)}`, `${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}`, `${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}`, `${skills ? `\n${skills}\n` : ""}`, `${budget ? `\n${budget}\n` : ""}`, `${lessons ? `\n${lessons.slice(0, 2600)}\n` : ""}`, `${goalsContext}`, `${diaryContext}`, `${relevantContext}`));
 }

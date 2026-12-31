@@ -41,7 +41,7 @@ export function GoalForm({ draft, onClose }: { draft: GoalDraft; onClose: () => 
     setProblem("");
     const data = { title: title.trim(), description: description.trim() || title.trim(), doneWhen: doneWhen.trim(), agent: agent || null, plan, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
     try {
-      if (goal) await update.mutateAsync({ id: goal.id, data }); else await create.mutateAsync({ data });
+      if (goal) await update.mutateAsync({ id: goal.id, data }); else await create.mutateAsync({ data: { ...data, start: !plan } });
       void qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
       onClose();
     } catch (error) { setProblem(reasonOf(error, t("Could not save your goal. Your draft is still here."))); }
@@ -51,10 +51,10 @@ export function GoalForm({ draft, onClose }: { draft: GoalDraft; onClose: () => 
     <DialogContent className="ziel-fenster" onOpenAutoFocus={goal ? event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); } : undefined}>
       <DialogHeader>
         <DialogTitle>{goal ? t("Edit goal") : t("New goal")}</DialogTitle>
-        <DialogDescription>{t("Lukas or an agent works on it in the rhythm you choose. Anything that reaches the outside still asks you first.")}</DialogDescription>
+        <DialogDescription>{t("Lukas teilt dein Ziel in Abschnitte, gibt sie seinen Helfern und legt sofort los. Was nach außen geht, fragt dich weiterhin zuerst.")}</DialogDescription>
       </DialogHeader>
       <form className="formular" onSubmit={save}>
-        <Input autoFocus={!goal} maxLength={200} aria-label={t("Title")} placeholder={t("What is it about?")} value={title} onChange={e => setTitle(e.target.value)} />
+        <Input autoFocus={!goal} maxLength={4000} aria-label={t("Title")} placeholder={t("What is it about?")} value={title} onChange={e => setTitle(e.target.value)} />
         <Textarea aria-label={t("Description")} placeholder={t("What is the goal? Why does it matter?")} value={description} onChange={e => setDescription(e.target.value)} className="min-h-[96px]" />
         <label>{t("Reached when")}<Input value={doneWhen} onChange={e => setDoneWhen(e.target.value)} placeholder={t("For example: three strategies are compared")} /></label>
         <div className="formular-zeile">
@@ -67,7 +67,7 @@ export function GoalForm({ draft, onClose }: { draft: GoalDraft; onClose: () => 
           </label>
           <label>{t("How often")}
             <select value={kind} onChange={e => setKind(e.target.value as Kind)}>
-              <option value="">{t("When it fits")}</option>
+              <option value="">{t("Einmal, sofort")}</option>
               <option value="taeglich">{t("Daily")}</option>
               <option value="werktags">{t("On weekdays")}</option>
               <option value="woechentlich">{t("Weekly")}</option>

@@ -10,6 +10,8 @@ export type ReportFacts = {
   day: string;
   /** How many points a person should look at. 0: a quiet day. */
   toCheck: number;
+  /** How many actions ended without a clear result. Only these wait for a person, the other points are for information. */
+  toSettle: number;
   /** These points, word for word. */
   notes: string[];
   actions: number;
@@ -47,6 +49,7 @@ export function reportFacts(notice: { betreff: string; text: string }): ReportFa
   return {
     day, notes,
     toCheck: notes.length + (uncertain ? total(uncertain[1]) - 1 : 0),
+    toSettle: uncertain ? total(uncertain[1]) : 0,
     actions: total(actions[1]),
     approvals: [...approvals[1].matchAll(/(?:^|, )(\d+) /g)].reduce((sum, match) => sum + Number(match[1]), 0),
     chats: Number(contact[1]), callsIn: Number(contact[2]), callsOut: Number(contact[3]), requests: Number(contact[4]),
@@ -55,4 +58,4 @@ export function reportFacts(notice: { betreff: string; text: string }): ReportFa
 }
 
 /** Nothing in it waits for anybody. It stands in the inbox but does not call. */
-export const isQuietReport = (notice: { betreff: string; text: string }) => reportFacts(notice)?.toCheck === 0;
+export const isQuietReport = (notice: { betreff: string; text: string }) => reportFacts(notice)?.toSettle === 0;

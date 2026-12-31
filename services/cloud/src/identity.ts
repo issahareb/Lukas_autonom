@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Who is this? Apple and Google answer with a signed token that the app hands over, e-mail with a
- * code that only the owner of the mailbox can read. All three end in the same place: one account
- * with a session. There are no passwords, so none can be stolen.
+ * Who is this? Apple and Google answer with a signed token that the app hands over, X with a code that
+ * this service trades in itself, e-mail with a code that only the owner of the mailbox can read. All of
+ * them end in the same place: one account with a session. There are no passwords, so none can be stolen.
  *
  * TWO WAYS, ONE ACCOUNT: whoever signs in with Google today and by e-mail tomorrow should find the
  * same conversations. That is only safe if the address is proven. Apple proves it for its accounts,
@@ -17,7 +17,7 @@ import type { Config } from "./config";
 import { inTransaction, type Db } from "./db";
 import { digest, isToken, randomToken, same } from "./secrets";
 
-type Provider = "apple" | "google" | "email";
+type Provider = "apple" | "google" | "x" | "email";
 export type Person = { provider: Provider; subject: string; email: string; proven: boolean; name: string };
 export type SignedIn = { token: string; account: string; created: boolean };
 export type Outcome = SignedIn | { confirm: string; ticket: string };
@@ -26,7 +26,9 @@ export class Refused extends Error {
   constructor(readonly reason: "expired" | "invalid" | "tooMany" | "address" | "mail" | "invite" | "guest" | "device", readonly status = 400) { super(reason); }
 }
 
-const APPLE = "https://appleid.apple.com";
+const APPLE = "https://appleid.apple.com", X = "https://api.x.com/2/";
+/** Where X sends the browser. From there it goes on to the app (app.ts). */
+export const xReturn = (address: string) => address + "/api/cloud/x/callback";
 const DAYS = 90;
 export function cleanAddress(value: unknown): string {
   const address = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -89,6 +91,31 @@ export class Identity {
     const email = typeof claims.email === "string" ? claims.email.toLowerCase() : "";
     const proven = !!email && claims.email_verified === true && (/@(?:gmail|googlemail)\.com$/.test(email) || typeof claims.hd === "string" && !!claims.hd);
     return this.enter({ provider: "google", subject: claims.sub!, email, proven, name: cleanName(claims.name) }, loose);
+  }
+
+  /**
+   * The app brings the code from the browser and the number only it knows (PKCE). This service trades it in
+   * itself: a finished token could have been issued to any other app. X is asked for the name only, not for the
+   * address, and its access ends again right away.
+   */
+  async x(input: { code?: unknown; verifier?: unknown }, loose?: string): Promise<Outcome> {
+    const { x } = this.config, fetcher = this.deps.fetch ?? fetch;
+    if (!x) throw new Refused("invalid", 404);
+    const { code, verifier } = input;
+    if (typeof code !== "string" || !code || code.length > 2048 || typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new Refused("invalid", 401);
+    const ask = (path: string, form: Record<string, string>) => fetcher(X + path, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000), body: new URLSearchParams({ client_id: x.client, ...form }),
+      headers: { "content-type": "application/x-www-form-urlencoded", ...(x.secret ? { authorization: "Basic " + Buffer.from(encodeURIComponent(x.client) + ":" + encodeURIComponent(x.secret)).toString("base64") } : {}) },
+    });
+    const answer = await ask("oauth2/token", { grant_type: "authorization_code", code, redirect_uri: xReturn(x.address), code_verifier: verifier });
+    if (answer.status === 400 || answer.status === 401) throw new Refused("expired", 401);
+    const { access_token: token } = answer.ok ? await answer.json() as { access_token?: unknown } : {};
+    if (typeof token !== "string") throw Error("X did not trade the code: " + answer.status);
+    const me = await fetcher(X + "users/me", { redirect: "error", signal: AbortSignal.timeout(10_000), headers: { authorization: "Bearer " + token } });
+    await ask("oauth2/revoke", { token, token_type_hint: "access_token" }).catch(() => undefined);
+    const { data } = me.ok ? await me.json() as { data?: { id?: unknown; name?: unknown } } : {};
+    if (typeof data?.id !== "string" || !/^\d{1,30}$/.test(data.id)) throw Error("X did not say who it is: " + me.status);
+    return this.enter({ provider: "x", subject: data.id, email: "", proven: false, name: cleanName(data.name) }, loose);
   }
 
   private async enter(person: Person, loose?: string): Promise<Outcome> {
@@ -233,6 +260,7 @@ async function carry(client: Db, from: string, to: string): Promise<void> {
     `UPDATE accounts a SET name=CASE WHEN a.name='' THEN b.name ELSE a.name END, profile=b.profile || a.profile, met_at=coalesce(a.met_at,b.met_at),
        session_start=least(a.session_start,b.session_start), week_start=least(a.week_start,b.week_start) FROM accounts b WHERE a.id=$2 AND b.id=$1`, [from, to]);
   await client.query("UPDATE computers SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM computers WHERE account_id=$2)", [from, to]);
+  await client.query("UPDATE own_keys k SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM own_keys WHERE account_id=$2 AND provider=k.provider)", [from, to]);
   await client.query("DELETE FROM accounts WHERE id=$1", [from]);
 }
 

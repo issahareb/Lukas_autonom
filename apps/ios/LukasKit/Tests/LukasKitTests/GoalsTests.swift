@@ -9,8 +9,8 @@ import Testing
         let model = GoalsModel(service: DemoLukas(language: "en", pace: 0))
         #expect(!model.isLoaded)
         await model.load()
-        #expect(model.isLoaded && model.problem == nil && model.decisions == 1)
-        #expect(model.open.map(\.id) == [41, 42] && model.done.map(\.id) == [43])
+        #expect(model.isLoaded && model.problem == nil && model.decisions == 2)
+        #expect(model.open.map(\.id) == [41, 44, 42] && model.done.map(\.id) == [43])
         #expect(model.name(of: "konkurrenz") == "Market watcher" && model.name(of: nil) == "Lukas" && model.name(of: "gone") == "gone")
     }
 
@@ -44,6 +44,28 @@ import Testing
         #expect(!model.goals.contains { $0.id == goal.id } && model.reports[goal.id] == nil)
         #expect(await model.run(goal.id) == false)
         #expect(model.problem != nil)
+    }
+
+    @Test func hisOwnIdeasStandApart() async throws {
+        let model = GoalsModel(service: DemoLukas(language: "en", pace: 0))
+        await model.load()
+        #expect(model.hisIdeas.isEmpty && model.wished == model.open)
+        let wire = #"{"id":7,"title":"Cheaper answers","description":"x","status":"active","progress":"","origin":"lukas"}"#
+        let goal = try JSONDecoder().decode(Goal.self, from: Data(wire.utf8))
+        #expect(goal.isHisIdea && !goal.needsDecision)
+        #expect(await model.step(.setAside, 42))
+        #expect(model.done.contains { $0.id == 42 })
+    }
+
+    @Test func aGoalIsDividedAndAsksBack() async throws {
+        let model = GoalsModel(service: DemoLukas(language: "en", pace: 0))
+        await model.load()
+        let menu = try #require(model.goals.first { $0.id == 44 })
+        #expect(menu.hasQuestion && menu.sections.count == 4 && menu.sectionsDone == 1 && menu.openQuestions.count == 1)
+        #expect(await model.answer(["17 €"], to: 44))
+        for _ in 0..<400 { await model.load(); if !model.isWorking { break }; try? await Task.sleep(for: .milliseconds(5)) }
+        let after = try #require(model.goals.first { $0.id == 44 })
+        #expect(!after.hasQuestion && after.sectionsDone == 4 && after.questions?.first?.answer == "17 €")
     }
 
     @Test func rhythmInWords() {

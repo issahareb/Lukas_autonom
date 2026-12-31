@@ -734,6 +734,9 @@ export const updateWorkBudgetBodyMonthlyUsdMax = 100000;
 export const updateWorkBudgetBodyDailyUsdMin = 0;
 export const updateWorkBudgetBodyDailyUsdMax = 100000;
 
+export const updateWorkBudgetBodyMonthlyTokensMin = 0;
+export const updateWorkBudgetBodyMonthlyTokensMax = 100000000000;
+
 export const updateWorkBudgetBodyRatesInputUsdMin = 0;
 export const updateWorkBudgetBodyRatesInputUsdMax = 10000;
 
@@ -745,6 +748,7 @@ export const updateWorkBudgetBodyRatesOutputUsdMax = 10000;
 export const UpdateWorkBudgetBody = zod.object({
   "monthlyUsd": zod.number().min(updateWorkBudgetBodyMonthlyUsdMin).max(updateWorkBudgetBodyMonthlyUsdMax).nullable(),
   "dailyUsd": zod.number().min(updateWorkBudgetBodyDailyUsdMin).max(updateWorkBudgetBodyDailyUsdMax).nullish(),
+  "monthlyTokens": zod.int().min(updateWorkBudgetBodyMonthlyTokensMin).max(updateWorkBudgetBodyMonthlyTokensMax).nullish().describe('Allowance for models on the own machine. Omit to keep it.'),
   "rates": zod.record(zod.string(), zod.object({
   "inputUsd": zod.number().min(updateWorkBudgetBodyRatesInputUsdMin).max(updateWorkBudgetBodyRatesInputUsdMax),
   "outputUsd": zod.number().min(updateWorkBudgetBodyRatesOutputUsdMin).max(updateWorkBudgetBodyRatesOutputUsdMax)
@@ -766,6 +770,7 @@ export const GetPromptSuggestionsResponse = zod.object({
   "suggestions": zod.array(zod.object({
   "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'calls', 'goal', 'conversation']),
   "subject": zod.string().describe('Name of the repository, connection, goal or conversation. Empty for mail and calls.'),
+  "detail": zod.string().optional().describe('Title of the newest pull request, or what the goal is about.'),
   "count": zod.int().optional(),
   "conversationId": zod.int().optional(),
   "purpose": zod.enum(['calendar', 'mail', 'tasks', 'numbers', 'files', 'other']).optional()
@@ -1762,6 +1767,17 @@ export const GetLukasStatusResponse = zod.object({
 
 
 /**
+ * Records a small good feeling, at most once in ten minutes, and returns the mood it leaves.
+ * @summary Somebody strokes his head
+ */
+export const ComfortLukasResponse = zod.object({
+  "mood": zod.string(),
+  "energy": zod.string(),
+  "note": zod.string()
+})
+
+
+/**
  * Returns at most 96 current notes from the last 60 days, given with a rating or typed in the dashboard chat. Paused notes remain visible to the operator.
  * @summary Read the personal corrections eligible for review
  */
@@ -1887,6 +1903,7 @@ export const GetGoalsResponseItem = zod.object({
   "progress": zod.string(),
   "doneWhen": zod.string(),
   "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
   "agent": zod.string().nullable(),
   "plan": zod.union([zod.object({
   "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
@@ -1897,6 +1914,16 @@ export const GetGoalsResponseItem = zod.object({
   "planText": zod.string().nullable(),
   "nextRun": zod.coerce.date().nullable(),
   "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
   "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -1919,6 +1946,7 @@ export const CreateGoalBody = zod.object({
   "tage": zod.array(zod.int()).optional(),
   "minuten": zod.int().optional()
 }),zod.null()]).optional(),
+  "start": zod.boolean().optional().describe('Begin at once. A goal with a rhythm begins at its time.'),
   "timezone": zod.string().optional()
 })
 
@@ -1931,6 +1959,7 @@ export const CreateGoalResponse = zod.object({
   "progress": zod.string(),
   "doneWhen": zod.string(),
   "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
   "agent": zod.string().nullable(),
   "plan": zod.union([zod.object({
   "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
@@ -1941,6 +1970,16 @@ export const CreateGoalResponse = zod.object({
   "planText": zod.string().nullable(),
   "nextRun": zod.coerce.date().nullable(),
   "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
   "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -1981,6 +2020,7 @@ export const UpdateGoalResponse = zod.object({
   "progress": zod.string(),
   "doneWhen": zod.string(),
   "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
   "agent": zod.string().nullable(),
   "plan": zod.union([zod.object({
   "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
@@ -1991,6 +2031,16 @@ export const UpdateGoalResponse = zod.object({
   "planText": zod.string().nullable(),
   "nextRun": zod.coerce.date().nullable(),
   "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
   "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2020,6 +2070,7 @@ export const GetGoalReportsResponseItem = zod.object({
   "status": zod.string(),
   "text": zod.string(),
   "reached": zod.string().nullable(),
+  "step": zod.int().nullable().describe('The section it belongs to, counted from 1. null for the goal as a whole.'),
   "createdAt": zod.coerce.date()
 })
 export const GetGoalReportsResponse = zod.array(GetGoalReportsResponseItem)
@@ -2041,6 +2092,7 @@ export const RunGoalResponse = zod.object({
   "progress": zod.string(),
   "doneWhen": zod.string(),
   "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
   "agent": zod.string().nullable(),
   "plan": zod.union([zod.object({
   "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
@@ -2051,6 +2103,63 @@ export const RunGoalResponse = zod.object({
   "planText": zod.string().nullable(),
   "nextRun": zod.coerce.date().nullable(),
   "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
+  "running": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Answer the open questions of a goal in their order. The work goes on by itself.
+ */
+export const AnswerGoalParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const AnswerGoalBody = zod.object({
+  "answers": zod.array(zod.string())
+})
+
+export const AnswerGoalResponse = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "description": zod.string(),
+  "priority": zod.string(),
+  "status": zod.string(),
+  "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
   "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2412,6 +2521,7 @@ export const GetLukasDashboardResponse = zod.object({
   "progress": zod.string(),
   "doneWhen": zod.string(),
   "evidence": zod.string(),
+  "origin": zod.union([zod.literal('operator'),zod.literal('lukas'),zod.literal(null)]).nullable().describe('Who wanted the goal. null for old goals nobody can tell it for.'),
   "agent": zod.string().nullable(),
   "plan": zod.union([zod.object({
   "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
@@ -2422,6 +2532,16 @@ export const GetLukasDashboardResponse = zod.object({
   "planText": zod.string().nullable(),
   "nextRun": zod.coerce.date().nullable(),
   "lastRun": zod.coerce.date().nullable(),
+  "steps": zod.array(zod.object({
+  "title": zod.string(),
+  "agent": zod.string().nullable(),
+  "status": zod.enum(['open', 'working', 'done', 'failed'])
+})).describe('The sections of the goal in their order. Empty until somebody has divided it.'),
+  "questions": zod.array(zod.object({
+  "question": zod.string(),
+  "options": zod.array(zod.string()),
+  "answer": zod.string()
+})).describe('What Lukas wants to know. An empty answer is still open.'),
   "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2503,6 +2623,9 @@ export const GetApprovalsResponseItem = zod.object({
   "geltung": zod.string().describe('einmal | auftrag'),
   "verbleibend": zod.int().describe('Remaining authorized calls for this task'),
   "expired": zod.boolean().describe('Computed by the server to keep a single source of truth'),
+  "sitzung": zod.boolean().optional().describe('The card may offer to always allow this in the current conversation'),
+  "heikel": zod.boolean().optional().describe('Money, contracts, access data or deleting. The app asks for Face ID as well'),
+  "seite": zod.string().nullish().describe('Website a browser plan works on'),
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
@@ -2529,6 +2652,9 @@ export const AllowApprovalResponse = zod.object({
   "geltung": zod.string().describe('einmal | auftrag'),
   "verbleibend": zod.int().describe('Remaining authorized calls for this task'),
   "expired": zod.boolean().describe('Computed by the server to keep a single source of truth'),
+  "sitzung": zod.boolean().optional().describe('The card may offer to always allow this in the current conversation'),
+  "heikel": zod.boolean().optional().describe('Money, contracts, access data or deleting. The app asks for Face ID as well'),
+  "seite": zod.string().nullish().describe('Website a browser plan works on'),
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
@@ -2536,8 +2662,8 @@ export const AllowApprovalResponse = zod.object({
 
 
 /**
- * Limited by conversation, tool, expiry and call count. R3 actions involving money, credentials or irreversible effects require individual approval.
- * @summary Allow this tool for the current task
+ * Limited by conversation, tool, expiry and call count; browser work also by website. Money, credentials, sending and irreversible effects require individual approval. When sitzung is false, only this one call is allowed.
+ * @summary Always allow this tool in the current conversation
  */
 export const AllowApprovalForTaskParams = zod.object({
   "id": zod.coerce.number().int()
@@ -2554,6 +2680,9 @@ export const AllowApprovalForTaskResponse = zod.object({
   "geltung": zod.string().describe('einmal | auftrag'),
   "verbleibend": zod.int().describe('Remaining authorized calls for this task'),
   "expired": zod.boolean().describe('Computed by the server to keep a single source of truth'),
+  "sitzung": zod.boolean().optional().describe('The card may offer to always allow this in the current conversation'),
+  "heikel": zod.boolean().optional().describe('Money, contracts, access data or deleting. The app asks for Face ID as well'),
+  "seite": zod.string().nullish().describe('Website a browser plan works on'),
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
@@ -2578,6 +2707,9 @@ export const DenyApprovalResponse = zod.object({
   "geltung": zod.string().describe('einmal | auftrag'),
   "verbleibend": zod.int().describe('Remaining authorized calls for this task'),
   "expired": zod.boolean().describe('Computed by the server to keep a single source of truth'),
+  "sitzung": zod.boolean().optional().describe('The card may offer to always allow this in the current conversation'),
+  "heikel": zod.boolean().optional().describe('Money, contracts, access data or deleting. The app asks for Face ID as well'),
+  "seite": zod.string().nullish().describe('Website a browser plan works on'),
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
@@ -2600,6 +2732,7 @@ export const GetMeldungenResponseItem = zod.object({
   "report": zod.union([zod.object({
   "day": zod.coerce.date(),
   "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "toSettle": zod.int().describe('How many actions ended without a clear result. Only these count as waiting'),
   "notes": zod.array(zod.string()).describe('These points, word for word'),
   "actions": zod.int(),
   "approvals": zod.int(),
@@ -2653,6 +2786,7 @@ export const AnswerMeldungResponse = zod.object({
   "report": zod.union([zod.object({
   "day": zod.coerce.date(),
   "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "toSettle": zod.int().describe('How many actions ended without a clear result. Only these count as waiting'),
   "notes": zod.array(zod.string()).describe('These points, word for word'),
   "actions": zod.int(),
   "approvals": zod.int(),
@@ -2681,6 +2815,7 @@ export const GetWartendesResponse = zod.object({
   "report": zod.union([zod.object({
   "day": zod.coerce.date(),
   "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "toSettle": zod.int().describe('How many actions ended without a clear result. Only these count as waiting'),
   "notes": zod.array(zod.string()).describe('These points, word for word'),
   "actions": zod.int(),
   "approvals": zod.int(),
@@ -3157,7 +3292,13 @@ export const GetAnthropicConversationResponse = zod.object({
   "content": zod.string(),
   "createdAt": zod.coerce.date(),
   "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
-  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.'),
+  "modell": zod.object({
+  "modell": zod.string().describe('Provider and model.'),
+  "denktiefe": zod.string().nullable(),
+  "auto": zod.boolean().describe('Lukas chose it himself.'),
+  "eigenerServer": zod.boolean().optional()
+}).nullish().describe('The model behind the answer to this question. Missing for answers and older questions.')
 })),
   "laeuft": zod.boolean().optional().describe('Whether the conversation has an active turn. The dashboard continues polling while this is true.'),
   "laeuftSeit": zod.coerce.date().nullish()
@@ -3206,7 +3347,13 @@ export const ListAnthropicMessagesResponseItem = zod.object({
   "content": zod.string(),
   "createdAt": zod.coerce.date(),
   "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
-  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.'),
+  "modell": zod.object({
+  "modell": zod.string().describe('Provider and model.'),
+  "denktiefe": zod.string().nullable(),
+  "auto": zod.boolean().describe('Lukas chose it himself.'),
+  "eigenerServer": zod.boolean().optional()
+}).nullish().describe('The model behind the answer to this question. Missing for answers and older questions.')
 })
 export const ListAnthropicMessagesResponse = zod.array(ListAnthropicMessagesResponseItem)
 

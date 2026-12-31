@@ -82,8 +82,8 @@ model, never a private Lukas. Fill in address and code only in App Store Connect
 
 ## Before the app gets accounts
 
-The first build works with servers of one's own only. Before a build with `LUKAS_CLOUD` goes to testers
-or to the App Store, the following must be true.
+The app starts with signing in. Before such a build goes to testers or to the App Store, the following must
+be true.
 
 **Set up once**
 
@@ -96,12 +96,16 @@ or to the App Store, the following must be true.
 4. *Subscriptions*: one group with Max above Pro and the products `digital.hareb.lukas.pro.month`,
    `.pro.year`, `.max.month` and `.max.year`, prices from [plans and prices](../../../docs/cloud-plans.md).
    The first subscriptions are submitted together with a version of the app.
-5. Repository variable `LUKAS_CLOUD` in the environment `app-store`: the host, without `https://`.
+5. The host of the service stands in the project as `LUKAS_CLOUD`. The repository variable of the same name in
+   the environment `app-store` replaces it, without `https://`.
+6. For *Continue with X*: a project in the [X developer console](https://console.x.com) with OAuth 2.0, type
+   *Native App*, the callback `https://<host>/api/cloud/x/callback`, and some credit, because X charges for
+   reading who signs in.
 
 **Privacy answers.** Linked to the person, for *App Functionality*, not for tracking: *Name*, *Email
 Address*, *User ID*, *Purchase History*, *Photos or Videos*, *Other User Content* and *Other Usage
 Data* (what an answer cost, for the limits). Apple's DeviceCheck for guests keeps one mark at Apple and
-gives the service no identifier. `PrivacyInfo.xcprivacy` gets the same entries. The privacy
+gives the service no identifier. Of X the service keeps the number of the account and the name. `PrivacyInfo.xcprivacy` gets the same entries. The privacy
 page names the operator, the place of storage, the AI providers, the search service and the mail
 provider before the first tester signs in.
 

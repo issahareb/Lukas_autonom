@@ -4,7 +4,7 @@ import AuthenticationServices
 import LukasKit
 import SwiftUI
 
-/// Apple, Google or e-mail: one tap to a Lukas that is already running. There are no passwords.
+/// Apple, Google, X or e-mail: one tap to a Lukas that is already running. There are no passwords.
 struct SignInChoices: View {
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
@@ -16,7 +16,7 @@ struct SignInChoices: View {
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
-    private enum Way { case apple, google, guest }
+    private enum Way { case apple, google, x, guest }
 
     var body: some View {
         VStack(spacing: 11) {
@@ -25,9 +25,21 @@ struct SignInChoices: View {
                     Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
                         .buttonStyle(ActionButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
                 }
-                if ways.google != nil {
-                    Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
-                        .buttonStyle(.quietWide).accessibilityIdentifier("google")
+                if ways.google != nil || ways.x != nil {
+                    // Side by side, so that the page stays calm. One of them alone says the whole sentence.
+                    let both = ways.google != nil && ways.x != nil
+                    HStack(spacing: 11) {
+                        if ways.google != nil {
+                            let name = t("Continue with Google", "Mit Google fortfahren")
+                            Button { run(.google) } label: { label(both ? "Google" : name, busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
+                                .buttonStyle(.quietWide).accessibilityLabel(name).accessibilityIdentifier("google")
+                        }
+                        if ways.x != nil {
+                            let name = t("Continue with X", "Mit X fortfahren")
+                            Button { run(.x) } label: { label(both ? "X" : name, busy == .x) { Image("X").resizable().frame(width: 17, height: 17) } }
+                                .buttonStyle(.quietWide).accessibilityLabel(name).accessibilityIdentifier("x")
+                        }
+                    }
                 }
                 if ways.email {
                     Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
@@ -58,7 +70,7 @@ struct SignInChoices: View {
 
     private func load() async {
         isOffline = false
-        do { try await app.loadOffer() } catch { isOffline = !(error is CancellationError) }
+        do { try await app.loadOffer() } catch { isOffline = app.offer == nil && !(error is CancellationError) }
     }
 
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
@@ -75,7 +87,7 @@ struct SignInChoices: View {
         Task {
             defer { busy = nil }
             do {
-                switch try await (way == .apple ? askApple() : askGoogle()) {
+                switch try await (way == .apple ? askApple() : way == .x ? askX() : askGoogle()) {
                 case .signedIn(let token, _): open(.consent(try await app.check(session: token)))
                 case .confirm(let email, let ticket): open(.code(email: email, ticket: ticket))
                 }
@@ -105,6 +117,13 @@ struct SignInChoices: View {
         guard let client = app.offer?.signIn.google, let google = GoogleSignIn(client: client, nonce: nonce) else { throw LukasError.notLukas }
         let answer = try await browser.authenticate(using: google.url, callbackURLScheme: google.scheme)
         return try await cloud.signIn(google: google.token(from: answer), nonce: nonce)
+    }
+
+    private func askX() async throws -> LukasCloud.Entry {
+        let cloud = try Self.cloud()
+        guard let way = app.offer?.signIn.x else { throw LukasError.notLukas }
+        let x = XSignIn(way), answer = try await browser.authenticate(using: x.url, callbackURLScheme: XSignIn.scheme)
+        return try await cloud.signIn(x: x.code(in: answer), verifier: x.verifier)
     }
 
     static func cloud() throws -> LukasCloud {

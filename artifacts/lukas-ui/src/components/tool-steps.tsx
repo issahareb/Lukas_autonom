@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useT, t as translate } from "@/lib/i18n";
-import { useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -148,54 +147,6 @@ function Arguments({ input }: { input: string }) {
         })}
       </div>
     </div>
-  );
-}
-
-/**
- * The steps behind an answer — clickable, details enter from below.
- */
-export function ToolSteps({ steps }: { steps: ToolStep[] }) {
-  const t = useT();
-  const [pending, setPending] = useState<ToolStep | null>(null);
-  if (steps.length === 0) return null;
-
-  return (
-    <>
-      <div className="flex flex-wrap gap-1.5 mt-2.5">
-        {steps.map((step, i) => {
-          const { label, icon: Icon } = labelForAgent(step.tool, t);
-          const core = stepTarget(step.tool, step.input);
-          return (
-            <button
-              key={i}
-              onClick={() => setPending(step)}
-              style={{ animationDelay: `${i * 60}ms` }}
-              className={`group flex items-center gap-2 max-w-full rounded-full border pl-2.5 pr-3 py-1.5 text-xs
-                transition-all duration-200 hover:-translate-y-px active:translate-y-0
-                animate-in fade-in slide-in-from-bottom-1 fill-mode-backwards
-                ${
-                  step.ok
-                    ? "border-border/70 bg-secondary/50 hover:bg-secondary hover:border-primary/40"
-                    : "border-destructive/40 bg-destructive/10 hover:border-destructive/70"
-                }`}
-            >
-              <Icon
-                className={`w-3.5 h-3.5 shrink-0 ${step.ok ? "text-foreground" : "text-destructive"}`}
-              />
-              <span className="font-medium shrink-0">{label}</span>
-              {core && (
-                <span className="text-muted-foreground truncate hidden sm:inline max-w-[22ch]">
-                  {core}
-                </span>
-              )}
-              <span className="text-muted-foreground/60 shrink-0 tabular-nums">{duration(step.ms)}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <StepDetails schritt={pending} onClose={() => setPending(null)} />
-    </>
   );
 }
 

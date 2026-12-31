@@ -57,6 +57,8 @@ function guestWithinLimit(sourceValue: string): boolean {
   const now = Date.now();
   const bucket = guestBuckets.get(sourceValue);
   if (!bucket || bucket.resetAt < now) {
+    // Numbers that wrote once would otherwise stay in memory until the next restart.
+    for (const [guest, old] of guestBuckets) if (old.resetAt < now) guestBuckets.delete(guest);
     guestBuckets.set(sourceValue, { count: 1, resetAt: now + GUEST_WINDOW_MS });
     return true;
   }

@@ -20,13 +20,13 @@ struct ChatScreen: View {
             .navigationTitle(app.chat?.title.isEmpty == false && app.chat?.messages.isEmpty == false ? app.chat?.title ?? "" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { ChatsButton() }
                 if !isHome {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
                             .accessibilityIdentifier("new-chat-here")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { ChatsButton() }
             }
         }
         // An answer counts as read only while somebody can see it.
@@ -120,6 +120,7 @@ struct ConversationView: View {
         }
         .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
+        .task { if !app.isHosted { await chat.readHelpers() } }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
         // A thumbs up or a finished answer. The server says whether it is the moment.
         .task(id: Moment(praised: chat.ratings.values.count { $0 }, isDone: chat.turn == nil && chat.messages.last?.role == .assistant)) {
@@ -248,85 +249,67 @@ private struct EmptyChat: View {
     let chat: ChatModel
     let isWriting: Bool
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var rowsHeight: CGFloat = 0
     @State private var titleHeight: CGFloat = 40
-    private struct Suggestion: Identifiable {
-        let symbol: String
-        let text: String
-        /// Long orders stand shorter in the list. The chat shows what was really sent.
-        var title: String?
-        var id: String { text }
-    }
-    private var suggestions: [Suggestion] {
-        chat.service.isDemo
-            ? DemoLukas.orders(language: AppLanguage.code).map { Suggestion(symbol: $0.symbol, text: $0.text, title: $0.title) }
-            : app.isHosted
-            ? [Suggestion(symbol: "globe", text: t("What is in the news today?", "Was gibt es heute Neues?")),
-               Suggestion(symbol: "fork.knife", text: t("Plan a week of quick dinners", "Plane mir eine Woche schnelle Abendessen")),
-               Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
-            : [Suggestion(symbol: "clock.arrow.circlepath", text: t("What happened since yesterday?", "Was ist seit gestern passiert?")),
-               Suggestion(symbol: "calendar", text: t("What is on my calendar this week?", "Was steht diese Woche im Kalender?")),
-               Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
-    }
 
-    /// When somebody starts to write, the suggestions step aside. Lukas stays, comes along and watches the keys.
+    /// When somebody starts to write, the cards step aside. Lukas stays, comes along and watches the keys.
     var body: some View {
         GeometryReader { space in
-            let free = space.size.height, rest = titleHeight + 22
-            let showsRows = !isWriting && free >= rest + rowsHeight + 24
-            let room = free - rest - (showsRows ? rowsHeight + 24 : 0)
-            let face = room < 60 ? 0 : min(isWriting ? 116 : 132, room)
-            VStack(spacing: 0) {
-                Portrait(expression: isWriting ? .curious : .happy, size: 132).scaleEffect(max(face, 1) / 132).frame(width: face, height: face)
-                    .opacity(face > 0 ? 1 : 0).padding(.bottom, face > 0 ? 22 : 0)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !isWriting { app.portraitFrame = $0 } }
-                ZStack {
-                    title(t("What can I do for you?", "Was kann ich für dich tun?"), isShown: !isWriting)
-                    title(t("I'm listening.", "Ich höre zu."), isShown: isWriting)
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
-                if showsRows {
-                    VStack(spacing: 10) {
-                        ForEach(Array(suggestions.enumerated()), id: \.element.id) { number, suggestion in
-                            row(suggestion).transition(still ? .opacity : .asymmetric(
-                                insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(number))),
-                                removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22).delay(0.03 * Double(suggestions.count - 1 - number)))))
+            // The note about the demo stands above.
+            let top: CGFloat = chat.service.isDemo ? 64 : 12, free = space.size.height, room = free - top - titleHeight - 34
+            let face = isWriting ? room < 60 ? 0 : min(116, room) : 132, cards = app.startCards
+            ScrollView {
+                VStack(spacing: 0) {
+                    Portrait(expression: isWriting ? .curious : .happy, size: 132).scaleEffect(max(face, 1) / 132).frame(width: face, height: face)
+                        .opacity(face > 0 ? 1 : 0).padding(.bottom, face > 0 ? 18 : 0)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !isWriting { app.portraitFrame = $0 } }
+                    ZStack {
+                        VStack(spacing: 4) {
+                            Text(AppState.greeting()).font(.title3).foregroundStyle(.muted).opacity(isWriting ? 0 : 1).accessibilityHidden(isWriting)
+                            title(t("What can I do for you?", "Was kann ich für dich tun?"), isShown: !isWriting)
                         }
+                        title(t("I'm listening.", "Ich höre zu."), isShown: isWriting)
                     }
-                    .padding(.top, 24)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 - 24 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+                    if !isWriting {
+                        VStack(spacing: 14) {
+                            ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
+                                StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
+                                    insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
+                                    removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+                            }
+                        }
+                        .padding(.top, 26)
+                    }
                 }
+                .padding(.horizontal, 18).padding(.top, top).padding(.bottom, 14)
+                .frame(maxWidth: .infinity, minHeight: free, alignment: isWriting ? .center : .top)
             }
-            .frame(width: space.size.width, height: free)
+            .scrollIndicators(.hidden).scrollDisabled(isWriting).solidTopEdge()
         }
         .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
-        .foregroundStyle(.ink).padding(.horizontal, 18).padding(.bottom, 12)
-        // The note about the demo stands above.
-        .padding(.top, chat.service.isDemo ? 64 : 12)
+        .foregroundStyle(.ink)
+        .task { await app.readHints() }
+    }
+
+    private func take(_ card: StartCard) {
+        switch card.step {
+        case .ask(let text): withAnimation(still ? nil : .smooth(duration: 0.4)) { chat.draft = text; chat.send() }
+        case .open(let conversation, let draft): app.open(conversation); if !draft.isEmpty { app.chat?.draft = draft }
+        case .inbox: app.open(.inbox)
+        case .job(let job): app.open(job)
+        }
     }
 
     private func title(_ text: String, isShown: Bool) -> some View {
         Text(text).font(.title.weight(.heavy)).multilineTextAlignment(.center)
             .opacity(isShown ? 1 : 0).blur(radius: isShown || still ? 0 : 8).accessibilityHidden(!isShown)
     }
-
-    private func row(_ suggestion: Suggestion) -> some View {
-        Button { withAnimation(still ? nil : .smooth(duration: 0.4)) { chat.draft = suggestion.text; chat.send() } } label: {
-            HStack(spacing: 13) {
-                RowSymbol(name: suggestion.symbol)
-                Text(suggestion.title ?? suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(29).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 private struct CatchingUp: View {
     var body: some View {
         HStack(spacing: 12) {
-            HeadView(expression: .curious, thinks: true).frame(width: 44, height: 44)
+            HeadView(expression: .curious, thinks: true, follows: false).frame(width: 44, height: 44)
             Text(t("Lukas is still working. The answer appears here.", "Lukas arbeitet noch. Die Antwort erscheint hier.")).font(.subheadline).foregroundStyle(.muted)
         }
     }

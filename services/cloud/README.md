@@ -1,7 +1,7 @@
 # Lukas with an account
 
 The personal Lukas is a server of its own: one person, one address, one access code. This service is
-the other way in. A person signs in with Apple, Google or an e-mail address in the
+the other way in. A person signs in with Apple, Google, X or an e-mail address in the
 [iPhone app](../../apps/ios/README.md) and starts. The operator runs one server for everybody.
 
 It is a separate, much smaller program. It shares the model layer, the safety rules for reading web
@@ -30,8 +30,20 @@ Lukas reads the website and takes the other answer apart into single sentences, 
 kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
 key or a card number are left out.
 
-Lukas keeps up to 500 memories. The model sees the newest and those that fit the question, and looks up
+Lukas keeps up to 10,000 memories. The model sees the newest and those that fit the question, and looks up
 the others with a tool.
+
+## Own API keys
+
+Whoever has a key of OpenAI or Anthropic can enter it in the settings of the app. From then on Lukas answers
+over it: the person pays the provider, and the plan no longer limits what the models cost. How
+many answers and jobs run at the same time, web searches, files and the computer stay with the plan, because the
+operator pays for those. The key saved last is the one in use, and Lukas chooses a small, a usual or a strong
+model of that provider for each task.
+
+The service asks the provider for its list of models before it keeps a key, which is free. The key is encrypted
+with AES-256-GCM and never sent back; the app shows its last four characters. It goes only to its own provider,
+never into logs or the export, and is deleted with the account.
 
 ## Work at fixed times
 
@@ -164,8 +176,11 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_APP` | yes | Bundle ID of the app, for example `digital.hareb.lukas`. Sign-ins and purchases of other apps are refused |
 | `LUKAS_CLOUD_APPLE_TEAM`, `LUKAS_CLOUD_APPLE_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
 | `LUKAS_CLOUD_GOOGLE_CLIENT` | one way to sign in | OAuth client of the type "iOS" |
+| `LUKAS_CLOUD_X_CLIENT`, `LUKAS_CLOUD_X_SECRET` | one way to sign in | OAuth 2.0 client at X. A "native app" has no secret. Needs `LUKAS_CLOUD_ADDRESS`; at X, enter `<address>/api/cloud/x/callback` as the callback |
+| `LUKAS_CLOUD_SECRET` | no | 32 random bytes in base64 (`openssl rand -base64 32`). With it, accounts can bring [their own API keys](#own-api-keys). Losing it makes the stored keys unreadable |
+| `LUKAS_CLOUD_ADDRESS` | for X and news | The public HTTPS address of this service |
 | `LUKAS_CLOUD_MAIL_FROM` and `LUKAS_CLOUD_RESEND_KEY` or `LUKAS_CLOUD_SMTP_URL` | one way to sign in | Sends the six-digit codes, with a key of [Resend](https://resend.com) or over SMTP: `smtps://user:password@host` or `smtp://` with STARTTLS |
-| `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT`, `LUKAS_CLOUD_ADDRESS` | no | [News by e-mail](#news-by-e-mail): the sender, who is responsible (`\n` starts a new line), and the public HTTPS address of this service. All three or none. Needs the mail settings above |
+| `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT` | no | [News by e-mail](#news-by-e-mail): the sender, and who is responsible (`\n` starts a new line). Both or none. Needs the address and the mail settings above |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |

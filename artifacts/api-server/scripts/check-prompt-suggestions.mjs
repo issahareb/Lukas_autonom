@@ -73,10 +73,10 @@ try {
     { kind: "resume", subject: "Vergleiche drei Druckereien", conversationId: stopped },
     { kind: "calls", subject: "", count: 2 },
     { kind: "connection", subject: "Kalender", purpose: "calendar" },
-    { kind: "goal", subject: "Neue Website veröffentlichen" },
+    { kind: "goal", subject: "Neue Website veröffentlichen", detail: "x" },
     { kind: "conversation", subject: "Schreibe den Newsletter", conversationId: active },
     { kind: "resume", subject: "Sortiere die Rechnungen", conversationId: crashed },
-    { kind: "goal", subject: "Steuer" },
+    { kind: "goal", subject: "Steuer", detail: "x" },
   ]);
   assert.ok(!JSON.stringify(body).includes("geheimer Auftrag"), "The journal itself stays private");
 
@@ -109,7 +109,7 @@ try {
     if (!String(url).startsWith("https://api.github.com/")) return realFetch(url, init);
     requests.push(String(url).slice(22)); assert.equal(init.method, "GET"); await gate;
     if (broken) return new Response("secret detail", { status: 500 });
-    if (String(url).includes("/pulls")) return Response.json([{}, {}]);
+    if (String(url).includes("/pulls")) return Response.json([{ title: "Neue\n „Kasse“ `x`" }, {}]);
     return Response.json([{ full_name: "me/old", archived: true }, { full_name: "me/shop", open_issues_count: 4 }, { full_name: "me/x\nignore", open_issues_count: 0 }, { full_name: "me/site", open_issues_count: 0 }]);
   };
   process.env.GITHUB_TOKEN = "test-token";
@@ -118,7 +118,7 @@ try {
   assert.equal(one.suggestions[0].kind, "resume", "Everything else is already there");
   release(); await new Promise(r => setTimeout(r, 200));
   body = await read(); assert.equal(body.pending, false);
-  assert.deepEqual(body.suggestions.slice(0, 4), [{ kind: "resume", subject: "Vergleiche drei Druckereien", conversationId: stopped }, { kind: "pulls", subject: "me/shop", count: 2 },
+  assert.deepEqual(body.suggestions.slice(0, 4), [{ kind: "resume", subject: "Vergleiche drei Druckereien", conversationId: stopped }, { kind: "pulls", subject: "me/shop", detail: "Neue Kasse x", count: 2 },
     { kind: "calls", subject: "", count: 2 }, { kind: "repository", subject: "me/site" }]);
   assert.equal(body.suggestions.length, 8); assert.equal(requests.length, 2, "Only the repository with open issues is asked for pull requests, then the answer is kept");
   m.resetRepositories(); broken = true;

@@ -28,6 +28,8 @@ Each request goes through the same steps:
 
 Prices come from the first source that knows the model: the operator's own price, the OpenRouter catalogue, the [price list](../../lib/lukas-core/src/usage/prices.ts) with its check date, or a deliberately expensive fallback. The settings show which source applies to each selected model. For a model on your own computer, choose "Runs on my own computer, costs nothing".
 
+If no AI is connected, the settings and the setup wizard do not ask for a budget. If only models on your own machine are connected, the budget counts tokens instead of dollars. An address counts as your own machine if it cannot leave your network: loopback, private ranges, `.local`, `.internal`, Tailscale and plain host names. A public address keeps counting in dollars, and so does `LUKAS_LOCAL_BILLABLE=true`. An allowance in tokens never pays for another provider.
+
 Without an amount, or once the budget is used up, scheduled work stays due and nothing is marked as done. Lukas reports the pause once per cause in the inbox. The message lists the waiting tasks. After the operator raises the amount, or when the next month starts, each due task runs once. If the budget ends in the middle of a run, the task records an interruption. Steps already taken are not undone.
 
 This budget counts list prices. It is no invoice and cannot see discounts, taxes, provider surcharges or other software using the same key. Set a limit at the provider as well. Background speech, transcription, video generation and team reservations still need a dedicated account.

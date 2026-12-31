@@ -109,7 +109,15 @@ import Testing
         #expect(!approval("generate_image", "R2", nil).offersTaskGrant)
         #expect(!approval("email_send", "R2", 4).offersTaskGrant)
         #expect(!approval("x", "R0", 1).isSensitive && !approval("x", "R1", 1).isSensitive)
-        #expect(approval("x", "R2", 1).isSensitive && approval("x", "?", 1).isSensitive)
+        // Face ID is for money, access data and deleting. Without a word from the server the strictest tier stays careful.
+        #expect(!approval("x", "R2", 1).isSensitive && approval("x", "R3", 1).isSensitive && approval("x", "?", 1).isSensitive)
+        #expect(!approval("browser_do", "R3", 1).isSensitive)
+        var told = approval("browser_do", "R3", 1)
+        #expect(!told.offersTaskGrant)
+        (told.sitzung, told.heikel) = (true, true)
+        #expect(told.offersTaskGrant && told.isSensitive)
+        told.argumentsPreview = #"{"zahlung":{}}"#; told.heikel = nil
+        #expect(told.isSensitive)
     }
 
     @Test func fileNamesCannotOpenAHeader() {
@@ -145,7 +153,20 @@ import Testing
         #expect(ApprovalPreview.price("1238.905", "EUR", locale: english) == "€1,238.905")
         #expect(ApprovalPreview.price("5", "coins", locale: english) == "5 coins")
         guard case .steps(let steps)? = preview.fields.dropFirst().first?.kind else { Issue.record("no steps"); return }
-        #expect(steps == [.init(action: "Öffnet", object: "https://example.com"), .init(action: "Schreibt", object: "x", place: "Name")])
+        #expect(steps == [.init(action: "Öffnet", object: "example.com"), .init(action: "Schreibt", object: "x", place: "Name")])
+    }
+
+    @Test func everydayWordsForAPage() {
+        let preview = ApprovalPreview(tool: "browser_do", text: #"{"vorhaben":"Ich öffne den Warenkorb, um den Endpreis zu sehen.","sitzung":"lifeofvape","schritte":[{"art":"klicke","wahl":"text=Warenkorb"},{"art":"warte","ms":1000}]}"#)
+        #expect(preview.intent == "Ich öffne den Warenkorb, um den Endpreis zu sehen." && preview.isBrowserPlan)
+        #expect(preview.fields.map(\.kind) == [.steps([.init(action: "Klickt auf", object: "Warenkorb")])])
+        let waits = ApprovalPreview(tool: "browser_do", text: #"{"sitzung":"a","schritte":[{"art":"warte","ms":1000}]}"#)
+        #expect(waits.fields.map(\.kind) == [.steps([.init(action: "Wartet, bis die Seite fertig ist", object: "")])])
+        for (found, words) in [("text='Jetzt kaufen'", "Jetzt kaufen"), (#"button:has-text("Ja, ich bin über 18")"#, "Ja, ich bin über 18"), (#"[aria-label="Menü öffnen"]"#, "Menü öffnen"),
+                               ("#submit-order", "submit order"), ("input[name=email]", "email"), ("Weiter", "Weiter"), ("button", "button"), ("button.primary-buy", "primary buy"), ("//a[text()='Weiter']", "Weiter"), ("Nr. #5", "Nr. #5"), ("Preis: 5.90", "Preis: 5.90")] {
+            #expect(ApprovalPreview.plainTarget(found) == words)
+        }
+        #expect(ApprovalPreview.plainAddress("https://www.shop.example/vape?x=1") == "shop.example/vape …" && ApprovalPreview.plainAddress("https://shop.example/") == "shop.example")
     }
 
     // What the app does not understand must stay visible, never vanish.

@@ -127,8 +127,8 @@ export default function Notifications() {
   const open = rows.filter((m) => m.status === "offen");
   const reports = open.filter((m): m is Notice & DailyReport => !!m.report);
   const pending = open.filter((m) => !m.report);
-  // A quiet report waits for nobody.
-  const waiting = pending.length + reports.filter((m) => m.report.toCheck > 0).length;
+  // A report waits only if an action ended without a clear result. Everything else in it is for information.
+  const waiting = pending.length + reports.filter((m) => m.report.toSettle > 0).length;
   const old = pending.filter(m => m.veraltet);
   const visible = pending.filter(m => !m.veraltet || oldShow);
   const done = rows.filter((m) => m.status !== "offen");

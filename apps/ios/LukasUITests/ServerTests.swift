@@ -15,7 +15,7 @@ final class ServerTests: XCTestCase {
         // One long way on a slow machine.
         executionTimeAllowance = 1200
         let app = XCUIApplication()
-        app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", "off", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
 
         let connect = app.buttons["connect"]
@@ -54,7 +54,7 @@ final class ServerTests: XCTestCase {
 
         // The connection survives a new start: address, code and consent are stored.
         app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments = ["-LukasCloud", "off", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
         XCTAssertTrue(app.buttons["conversations"].waitForExistence(timeout: patience))
         app.buttons["conversations"].tap()

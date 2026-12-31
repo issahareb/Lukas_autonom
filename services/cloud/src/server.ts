@@ -12,6 +12,7 @@ import { readConfig } from "./config";
 import { openDb, sweep } from "./db";
 import { Identity } from "./identity";
 import { Jobs } from "./jobs";
+import { Keys } from "./keys";
 import { railwayMachines } from "./machines";
 import { codeMail, letterMail } from "./mail";
 import { News } from "./news";
@@ -21,10 +22,10 @@ import { outside } from "./tools";
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
 const web = outside(config.braveKey), jobs = new Jobs(pool), computers = config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
-const chats = new Chats(pool, config, web, jobs, computers);
+const keys = new Keys(pool, config.secret), chats = new Chats(pool, config, web, jobs, computers, keys);
 const news = new News(pool, config.news, config.mail && letterMail(config.mail));
 const app = createApp({
-  news,
+  news, keys,
   pool, config, chats, jobs, web, computers, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
   store: new AppleStore(pool, config),
 });
@@ -35,7 +36,7 @@ if (servers.length) await refreshServers(servers);
 const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: String(error) }, "Background work failed")), ms);
 const timers = [every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(news.enabled ? [every(10_000, () => news.tick())] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
 
-const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
+const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, x: !!config.x, ownKeys: keys.enabled, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 let ending = false;
 const end = async () => {
   if (ending) return;

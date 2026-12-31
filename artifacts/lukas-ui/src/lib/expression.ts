@@ -15,3 +15,6 @@ export function expressionFromSteps(steps: ToolStep[], fallback: Expression = "n
   }
   return current;
 }
+
+/** His face for the mood on the server. */
+export const moodFace = (mood?: string): Expression => mood === "hurt" ? "sad" : mood === "frustrated" ? "frustrated" : "happy";

@@ -47,6 +47,24 @@ public struct GoalPlan: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// One section of a goal and who works on it.
+public struct GoalSection: Codable, Equatable, Hashable, Sendable {
+    public var title: String
+    public var agent: String?
+    /// "open", "working", "done" or "failed".
+    public var status: String
+    public var isDone: Bool { status == "done" }
+    public var isWorking: Bool { status == "working" }
+    public var isStuck: Bool { status == "failed" }
+}
+
+/// Something only the person can know. An empty answer is still open.
+public struct GoalQuestion: Codable, Equatable, Hashable, Sendable {
+    public var question: String
+    public var options: [String]
+    public var answer: String
+}
+
 public struct Goal: Codable, Identifiable, Equatable, Hashable, Sendable {
     public let id: Int
     public var title: String
@@ -56,14 +74,26 @@ public struct Goal: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var doneWhen: String?
     /// What speaks for the goal being reached. The person decides.
     public var evidence: String?
+    /// "operator" or "lukas". Nothing for old goals nobody can tell it for.
+    public var origin: String?
     public var agent: String?
     public var plan: GoalPlan?
     public var nextRun: Date?
     public var lastRun: Date?
     public var running: Bool?
+    /// Missing on servers from before goals were divided.
+    public var steps: [GoalSection]?
+    public var questions: [GoalQuestion]?
 
+    public var sections: [GoalSection] { steps ?? [] }
+    public var sectionsDone: Int { sections.filter(\.isDone).count }
+    public var openQuestions: [GoalQuestion] { (questions ?? []).filter(\.answer.isEmpty) }
+    /// He cannot go on before somebody has answered.
+    public var hasQuestion: Bool { isActive && !openQuestions.isEmpty }
     public var isRunning: Bool { running == true }
     public var isActive: Bool { status == "active" }
+    /// Lukas set it himself. Nobody asked for it.
+    public var isHisIdea: Bool { origin == "lukas" }
     public var isDone: Bool { ["completed", "abandoned", "failed"].contains(status) }
     /// Somebody says it is reached and waits for the person.
     public var needsDecision: Bool { status == "paused" && evidence?.isEmpty == false }
@@ -75,6 +105,8 @@ public struct GoalReport: Codable, Identifiable, Equatable, Sendable {
     public var status: String
     public var text: String
     public var reached: String?
+    /// The section it belongs to, counted from 1. Nothing: the goal as a whole.
+    public var step: Int?
     public var createdAt: Date
     public var worked: Bool { status == "ok" }
 }
@@ -108,8 +140,8 @@ public struct GoalDraft: Equatable, Sendable {
     }
 }
 
-public enum GoalStep: Sendable { case pause, resume, complete
-    var status: String { switch self { case .pause: "paused"; case .resume: "active"; case .complete: "completed" } }
+public enum GoalStep: Sendable { case pause, resume, complete, setAside
+    var status: String { switch self { case .pause: "paused"; case .resume: "active"; case .complete: "completed"; case .setAside: "abandoned" } }
 }
 
 @MainActor @Observable public final class GoalsModel {
@@ -123,13 +155,16 @@ public enum GoalStep: Sendable { case pause, resume, complete
     public init(service: any LukasService) { self.service = service }
 
     public var open: [Goal] { goals.filter { !$0.isDone }.sorted { rank($0) < rank($1) } }
+    /// What the person wanted, and everything that waits for them. His own ideas stand apart.
+    public var wished: [Goal] { open.filter { !$0.isHisIdea || $0.needsDecision } }
+    public var hisIdeas: [Goal] { open.filter { $0.isHisIdea && !$0.needsDecision } }
     public var done: [Goal] { goals.filter(\.isDone) }
     /// How many wait for the person.
-    public var decisions: Int { goals.filter(\.needsDecision).count }
+    public var decisions: Int { goals.filter { $0.needsDecision || $0.hasQuestion }.count }
     public var isWorking: Bool { goals.contains(where: \.isRunning) }
     public var refreshInterval: Duration { .seconds(isWorking ? 4 : 60) }
     /// What waits for the person first, then what is being worked on, then the rest in its order.
-    private func rank(_ goal: Goal) -> Int { goal.needsDecision ? 0 : goal.isRunning ? 1 : goal.isActive ? 2 : 3 }
+    private func rank(_ goal: Goal) -> Int { goal.needsDecision || goal.hasQuestion ? 0 : goal.isRunning ? 1 : goal.isActive ? 2 : 3 }
 
     public func name(of agent: String?) -> String { agent.map { id in agents.first { $0.id == id }?.name ?? id } ?? "Lukas" }
 
@@ -157,6 +192,10 @@ public enum GoalStep: Sendable { case pause, resume, complete
             started.running = true
             self.put(started)
         }
+    }
+    /// The answers in the order of the open questions. Work goes on by itself.
+    @discardableResult public func answer(_ answers: [String], to goal: Int) async -> Bool {
+        await attempt { self.put(try await self.service.answer(goal: goal, answers)) }
     }
     @discardableResult public func delete(_ goal: Int) async -> Bool {
         await attempt { try await self.service.delete(goal: goal); self.goals.removeAll { $0.id == goal }; self.reports[goal] = nil }

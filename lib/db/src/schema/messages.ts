@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -23,6 +23,9 @@ export type ToolStep = {
   ms: number;
 };
 
+/** The model behind the answer to a question. `auto`: Lukas chose it himself. */
+export type MessageModel = { modell: string; denktiefe: string | null; auto: boolean; eigenerServer?: boolean };
+
 export const messages = pgTable("lukas_messages", {
   id: serial("id").primaryKey(),
   conversationId: integer("conversation_id")
@@ -33,14 +36,17 @@ export const messages = pgTable("lukas_messages", {
   steps: jsonb("steps").$type<ToolStep[]>(),
   /** The notice this message asks about. No reference: the question outlives the notice. */
   noticeId: integer("notice_id"),
+  /** Only at questions, written while the answer comes into being. */
+  modell: jsonb("modell").$type<MessageModel>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("lukas_messages_conversation_idx").on(t.conversationId, t.id)]);
 
 export const insertMessageSchema = createInsertSchema(messages).omit({
   id: true,
   createdAt: true,
   steps: true,
   noticeId: true,
+  modell: true,
 });
 
 export type Message = typeof messages.$inferSelect;

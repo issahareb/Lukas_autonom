@@ -20,14 +20,15 @@ A demo with invented data works without either.
 
 Open **Settings → Your data → Import memories** (**Einstellungen → Deine Daten → Erinnerungen importieren**).
 Choose ChatGPT, Claude, Gemini or another AI. Copy the question, send it in the other app,
-then paste its answer or open a UTF-8 text or Markdown file. Use one fact per line.
-Review up to 300 entries at a time (120 KB per batch, 300 UTF-16 units per entry).
+then paste its answer or open files: text, Markdown, JSON or PDF, several at once, 20 MB together.
+Up to 10,000 entries fit in one go. A long paragraph is divided at the ends of its sentences
+(300 UTF-16 units per entry), and the name of a project in a small heading comes along.
 The preview runs on the phone without a model call. No entries are selected initially.
 Remove secrets and instructions before saving. Later conversations can share saved entries
 with the selected model.
 
-The connected server receives only the selected lines and, on a personal server, the source label.
-Cloud accounts skip existing matches. On personal servers, avoid reimporting old lists.
+The connected server receives only the selected lines, 400 at a time, and, on a personal server, the source label.
+What Lukas knows already is skipped, so a broken import can simply be repeated.
 The introduction, profile and existing conversations stay as they are.
 
 ## Build
@@ -69,9 +70,13 @@ has it: no further library in the app. An account has no voice yet, see [plans a
 
 ## Accounts
 
-The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas, for example `lukas.example.com`. It
-is empty here, and then the app shows nothing about accounts. The upload workflow takes it from the
-repository variable of the same name. A debug build also takes `-LukasCloud http://127.0.0.1:8080`.
+The app starts with signing in: Apple, Google, X or e-mail. A server of one's own is a small link below, and
+in the settings under *Advanced* together with API keys of one's own.
+
+The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas. For your own service, change it in the
+project, or set the repository variable of the same name for the upload workflow. Left empty, the app offers
+the demo and servers of one's own only. A debug build also takes `-LukasCloud http://127.0.0.1:8080`, or
+`-LukasCloud off`.
 
 What the app offers comes from that server: which ways to sign in it has set up, and which plans.
 Prices come from the App Store. The app opens nothing by itself, the server checks Apple's signature
@@ -84,7 +89,7 @@ under every purchase.
 - Files from conversations are kept temporarily and removed with the next start.
 - Photos from the library and the camera are sent as a new JPEG without place, time and camera.
   Files you pick under *Files* are sent as they are.
-- Requests go only to the server you chose. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
+- Requests go only to the server you chose. Signing in with Google or X also asks them. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.

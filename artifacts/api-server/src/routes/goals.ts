@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Behind lukasAuth: only the operator sets goals, builds agents and talks in groups.
 import { Router, type Request, type Response } from "express";
-import { agentWork, createGoal, goalIsRunning, goalReports, listGoals, publicGoal, publicReport, readGoal, runGoal, updateGoal } from "../lib/goal-runs";
+import { answerGoal, createGoal, goalIsRunning, goalReports, listGoals, publicGoal, publicReport, readGoal, startGoal, updateGoal } from "../lib/goal-runs";
 import { buildAgent, changeAgent, dismissAgent, draftAgent, listAgents } from "../lib/agent-builder";
 import { changeGroup, createGroup, deleteGroup, listGroups, readGroup, sayInGroup, stopGroup } from "../lib/group-chat";
 import { emergencyStopActive } from "../lib/emergency-stop-state";
 import { groupMessages as groupsDe, routesGoalsMessages as de } from "../locales/de";
 import { groupMessages as groupsEn, routesGoalsMessages as en } from "../locales/en";
+import { isOpen, openQuestions } from "../lib/goal-steps";
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger";
 
@@ -36,9 +37,20 @@ const withId = (work: (id: number, ...rest: Parameters<Handler>) => Promise<unkn
 
 // ── Goals ──────────────────────────────────────────────────────────────────
 router.get("/lukas/goals", answer(async (_req, res) => res.json((await listGoals()).map(publicGoal))));
-router.post("/lukas/goals", answer(async (req, res) => res.status(201).json(publicGoal(await createGoal(req.body ?? {})))));
+router.post("/lukas/goals", answer(async (req, res) => {
+  const goal = await createGoal(req.body ?? {});
+  if (req.body?.start === true && !goal.plan && !emergencyStopActive()) startGoal(goal.id);
+  return res.status(201).json(publicGoal(goal));
+}));
 router.patch("/lukas/goals/:id", withId(async (id, req, res) => {
-  const goal = await updateGoal(id, req.body ?? {});
+  const before = await readGoal(id), goal = await updateGoal(id, req.body ?? {});
+  // "Go on" and "not reached yet" mean now, not some day.
+  if (before?.schritte && goal && !goal.plan && goal.status === "active" && (before.status !== "active" || !goal.schritte) && !emergencyStopActive()) startGoal(id);
+  return goal && res.json(publicGoal(goal));
+}));
+router.post("/lukas/goals/:id/answers", withId(async (id, req, res) => {
+  const goal = await answerGoal(id, req.body?.answers);
+  if (goal && !openQuestions(goal.fragen).length && goal.schritte?.some(isOpen) && goal.status === "active" && !emergencyStopActive()) startGoal(id);
   return goal && res.json(publicGoal(goal));
 }));
 router.delete("/lukas/goals/:id", withId(async (id, _req, res) => {
@@ -52,9 +64,9 @@ router.post("/lukas/goals/:id/run", withId(async (id, _req, res, language) => {
   if (!goal) return undefined;
   if (emergencyStopActive()) return res.status(409).json({ error: (language === "en" ? groupsEn : groupsDe).stopped });
   if (goalIsRunning(id)) return res.status(409).json({ error: say.running });
-  // His own tap, so it counts like a message of his. The run goes on when the page is closed.
-  void runGoal(goal, agentWork("chat")).catch(err => logger.warn({ goal: id, err: err instanceof Error ? err.message : "unknown" }, "Goal run not kept"));
-  return res.status(202).json(publicGoal(goal));
+  const active = goal.status === "paused" && !goal.plan ? await updateGoal(id, { status: "active" }) ?? goal : goal;
+  startGoal(id);
+  return res.status(202).json(publicGoal(active));
 }));
 
 // ── Agents ─────────────────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ struct MessageView: View {
 
     var body: some View {
         if message.role == .user {
-            QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open)
+            QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open, helpers: chat.helpers, menu: AnyView(menu))
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
@@ -22,6 +22,28 @@ struct MessageView: View {
                 actions
             }
         }
+    }
+
+    /// A long press on the own message: who answered it, and who else could.
+    @ViewBuilder private var menu: some View {
+        Section(answeredBy) {
+            Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
+            if !chat.helpers.isEmpty {
+                Menu(t("Send to …", "Senden an …"), systemImage: "paperplane") {
+                    ForEach(chat.helpers) { helper in
+                        Button { chat.pass(message, to: helper) } label: { Text(helper.name); Text(helper.purpose) }
+                    }
+                }
+                .disabled(chat.isBusy)
+            }
+        }
+    }
+
+    private var answeredBy: String {
+        guard let used = message.modell else { return t("The model of this message was not recorded", "Zu dieser Nachricht ist kein Modell gespeichert") }
+        let name = ModelChoice.shortName(used.modell), place: String? = used.eigenerServer == true ? t("on your own server", "auf deinem eigenen Server") : nil
+        let parts: [String?] = [used.auto ? t("Auto chose ", "Auto hat gewählt: ") + name : t("You chose ", "Von dir gewählt: ") + name, used.depth.map { t("Thinking: ", "Denktiefe: ") + $0.name }, place]
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private var actions: some View {
@@ -54,15 +76,26 @@ struct QuestionBubble: View {
     var notice: String??
     let service: any LukasService
     let open: (ChatFile) -> Void
+    var helpers: [Agent] = []
+    /// What a long press offers.
+    var menu: AnyView?
 
     var body: some View {
+        let call = AgentCall(text)
         VStack(alignment: .trailing, spacing: 8) {
             if let notice { NoticeQuote(subject: notice) }
             FilesView(files: files, service: service, open: open, alignment: .trailing)
             if !text.isEmpty {
-                Text(Clarification.answers(in: text)?.joined(separator: "\n") ?? text).textSelection(.enabled).foregroundStyle(.ink)
+                if let call {
+                    Label(t("To ", "An ") + (helpers.first { $0.id == call.agent }?.name ?? call.agent.capitalized), systemImage: "paperplane.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.glowText)
+                }
+                Text(call?.task ?? Clarification.answers(in: text)?.joined(separator: "\n") ?? text).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    .contentShape(.contextMenuPreview, .rect(cornerRadius: 22, style: .continuous))
+                    .contextMenu { if let menu { menu } else { Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text } } }
+                    .accessibilityIdentifier("own-message")
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -210,7 +243,7 @@ struct TurnView: View {
         VStack(alignment: .leading, spacing: 12) {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {
-                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true).frame(width: 44, height: 44)
+                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true, follows: false).frame(width: 44, height: 44)
                     Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
                 }
                 .accessibilityElement(children: .combine)

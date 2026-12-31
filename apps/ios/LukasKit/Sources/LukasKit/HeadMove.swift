@@ -66,12 +66,41 @@ public struct HeadMove: Equatable, Sendable {
         (0.72, Pose(turn: -0.02, nod: -0.18, tilt: -0.02, antenna: 0.1)), (0.9, Pose(turn: 0.26, nod: 0.04, tilt: 0.14, antenna: -0.3)), (1.08, Pose(nod: 0.2, antenna: 0.2)),
         (1.3, Pose(nod: -0.1, lift: 2, antenna: -0.2)), (1.6, Pose(tilt: 0.08, lift: 1, antenna: 0.1)), (1.9, Pose())])
 
+    // Hurt: he looks up, leans towards the hand or sighs. Nobody laughs then.
+    public static let looksUp = HeadMove("looksUp", [(0, .sad)], [
+        (0.35, Pose(nod: 0.16, tilt: 0.06, lift: -1, antenna: 0.18)), (0.95, Pose(nod: -0.1, tilt: 0.13, antenna: 0.06)), (1.4, Pose(nod: -0.08, tilt: 0.12)), (1.9, Pose())])
+    public static let leansIn = HeadMove("leansIn", [(0, .sad), (0.8, .neutral)], [
+        (0.55, Pose(turn: -0.18, nod: 0.08, tilt: -0.2, lift: -0.6, antenna: -0.16)), (1.25, Pose(turn: -0.16, nod: 0.05, tilt: -0.19, antenna: -0.05)), (1.8, Pose())])
+    public static let sighs = HeadMove("sighs", [(0, .sad)], [
+        (0.45, Pose(nod: -0.08, lift: 1.8, antenna: -0.08)), (1.05, Pose(nod: 0.17, tilt: -0.05, lift: -1.8, antenna: 0.2)), (1.35, Pose(nod: 0.15, lift: -1.5, antenna: 0.1)), (1.85, Pose())])
+    // Irritated: a short no, or he turns away for a moment.
+    public static let shakes = HeadMove("shakes", [(0, .frustrated)], [
+        (0.16, Pose(turn: 0.24, nod: 0.05, antenna: -0.2)), (0.38, Pose(turn: -0.24, nod: 0.05, antenna: 0.22)), (0.6, Pose(turn: 0.16, nod: 0.04, antenna: -0.14)), (1, Pose())])
+    public static let turnsAway = HeadMove("turnsAway", [(0, .frustrated), (1.15, .neutral)], [
+        (0.35, Pose(turn: 0.55, nod: 0.06, tilt: 0.06, antenna: -0.2)), (1.05, Pose(turn: 0.5, nod: 0.04, tilt: 0.05)), (1.6, Pose())])
+    // Asleep: one eye opens, then he goes on sleeping.
+    public static let stirs = HeadMove("stirs", [(0, .wink), (0.9, .sleepy)], [
+        (0.3, Pose(turn: -0.12, nod: -0.05, tilt: 0.14, antenna: 0.12)), (0.85, Pose(turn: -0.1, tilt: 0.13)), (1.6, Pose())])
+    public static let snuggles = HeadMove("snuggles", [(0, .sleepy)], [
+        (0.5, Pose(nod: 0.15, tilt: -0.12, lift: -1.2, antenna: 0.14)), (1.1, Pose(nod: 0.13, tilt: -0.1, lift: -1)), (1.7, Pose())])
+
     public static let all = [hop, giggle, spin, start, wink, shy, nods]
 
-    /// Never one of the last three again. `quick` counts the taps of the last seconds.
-    public static func next(after last: [String], quick: Int, chance: Double) -> HeadMove {
-        if quick >= 5 { return dizzy }
-        let new = all.filter { !last.suffix(3).contains($0.name) }
+    /// What fits how he feels. Cheerful faces have the whole choice.
+    public static func fitting(_ mood: FaceExpression) -> [HeadMove] {
+        switch mood {
+        case .sad: [looksUp, leansIn, sighs]
+        case .frustrated: [shakes, turnsAway]
+        case .sleepy: [stirs, snuggles]
+        default: all
+        }
+    }
+
+    /// Never one of the last three again, as far as there are enough. `quick` counts the taps of the last seconds.
+    public static func next(after last: [String], quick: Int, chance: Double, mood: FaceExpression = .happy) -> HeadMove {
+        let fitting = fitting(mood)
+        if quick >= 5, mood != .sad { return dizzy }
+        let new = fitting.filter { !last.suffix(min(3, fitting.count - 1)).contains($0.name) }
         return new[min(new.count - 1, max(0, Int(chance * Double(new.count))))]
     }
 }

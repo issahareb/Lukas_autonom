@@ -134,7 +134,7 @@ export default function Settings() {
           <FrontierSetting />
         </Card>
 
-        <div id="work-budget" className="scroll-mt-6">
+        <div id="work-budget" className="scroll-mt-6 has-[.work-budget-empty]:hidden">
           <Card><WorkBudgetSetting /></Card>
         </div>
 

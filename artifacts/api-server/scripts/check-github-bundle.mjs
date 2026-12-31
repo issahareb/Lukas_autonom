@@ -25,7 +25,7 @@ export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
-export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => "";
+export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => ""; export const notePage = () => {};
 export const walletForPlan = async () => ({}); export class WalletError extends Error {} export const useWallet = async () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.

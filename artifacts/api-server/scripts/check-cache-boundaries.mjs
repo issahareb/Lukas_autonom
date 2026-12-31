@@ -191,6 +191,22 @@ try {
     const denied = await task({ long: 2000, late: { 2: "found_first" }, gone: { round: 5, name: "found_first" } });
     check("a tool that is no longer allowed is gone everywhere", denied.bodies.slice(5).every(b => !JSON.stringify(b).includes("found_first")));
 
+    // Every conversation has other tools for its task, but the same beginning.
+    const shared = ["shared_ask", "shared_find"], talk = async (c, own, extra = {}) => {
+      globalThis.__provider = c.receive;
+      await withUsageJob("chat", 1, () => callLukasModel({ route: route("gpt-6.1-terra"), quelle: "chat", allowFallback: false, sharedTools: shared,
+        tools: [...own.map(tool), ...[...shared].reverse().map(tool)], messages: [system("one"), { role: "user", content: `Question about ${own.join()}` }], ...extra }));
+      return c.sum.requests.at(-1).body;
+    };
+    const together = cache(), mail = await talk(together, ["mail_read", "mail_send"]), web = await talk(together, ["web_search"]);
+    check("only the tools of every conversation stand in front", names(mail.tools).join() === shared.join() && JSON.stringify(mail.tools) === JSON.stringify(web.tools));
+    check("the tools of the task stand behind the instructions", mail.input[1].type === "additional_tools" && names(mail.input[1].tools).join() === "mail_read,mail_send" && names(web.input[1].tools).join() === "web_search");
+    check("a new conversation with other tools reads the instructions from the cache", together.sum.read > 0);
+
+    const alone = await talk(cache(), ["web_search"], { sharedTools: undefined });
+    check("without shared tools nothing moves", names(alone.tools).length === 3 && alone.input.every(item => item.type !== "additional_tools"));
+
+    // From here on the client keeps every tool at the front.
     const refusing = await task({ long: 2000, late: { 2: "found_first" }, provider: c => r => {
       if (JSON.stringify(r.input).includes('"additional_tools"')) throw Object.assign(new Error("Invalid value: 'additional_tools'."), { status: 400 });
       return c.receive(r);
@@ -200,6 +216,27 @@ try {
 
     const switched = await task({ long: 2000, model: round => round < 5 ? "gpt-6-luna" : "gpt-6.1-terra" });
     check("a miss is explained by its cause, without text", switched.logged.join() === "model");
+    // More thinking after failures, then less again: the beginning stays, the level follows.
+    const levels = async provider => {
+      const c = cache(); globalThis.__provider = provider(c);
+      await withUsageJob("chat", 1, async () => {
+        const convo = [system("task"), { role: "user", content: "Do it." }];
+        for (const [round, effort] of [undefined, undefined, "high", "high", undefined].entries()) {
+          await callLukasModel({ route: route("gpt-6.1-terra"), quelle: "chat", allowFallback: false, tools, messages: convo, ...(effort ? { effort } : {}) });
+          convo.push({ role: "assistant", content: "", tool_calls: [{ id: `e${round}`, type: "function", function: { name: "tool_1", arguments: "{}" } }] }, { role: "tool", tool_call_id: `e${round}`, content: "ok" });
+        }
+      });
+      return c.sum.requests.map(r => r.body);
+    };
+    const changes = b => b.input.filter(item => item.type === "configuration_update").map(item => item.reasoning.effort);
+    const thinking = await levels(c => c.receive), usual = thinking[0].reasoning.effort;
+    check("the level at the top never changes within a turn", thinking.every(b => b.reasoning.effort === usual));
+    check("a changed level stands behind the result that caused it", thinking.map(b => changes(b).join("+")).join() === `,,high,high,high+${usual}`);
+    const plain = await levels(c => r => {
+      if (JSON.stringify(r.input).includes('"configuration_update"')) throw Object.assign(new Error("Invalid value: 'configuration_update'."), { status: 400 });
+      return c.receive(r);
+    });
+    check("a gateway without this item gets the level at the top", plain.map(b => b.reasoning.effort).join() === [usual, usual, "high", "high", usual].join() && plain.every(b => !changes(b).length));
   }
 
   // 5c. Results waiting to be shortened never push an earlier exchange out of the conversation.

@@ -37,6 +37,47 @@ struct BrainTests {
         } }
     }
 
+    /// A camera that looks along -z at the middle.
+    private func camera(_ far: Float, at origin: SIMD3<Float> = .zero, overview: Float = 7) -> BrainSight.View {
+        let focal: Float = 1 / tanf(0.4), near = 0.02 * min(1, far), deep: Float = 30, width: Float = 1284, height: Float = 2778
+        let a = deep / (near - deep)
+        return .init(world: ([focal / width * height, 0, 0, 0], [0, focal, 0, 0], [0, 0, a, -1], [0, 0, near * a - a * far, far]), origin: origin, width: width, height: height, unit: height * focal / 2, far: far, overview: overview)
+    }
+
+    @Test func onlyWhatIsInThePictureIsDrawn() {
+        let space = BrainSpace(.demo(german: false)), drawing = BrainDrawing(space) { _ in .one }
+        var sight = BrainSight(space, drawing)
+        let shown = [Float](repeating: 1, count: space.nodes.count)
+        sight.look(camera(7), shown: shown, target: nil)
+        #expect(sight.cells.count == space.nodes.count)
+        #expect(Set(sight.links + sight.longLinks).count == space.links.count)
+        #expect(Set(sight.arms).count == sight.arms.count && sight.arms.allSatisfy { $0 < drawing.armOwners.count })
+        // Close to one cell most of the others are outside, but never the one itself.
+        sight.look(camera(0.2, at: space.places[5]), shown: shown, target: 5)
+        #expect(sight.cells.contains(5) && sight.cells.count < space.nodes.count / 2)
+        #expect(sight.links.count + sight.longLinks.count < space.links.count)
+        // What is dark is not drawn.
+        sight.look(camera(7), shown: shown.map { _ in 0 }, target: nil)
+        #expect(sight.cells.isEmpty && sight.links.isEmpty && sight.longLinks.isEmpty && sight.arms.isEmpty)
+    }
+
+    @Test func aFullBrainShinesLessFromCloseBy() {
+        func exposure(_ count: Int, _ far: Float = 3) -> Float {
+            let nodes = [Brain.Node(id: "hub", kind: "thema", title: "hub")] + (0..<count).map { Brain.Node(id: "\($0)", kind: "erinnerung", title: "") }
+            let space = BrainSpace(Brain(nodes: nodes, links: (0..<count).map { .init("\($0)", "hub") }))
+            var sight = BrainSight(space, BrainDrawing(space) { _ in .one })
+            sight.look(camera(far), shown: [Float](repeating: 1, count: nodes.count), target: nil)
+            return sight.exposure
+        }
+        let few = exposure(20), many = exposure(1200)
+        #expect(few == 1 && many < 0.7 && many >= 0.1)
+        // With the whole brain in the picture everything shines as much as it can.
+        #expect(exposure(1200, 7) == 1 && exposure(1200, 9) == 1 && BrainSight.glow(7, overview: 7) == 1 && BrainSight.focus(7, overview: 7) == 0)
+        // The glow never grows on the way in.
+        let sizes = stride(from: Float(0.01), through: 6, by: 0.1).map { BrainSight.glow($0, overview: 5.2) }
+        #expect(sizes == sizes.sorted() && sizes.first! > 0.3 && sizes.last == 1)
+    }
+
     @Test func emptyAndHugeBrainsWork() {
         #expect(BrainSpace(Brain(nodes: [], links: [])).places.isEmpty)
         let nodes = (0..<1700).map { Brain.Node(id: "\($0)", kind: $0 % 17 == 0 ? "thema" : "erinnerung", title: "\($0)") }

@@ -19,7 +19,9 @@ import {
   getListAnthropicConversationsQueryKey,
   getGetAnthropicConversationQueryKey,
   useSeeAnthropicConversation,
+  type AnthropicConversationWithMessages,
   type ReplyCorrection,
+  useGetAgents,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -36,6 +38,7 @@ import { WorkHistory, historyFromSteps, withNote, withPhase, withThought, type H
 import { ChatApproval, type Approval, type ApprovalAction } from "@/components/approval-card";
 import { approvalPreview, approvalTarget } from "@/lib/approval-preview";
 import { labelForAgent } from "@/components/tool-steps";
+import { MessageMenu, passTo } from "@/components/message-menu";
 import { ModelMenu, PlusMenu, useChatChoice, type UsedModel } from "@/components/chat-options";
 import { updatePending } from "@/hooks/use-pending";
 import { MediaExport, mediaSelection } from "@/components/media-export";
@@ -47,7 +50,7 @@ import { Bubble, OwnText } from "@/components/chat-message";
 import { VoiceButton, VoiceStatus } from "@/components/chat-voice";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
-import { api } from "@/lib/lukas-api";
+import { api, apiIfChanged } from "@/lib/lukas-api";
 import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
@@ -174,6 +177,7 @@ export default function Chat() {
   const [liveTool, setLiveTool] = useState<RunningTool | null>(null);
   const [liveSince, setLiveSince] = useState(0);
   const [choice, setChoice] = useChatChoice();
+  const agents = useGetAgents().data ?? [];
   const [usedModel, setUsedModel] = useState<UsedModel | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   /** Allowed actions run one after another, each as soon as Lukas is done with his reply. */
@@ -204,6 +208,7 @@ export default function Chat() {
   const { data: activeConv } = useGetAnthropicConversation(activeId!, {
     query: {
       queryKey: getGetAnthropicConversationQueryKey(activeId!),
+      queryFn: ({ signal }) => apiIfChanged<AnthropicConversationWithMessages>(`/anthropic/conversations/${activeId}`, signal),
       enabled: activeId !== null,
       refetchInterval: streaming ? false : 4000,
     },
@@ -652,6 +657,8 @@ export default function Chat() {
           content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
           // This page can show the card that asks about a frontier model.
           frontier: true,
+          // And it draws charts and calculators.
+          grafiken: true,
           ...(!approvalId && hasPendingVideo ? {
             videoMode,
             ...(videoMode==="detail" ? {videoRegion,...(at ? {videoAt:Number(at)} : {})} : {}),
@@ -1073,9 +1080,10 @@ export default function Chat() {
                             {m.noticeId && <NoticeQuote betreff={m.noticeSubject} />}
                             {ownFiles(plain) || (filesOnly && (sentAttachments ? <span className="datei-karte">{t("File is no longer available")}</span> : <span className="datei-bild-laedt" />))}
                           </>}
+                          menu={own && !filesOnly ? (open, onOpen) => <MessageMenu used={m.modell} agents={agents} open={open} onOpen={onOpen} disabled={streaming || uploading} onPass={agent => void handleSend(passTo(agent, m.content))} /> : undefined}
                           onEvaluate={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} gefragt={askedBetween(before, m)} />}
-                          {own ? !filesOnly && <OwnText text={m.content} /> : <ChatContent text={m.content} />}
+                          {own ? !filesOnly && <OwnText text={m.content} agents={agents} /> : <ChatContent text={m.content} />}
                           {!own && <SourceReview steps={storedSteps} />}
                           {films.map(a => <MotionFilm key={a.id} url={`${BASE}${a.url}`} filename={a.filename} origin={a.film} />)}
                           {!own && plain.length > 0 && <MessageFiles files={plain} onExpired={refreshAttachments} onSized={sized} />}

@@ -18,14 +18,19 @@ CREATE TABLE IF NOT EXISTS accounts (
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
 CREATE TABLE IF NOT EXISTS identities (
-  provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
+  provider text NOT NULL CHECK (provider IN ('apple','google','x','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (provider, subject));
+ALTER TABLE identities DROP CONSTRAINT IF EXISTS identities_provider_check, ADD CONSTRAINT identities_provider_check CHECK (provider IN ('apple','google','x','email'));
 CREATE INDEX IF NOT EXISTS identities_account ON identities(account_id);
 CREATE TABLE IF NOT EXISTS sessions (
   digest text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+-- Keys of AI providers that people brought along, encrypted with LUKAS_CLOUD_SECRET (keys.ts).
+CREATE TABLE IF NOT EXISTS own_keys (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, provider text NOT NULL CHECK (provider IN ('openai','anthropic')),
+  sealed text NOT NULL, hint text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (account_id, provider));
 CREATE TABLE IF NOT EXISTS nonces (digest text PRIMARY KEY, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS codes (
   email text PRIMARY KEY, digest text NOT NULL, attempts int NOT NULL DEFAULT 0, sent int NOT NULL DEFAULT 1,
@@ -43,6 +48,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('user','assistant')), content text NOT NULL, steps jsonb NOT NULL DEFAULT '[]',
   tip text, rating boolean, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS modell jsonb;
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS messages_place ON messages(id, conversation_id);
 CREATE TABLE IF NOT EXISTS files (

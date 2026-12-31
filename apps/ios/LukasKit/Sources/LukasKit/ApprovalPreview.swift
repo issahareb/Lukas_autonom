@@ -26,6 +26,10 @@ public struct ApprovalPreview: Equatable, Sendable {
     public var fields: [Field] = []
     /// A connected service names itself beside the arguments.
     public var service: String?
+    /// What Lukas is about to do and why, in his own sentence.
+    public var intent: String?
+    /// Every part of a browser plan was understood and is shown in words.
+    public var isBrowserPlan = false
 
     /// Who or what the action is aimed at, for the headline of the card.
     public var target: String? {
@@ -45,7 +49,12 @@ public struct ApprovalPreview: Equatable, Sendable {
         if tool == "email_send", let mail = Self.mail(source) { fields = mail; return }
         guard let value = JSONValue(parsing: source), case .object(let entries) = value else { text = source; return }
         if tool == "browser_do" {
-            if let plan = Self.browserPlan(entries) { fields = plan; return }
+            if let plan = Self.browserPlan(entries) {
+                fields = plan; isBrowserPlan = true
+                let said = value["vorhaben"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                intent = said.isEmpty ? nil : said
+                return
+            }
             // Unknown arguments stay visible as they are. A click is never assumed to be harmless.
             fields = entries.flatMap { name, value -> [Field] in
                 guard name == "schritte", case .array(let steps) = value, !steps.isEmpty else { return Self.field(name, value) }
@@ -99,15 +108,25 @@ public struct ApprovalPreview: Equatable, Sendable {
     /// A plan is shown in readable steps only when every part of it is understood.
     private static func browserPlan(_ entries: [(name: String, value: JSONValue)]) -> [Field]? {
         guard Set(entries.map(\.name)).count == entries.count,
-              entries.allSatisfy({ ["sitzung", "schritte", "zahlung", "adresse"].contains($0.name) }) else { return nil }
+              entries.allSatisfy({ ["sitzung", "schritte", "zahlung", "adresse", "vorhaben", "einzelfreigabe"].contains($0.name) }) else { return nil }
         let value = JSONValue.object(entries)
-        guard let session = value["sitzung"]?.string, case .array(let raw)? = value["schritte"], !raw.isEmpty else { return nil }
+        if let said = value["vorhaben"], said.string == nil { return nil }
+        if let single = value["einzelfreigabe"] { guard case .bool = single else { return nil } }
+        guard value["sitzung"]?.string != nil, case .array(let raw)? = value["schritte"], !raw.isEmpty else { return nil }
+        let quiet: Set<String> = ["warte", "scrolle"]
+        let isMoreThanLooking = raw.contains { !quiet.contains($0["art"]?.string ?? "") }
         var steps: [BrowserStep] = []
         for item in raw {
             guard case .object(let given) = item, let kind = item["art"]?.string, let known = actions[kind] else { return nil }
             guard given.allSatisfy({ ["art", "ms", known.value, known.place ?? "art"].contains($0.name) }) else { return nil }
-            let object = item[known.value].map(plain) ?? (kind == "taste" ? "Enter" : item["ms"].map { plain($0) + " ms" } ?? "")
-            steps.append(BrowserStep(action: known.label, object: object, place: known.place.flatMap { item[$0] }.map(plain)))
+            // Waiting and scrolling change nothing. They stay in the original text.
+            if quiet.contains(kind) {
+                if !isMoreThanLooking { steps.append(BrowserStep(action: kind == "warte" ? "Wartet, bis die Seite fertig ist" : "Sieht sich die Seite weiter unten an", object: "", place: nil)) }
+                continue
+            }
+            let object = item[known.value].map(plain) ?? (kind == "taste" ? "Enter" : "")
+            steps.append(BrowserStep(action: known.label, object: known.value == "wahl" ? plainTarget(object) : known.value == "url" ? plainAddress(object) : object,
+                                     place: known.place.flatMap { item[$0] }.map { plainTarget(plain($0)) }))
         }
         var fields: [Field] = []
         if let payment = value["zahlung"] {
@@ -117,7 +136,26 @@ public struct ApprovalPreview: Equatable, Sendable {
         }
         fields.append(Field(name: "schritte", value: "", kind: .steps(steps)))
         if let address = value["adresse"] { fields += field("adresse", address) }
-        return fields + [Field(name: "sitzung", value: session, kind: .line)]
+        return fields
+    }
+
+    /// The words a person sees on the page instead of the way a program finds them.
+    static func plainTarget(_ selector: String) -> String {
+        func bare(_ text: Substring) -> String { text.trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")) }
+        if let hit = selector.firstMatch(of: #/^text=\s*(.+)$/#) { return bare(hit.1) }
+        if let hit = selector.firstMatch(of: #/text\(\)\s*[=,]\s*("[^"]+"|'[^']+')/#) { return bare(hit.1) }
+        if let hit = selector.firstMatch(of: #/:(?:has-text|text-is|text)\(\s*(.+?)\s*\)/#) { return bare(hit.1) }
+        if let hit = selector.firstMatch(of: #/\[(?:aria-label|placeholder|title|alt|value)[*^$~|]?=\s*("[^"]+"|'[^']+'|[^\]]+)\]/#) { return bare(hit.1) }
+        guard selector.contains(#/(?i)#[a-z_]|[\[\]=>]|^\.[a-z_]|^\/\/|:nth|^(?:button|input|a|select|textarea|div|span|label|form|li|h[1-6])(?:\.[a-z_]|$)/#) else { return selector }
+        let names = selector.matches(of: #/[#.]([A-Za-z_][\w\-]*)|\[[\w\-]+[*^$~|]?=\s*["']?([^"'\]]+)["']?\]/#).compactMap { ($0.1 ?? $0.2).map(String.init) }
+        let words = names.joined(separator: " ").replacing(#/[\-_]+/#, with: " ").trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? selector : words
+    }
+
+    static func plainAddress(_ address: String) -> String {
+        guard let url = URLComponents(string: address), let host = url.host, ["http", "https"].contains(url.scheme), url.user == nil else { return address }
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return site + (url.port.map { ":\($0)" } ?? "") + (url.path == "/" ? "" : url.path) + (url.query == nil ? "" : " …")
     }
 
     private static func plain(_ value: JSONValue) -> String { value.string ?? value.pretty() }

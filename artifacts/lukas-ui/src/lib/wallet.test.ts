@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, it, vi } from "vitest";
-import { approvalPreview, approvalTarget } from "./approval-preview";
+import { approvalPreview, approvalTarget, plainAddress, plainTarget } from "./approval-preview";
 import { belongsTo, cardParts, dropCode, entryTone, expiryInput, groupDigits, keepCode, keptCode, newAccountFromSteps, withPlaceholders, type WalletItem } from "./wallet";
 
 const step = (tool: string, result: string, ok = true) => ({ tool, input: "{}", result, ok, ms: 1 });
@@ -41,10 +41,18 @@ it("shows a payment and every browser step, and falls back to raw data for anyth
   const view = approvalPreview("browser_do", JSON.stringify(plan));
   expect(view.form).toBe("browser"); expect(approvalTarget(view)).toBe("papierhaus.example");
   expect(view.felder[0]).toMatchObject({ art: "zahlung", karte: 3, betrag: 24.95 });
-  expect(view.felder[1]).toMatchObject({ schritte: [{ was: "Öffnet", womit: "https://papierhaus.example" }, { was: "Schreibt", womit: "{{KARTE_NUMMER}}", wo: "#nr" }, { was: "Drückt", womit: "Enter" }] });
+  expect(view.felder[1]).toMatchObject({ schritte: [{ was: "Öffnet", womit: "papierhaus.example" }, { was: "Schreibt", womit: "{{KARTE_NUMMER}}", wo: "nr" }, { was: "Drückt", womit: "Enter" }] });
   for (const more of [{ geheim: 1 }, { schritte: [{ art: "oeffne", url: "https://a.example", danach: "x" }] }, { schritte: [{ art: "toString" }] }, { zahlung: { karte: 3 } }]) {
     const raw = approvalPreview("browser_do", JSON.stringify({ ...plan, ...more })); expect(raw.form).toBe("felder");
   }
+});
+
+it("says in everyday words what happens on a page", () => {
+  const view = approvalPreview("browser_do", JSON.stringify({ vorhaben: "Ich öffne den Warenkorb, um den Endpreis zu sehen.", sitzung: "lifeofvape", schritte: [{ art: "klicke", wahl: "text=Warenkorb" }, { art: "warte", ms: 1000 }] }));
+  expect(view).toEqual({ form: "browser", vorhaben: "Ich öffne den Warenkorb, um den Endpreis zu sehen.", felder: [{ art: "schritte", name: "schritte", wert: "", schritte: [{ was: "Klickt auf", womit: "Warenkorb" }] }] });
+  expect(JSON.stringify(approvalPreview("browser_do", JSON.stringify({ sitzung: "a", schritte: [{ art: "warte", ms: 1000 }] })))).not.toMatch(/1000|ms"/);
+  for (const [found, words] of [["text='Jetzt kaufen'", "Jetzt kaufen"], ['button:has-text("Ja, ich bin über 18")', "Ja, ich bin über 18"], ['[aria-label="Menü öffnen"]', "Menü öffnen"], ["#submit-order", "submit order"], ["input[name=email]", "email"], ["Weiter", "Weiter"], ["button", "button"], ["button.primary-buy", "primary buy"], ["//a[text()='Weiter']", "Weiter"], ["Nr. #5", "Nr. #5"], ["Preis: 5.90", "Preis: 5.90"]]) expect(plainTarget(found)).toBe(words);
+  expect([plainAddress("https://www.shop.example/vape?x=1"), plainAddress("https://shop.example/"), plainAddress("kein Link")]).toEqual(["shop.example/vape …", "shop.example", "kein Link"]);
 });
 
 it("names wallet values in a plan the way the wallet does", () => {

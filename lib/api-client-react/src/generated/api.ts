@@ -42,6 +42,7 @@ import type {
   AgentInput,
   AgentUpdate,
   Anhang,
+  AnswerGoalBody,
   AnthropicConversation,
   AnthropicConversationInput,
   AnthropicConversationWithMessages,
@@ -62,6 +63,7 @@ import type {
   ClosePrivateLiveSessionBody,
   ClosePublicLiveSessionBody,
   CodeProposal,
+  ComfortLukas200,
   ConfirmPersonalPluginBody,
   ConnectLukasKiZugangBody,
   ConnectLukasWebsiteBody,
@@ -10420,6 +10422,81 @@ export function useGetLukasStatus<TData = Awaited<ReturnType<typeof getLukasStat
 
 
 
+export const getComfortLukasUrl = () => {
+
+
+
+
+  return `/api/lukas/comfort`
+}
+
+/**
+ * Records a small good feeling, at most once in ten minutes, and returns the mood it leaves.
+ * @summary Somebody strokes his head
+ */
+export const comfortLukas = async ( options?: Parameters<typeof customFetch>[1]): Promise<ComfortLukas200> => {
+
+  return customFetch<ComfortLukas200>(getComfortLukasUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getComfortLukasMutationKey = () => ['comfortLukas'] as const;
+
+export const getComfortLukasMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext> => {
+
+const mutationKey = getComfortLukasMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof comfortLukas>>, void> = () => {
+
+
+          return  comfortLukas(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ComfortLukasMutationResult = NonNullable<Awaited<ReturnType<typeof comfortLukas>>>
+
+    export type ComfortLukasMutationError = ErrorType<unknown>
+
+
+    /**
+ * @summary Somebody strokes his head
+ */
+export const useComfortLukas = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof comfortLukas>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getComfortLukasMutationOptions(options), queryClient);
+    }
+
 export const getListReplyCorrectionsUrl = () => {
 
 
@@ -11407,6 +11484,95 @@ export const useRunGoal = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getRunGoalMutationOptions(options), queryClient);
+    }
+
+export const getAnswerGoalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/goals/${id}/answers`
+}
+
+/**
+ * @summary Answer the open questions of a goal in their order. The work goes on by itself.
+ */
+export const answerGoal = async (id: number,
+    answerGoalBody: AnswerGoalBody, options?: Parameters<typeof customFetch>[1]): Promise<Goal> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Goal>(getAnswerGoalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(answerGoalBody)
+  }
+);}
+
+
+
+
+
+export const getAnswerGoalMutationKey = () => ['answerGoal'] as const;
+
+export const getAnswerGoalMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext> => {
+
+const mutationKey = getAnswerGoalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof answerGoal>>, AnswerGoalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  answerGoal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnswerGoalMutationResult = NonNullable<Awaited<ReturnType<typeof answerGoal>>>
+    export type AnswerGoalMutationBody = BodyType<AnswerGoalBody>
+    export type AnswerGoalMutationError = ErrorType<unknown>
+    export type AnswerGoalMutationVariables = {id: number;data: BodyType<AnswerGoalBody>}
+
+    /**
+ * @summary Answer the open questions of a goal in their order. The work goes on by itself.
+ */
+export const useAnswerGoal = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof answerGoal>>,
+        TError,
+        AnswerGoalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnswerGoalMutationOptions(options), queryClient);
     }
 
 export const getGetAgentsUrl = () => {
@@ -13455,8 +13621,8 @@ export const getAllowApprovalForTaskUrl = (id: number,) => {
 }
 
 /**
- * Limited by conversation, tool, expiry and call count. R3 actions involving money, credentials or irreversible effects require individual approval.
- * @summary Allow this tool for the current task
+ * Limited by conversation, tool, expiry and call count; browser work also by website. Money, credentials, sending and irreversible effects require individual approval. When sitzung is false, only this one call is allowed.
+ * @summary Always allow this tool in the current conversation
  */
 export const allowApprovalForTask = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Approval> => {
 
@@ -13508,7 +13674,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AllowApprovalForTaskMutationVariables = {id: number}
 
     /**
- * @summary Allow this tool for the current task
+ * @summary Always allow this tool in the current conversation
  */
 export const useAllowApprovalForTask = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowApprovalForTask>>, TError,AllowApprovalForTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

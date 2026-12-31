@@ -9,7 +9,7 @@ import { needsObservation, checkObservation, observationTool } from "./workspace
 import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { providerSearch } from "./provider-search";
-import { inputOnlyDraft, selectTools as chooseTools, stableToolSet } from "./tool-selection";
+import { inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable } from "@workspace/db";
@@ -39,6 +39,7 @@ import { logger } from "./logger";
 import { checkPolicy, setMcpRiskTiers, policyHint, markExternalContent, riskFor } from "./policy";
 import { emergencyStopActive, emergencyStopNotice } from "./emergency-stop-state";
 import { needsActionLedger, withActionLedger } from "./action-ledger";
+import { notePage, type BrowserGuard } from "./browser-plan";
 import { canCacheRead, readOnce, invalidateReads } from "./read-cache";
 import { sendSms } from "./sms";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
@@ -119,7 +120,7 @@ async function getTradingStats(): Promise<string> {
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -139,6 +140,7 @@ export async function executeLukasTool(
   if (name === "browser_do") {
     // Snapshot the complete plan before any asynchronous approval or ledger work.
     input = structuredClone(input);
+    if (input.publicRead === true) { delete input.vorhaben; delete input.einzelfreigabe; }
     if (Object.hasOwn(input, "publicRead") && input.publicRead !== false) {
       // This is a separate, disposable render. Never promote a rejected read to
       // an operation, open a saved profile or forward any caller-supplied extras.
@@ -172,7 +174,8 @@ export async function executeLukasTool(
    * Not stopping before anything else, even before the policy: even a permit request would already
    * have an effect. Reading (R0) remains allowed so that Lukas can explain what is going on.
    */
-  if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
+  // A page that is only looked at is still opened by the browser. The emergency stop stops that too.
+  if (emergencyStopActive() && (name === "browser_do" || riskFor(name, input, ctx.conversationId) !== "R0")) return emergencyStopNotice(name);
   // Keep the reviewed connector input private across asynchronous policy,
   // source and ledger checks. No external reference may mutate its meaning.
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
@@ -192,7 +195,9 @@ export async function executeLukasTool(
     if (decision.approvalId) ctx.voice?.offer?.({id:decision.approvalId,tool:name,input:structuredClone(input)});
     return decision.message;
   }
-  ctx = { ...ctx, walletVersion: decision.walletVersion };
+  ctx = { ...ctx, walletVersion: decision.walletVersion, browserGuard: decision.guard };
+  // For the card only. The same steps stay the same action, however they were announced.
+  if (name === "browser_do") { delete input.vorhaben; delete input.einzelfreigabe; }
   if (phoneApprovalId !== undefined || (ctx.voice?.redeem !== undefined && name === "ruf_an")) {
     // Only the exact numeric destination on the atomically redeemed card.
     const target = typeof input.nummer === "string" && /^[+\d\s()./-]+$/.test(input.nummer)
@@ -378,15 +383,20 @@ async function runToolImplementation(name: string, input: Record<string, unknown
           status: "active",
           progress: "just started",
           erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
+          herkunft: input.auf_wunsch === true ? "betreiber" : "lukas",
         })
         .returning();
       await recordGoalWork(row.id);
-      return localizedCopy.runToolImplementationTargetCreated(`${row.id}`, `${row.title}`);
+      const created = localizedCopy.runToolImplementationTargetCreated(`${row.id}`, `${row.title}`);
+      // Wished for in a conversation: the team begins now. His own ideas wait for the time between conversations.
+      if (input.auf_wunsch !== true || !ctx.conversationId) return created;
+      (await import("./goal-runs")).startGoal(row.id);
+      return `${created}. ${localizedCopy.goalBegins}`;
     }
     case "schedule_goal": {
       const { createGoal } = await import("./goal-runs");
       try {
-        const goal = await createGoal({ title: input.title, description: input.description, doneWhen: input.done_when, agent: input.agent, plan: input.plan ?? {}, timezone: input.timezone });
+        const goal = await createGoal({ title: input.title, description: input.description, doneWhen: input.done_when, agent: input.agent, plan: input.plan ?? {}, timezone: input.timezone }, input.auf_wunsch === false ? "lukas" : "betreiber");
         await recordGoalWork(goal.id);
         const [{ scheduleHint }, { planText }] = await Promise.all([import("./work-budget"), import("./schedule-calculation")]);
         return localizedCopy.goalPlanned(`${goal.id}`, goal.title, planText(goal.plan!, goal.zeitzone)) + await scheduleHint();
@@ -394,6 +404,15 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "update_goal": {
       const id = Number(input.id);
+      // Only somebody in a conversation can have answered.
+      if (typeof input.antwort === "string" && input.antwort.trim() && ctx.conversationId) {
+        const { answerGoal, startGoal } = await import("./goal-runs");
+        // One sentence can answer several questions. Whoever goes on reads all of them.
+        const goal = await answerGoal(id, Array(5).fill(input.antwort));
+        if (!goal) return localizedCopy.runToolImplementationTargetNotFound(`${id}`);
+        startGoal(id);
+        return localizedCopy.goalAnswered;
+      }
       const updates: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof input.progress === "string") updates.progress = input.progress;
       if (typeof input.status === "string") updates.status = input.status;
@@ -689,7 +708,8 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         );
       }
 
-      const e = await operatePage(session, steps, access, fromWallet);
+      const e = await operatePage(session, steps, ctx.browserGuard ? undefined : access, fromWallet, ctx.browserGuard);
+      notePage(ctx.conversationId, session, e?.url);
       if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
       // A transport failure can arrive after a submit. Keep the reservation
       // uncertain until reconciled rather than making the plan retryable.
@@ -719,12 +739,14 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         : "";
 
       const detail = (
-        (complete ? "" : "Fehler: Ablauf unvollständig oder widersprüchlich. Zustand prüfen, keine automatische Wiederholung.\n") +
+        (complete || e.einzeln ? "" : "Fehler: Ablauf unvollständig oder widersprüchlich. Zustand prüfen, keine automatische Wiederholung.\n") +
         localizedCopy.runToolImplementationNow2(complete ? localizedCopy.stepsComplete : "Abgebrochen", `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
         "Vor einer Erfolgsmeldung die tatsächliche Wirkung anhand des Seitenzustands prüfen.\n" +
         `${log}${fields}\n\nSeiteninhalt:\n${typeof e.text === "string" ? e.text.slice(0, 6000) : ""}`
         + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
       );
+      // Nothing is uncertain when the browser stopped before a step that needs its own yes.
+      if (!complete && e.einzeln === true && ctx.browserGuard) return JSON.stringify({ status: "blocked", reason: localizedCopy.browserStepAlone, detail });
       return complete ? detail : JSON.stringify({ status: "unklar", detail });
     }
     case "send_sms": {
@@ -808,8 +830,11 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);
+  const chosen = selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean);
+  // A question from a person can always be about something current. Without the search he could only say that he does not know.
+  if (opts.interactive && !isolated && chosen.length && !chosen.includes("web_search") && mayNeedWeb(task ?? "")) chosen.push("web_search");
   // Reuse the stable tool prefix within one conversation.
-  const names = [...stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean))];
+  const names = [...stableToolSet(opts.stabilKey, chosen)];
   // Someone sits in front of this conversation, so a question can always become a card. In front, to keep the prefix stable.
   if (opts.interactive && names.length && !names.includes("frage_betreiber")) names.unshift("frage_betreiber");
   if (opts.interactive && names.includes("browser_do") && !names.includes("browser_uebergabe") && browserServiceConfigured()) names.push("browser_uebergabe");

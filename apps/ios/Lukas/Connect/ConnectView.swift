@@ -58,6 +58,7 @@ struct ConnectView: View {
                            "Der Code, mit dem du dich am Dashboard anmeldest. Er liegt im Schlüsselbund dieses iPhones und geht nur an deinen Server."))
                 }
                 .listRowBackground(Color.sunken)
+                Section { Link(t("How to set up a server", "So richtest du einen Server ein"), destination: Links.setup) }.listRowBackground(Color.sunken)
                 if let problem { Section { ProblemNote(text: problem).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
             }
             .scrollContentBackground(.hidden).background(Color.paper)
@@ -76,7 +77,7 @@ struct ConnectView: View {
         .onAppear {
             guard app.pairing == nil && address.isEmpty else { return }
             // Someone who is connected already, for example after a new access code, keeps the address.
-            address = app.address?.url.absoluteString ?? ""
+            address = app.isHosted ? "" : app.address?.url.absoluteString ?? ""
             field = address.isEmpty ? .address : .code
         }
         .onChange(of: app.pairing, initial: true) { _, found in if let found { take(found) } }

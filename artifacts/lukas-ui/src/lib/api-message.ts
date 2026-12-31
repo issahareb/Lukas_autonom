@@ -71,6 +71,7 @@ export const apiErrorKeys = new Map<string, string>([
   ["Failed to update goal", "Ziel konnte nicht geändert werden."],
   ["Failed to delete goal", "Ziel konnte nicht gelöscht werden."],
   ["Failed to get diary", "Tagebuch konnte nicht geladen werden."],
+  ["Failed to record comfort", "Das Streicheln kam nicht an."],
   ["Failed to create diary entry", "Tagebucheintrag konnte nicht angelegt werden."],
   ["Failed to get claims", "Aussagen konnten nicht geladen werden."],
   ["Reflection produced no entry", "Die Reflexion ergab keinen Eintrag."],

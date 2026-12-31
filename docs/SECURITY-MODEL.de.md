@@ -113,7 +113,9 @@ hergibt (und umgekehrt).
 | Aktion | Stufe | Allein? | Freigabe nötig | Was es technisch verhindert |
 |---|---|---|---|---|
 | Gedächtnis durchsuchen, Web-Suche, Seiten lesen | R0 | ✅ | — | — (Protokoll) |
-| Eine Seite **bedienen** (`browser_do`) | R3 | ❌ | Einmalig im Dashboard | Genaue Schrittfolge, Sitzung und Gespräch. Zum öffentlichen Lesen dient `browse_page`. |
+| Eine Seite nur öffnen, scrollen oder abwarten (`browser_do`) | R0 | ✅ | — | Reines Ansehen einer gewöhnlichen Seite, ohne Klick und ohne Eingabe |
+| Eine Seite **bedienen** (`browser_do`) | R3 | ❌ | Einzeln oder „Für diese Sitzung immer erlauben“ | Die Sitzungsfreigabe gilt für eine Webseite in einem Gespräch, standardmäßig 200 Aufrufe und 8 Stunden. Der Browserdienst prüft vor jedem Schritt das echte Element: Kaufen, Absenden, Veröffentlichen, Löschen, Anmelden, Hochladen und jede fremde Webseite brauchen weiter eine einzelne Freigabe. |
+| Einfache Altersfrage („Bist du über 18?“) | R3 | nur wenn du dein Alter genannt hast und es verlangst | — | Geburtsdatum, Ausweisprüfung und Captcha bleiben bei dir. |
 | Ins eigene Gedächtnis / Ziele / Tagebuch schreiben | R1 | ✅ | — | umkehrbar, alles in einer eigenen Datenbank |
 | Befehl in der **Container-Sandbox** | R1 | ✅ | — | Container ohne Produktions-Secrets, per `reset_sandbox` wegwerfbar |
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |

@@ -28,7 +28,7 @@ struct HomeView: View {
                 }
                 .listRowBackground(Color.sunken)
                 if let usage {
-                    Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                    Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true && app.account?.ownKeys?.isEmpty != false ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
             }
             .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
@@ -47,7 +47,7 @@ struct HomeView: View {
     private var face: some View {
         VStack(spacing: 14) {
             VStack(spacing: 8) {
-                HeadView(expression: isHalted ? .sleepy : expression, plays: true).frame(width: 148, height: 148)
+                HeadView(expression: isHalted ? .sleepy : expression, plays: true, stroked: comfort).frame(width: 148, height: 148)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headFrame = $0 }
                     // The way into his head takes over the same picture.
                     .opacity(app.brain.hidesHead ? 0 : 1)
@@ -104,6 +104,7 @@ struct HomeView: View {
         case "tired": .sleepy
         case "suspicious", "curious", "scattered": .curious
         case "hurt": .sad
+        case "cold": .neutral
         case "energized", "inspired": .delighted
         case nil: .neutral
         default: .happy
@@ -125,6 +126,15 @@ struct HomeView: View {
                 if let lock = stop.startsperre, !lock.isEmpty { Text(t("Autonomous work is blocked: \(lock)", "Selbstständige Arbeit ist gesperrt: \(lock)")).font(.footnote).foregroundStyle(.muted) }
             }
         } else { ProgressView() }
+    }
+
+    /// The server remembers it, so he feels better on every device.
+    private func comfort() {
+        guard let service = app.service else { return }
+        Task {
+            guard let feeling = try? await service.comfort() else { return }
+            withAnimation(.smooth) { status?.feel(feeling) }
+        }
     }
 
     private func load() async {

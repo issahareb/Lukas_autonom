@@ -186,7 +186,7 @@ type Quota = { id: string; before_id: string | null; warned: number; share: numb
 
 export type Charge = { model: string; micros: number; pot: Pot; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 /** `quota`: the month it belongs to. Without it, the one that runs now. */
-export async function charge(db: Db, account: string, plan: PlanName, item: Charge, quota?: string): Promise<void> {
+export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string): Promise<void> {
   await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>now())))`,
     [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null]);

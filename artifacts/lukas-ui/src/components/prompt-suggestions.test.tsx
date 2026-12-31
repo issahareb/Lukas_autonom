@@ -18,7 +18,7 @@ const hints: Hint[] = [
   { kind: "connection", subject: "Kalender", purpose: "calendar" },
   { kind: "conversation", subject: "Wochenplanung", conversationId: 9 },
 ];
-const rows = () => screen.getAllByRole("listitem").map(row => row.textContent);
+const rows = () => screen.getAllByRole("listitem").map(row => row.querySelector("strong")?.textContent);
 /** The hook keeps the last answer, so every test loads it anew. */
 async function show(props: { onFill?: (prompt: string) => void; hidden?: boolean } = {}, language: "de" | "en" = "de") {
   vi.resetModules();
@@ -85,6 +85,12 @@ it("asks once more when GitHub was not ready", async () => {
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+it("names the newest pull request and what a goal is about", () => {
+  const say = (text: string, values?: Record<string, unknown>) => text.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key]));
+  expect(describeHint({ kind: "pulls", subject: "me/shop", count: 2, detail: "Neue Kasse" }, say as never)?.text).toBe("Der neueste: Neue Kasse");
+  expect(describeHint({ kind: "goal", subject: "Website", detail: "Online vor dem Sommer" }, say as never)?.text).toBe("Online vor dem Sommer");
+});
+
 it("is out of reach while the operator is writing", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(answer(hints));
   await show({ hidden: true });
@@ -97,7 +103,7 @@ it("has a sentence for every kind in both languages", () => {
     { kind: "calls", subject: "", count: 1 }, { kind: "calls", subject: "", count: 3 }, ...(["mail", "tasks", "numbers", "files", "other"] as const).map(purpose => ({ kind: "connection" as const, subject: "X", purpose }))];
   function Say({ language }: { language: "de" | "en" }) {
     const t = useT();
-    for (const hint of all) { const made = describeHint(hint, t); expect(made).not.toBeNull(); said[language].push(made!.label, made!.prompt); }
+    for (const hint of all) { const made = describeHint(hint, t); expect(made).not.toBeNull(); said[language].push(made!.label, made!.text, made!.action, made!.prompt); }
     return null;
   }
   for (const language of ["de", "en"] as const) render(<LanguageProvider start={language}><Say language={language} /></LanguageProvider>);

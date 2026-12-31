@@ -51,8 +51,8 @@ async function briefing(): Promise<GoalBrief | null> {
   const goals = await db
     .select()
     .from(goalsTable)
-    // A goal with a rhythm or an agent has its own runs (goal-runs.ts).
-    .where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent)))
+    // A goal with a rhythm, an agent or sections has its own runs (goal-runs.ts).
+    .where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent), isNull(goalsTable.schritte)))
     .orderBy(desc(goalsTable.updatedAt))
     .limit(8);
 

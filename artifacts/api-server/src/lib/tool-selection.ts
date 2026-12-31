@@ -89,6 +89,18 @@ export function isToolFreeTask(task: string): boolean {
   return /^(?:hallo|hi|hey|guten (?:morgen|tag|abend)|(?:vielen )?dank(?:e)?(?: dir)?)[.!\s]*$/i.test(task.trim());
 }
 
+const OWN_MATTERS = /anfrag|postfach|posteingang|\be-?mails?\b|tokenverbrauch|anrufstatus|\b(?:anrufe?|telefonat\w*|rückruf\w*)\b/i;
+const NO_WEB = /\boffline\b|\b(?:ohne|kein(?:e|en)?|nicht(?:\s+im)?|without|no|don['’]t\s+(?:use|search)|do not\s+(?:use|search))\s+(?:the\s+|das\s+)?(?:web\w*|internet\w*|online|recherch\w*|such\w*|search\w*)|\b(?:nicht|nichts)\s+(?:suchen|googeln|recherchieren|nachschlagen)\b|\b(?:do not|don['’]t)\s+(?:search|google|browse|look (?:it|this|that) up)\b/i;
+/**
+ * May the answer need the web? In a chat that is the rule and not something a list of words decides:
+ * "Wie teier isz das" names no price, and yet nobody can answer it from memory. The model still chooses.
+ */
+export function mayNeedWeb(task: string): boolean {
+  const text = task.trim();
+  if (isToolFreeTask(text) || inputOnlyDraft(text) || isAnswerDraft(text) || parseSmsStatusQuestion(text) || NO_WEB.test(text)) return false;
+  return !(INBOX.test(text) || INQUIRIES.test(text) || COMPANY.test(text) || OWN_MATTERS.test(text) || WEBSITE_METRICS.test(text));
+}
+
 export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
@@ -163,6 +175,9 @@ function commandAvailable(name: string) {
   if (["execute_command","execute_on_host","reset_sandbox"].includes(name)) return false;
   return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);
 }
+
+/** Every conversation has these. In this order they stand in front of the instructions. */
+export const SHARED_TOOLS: readonly string[] = ["frage_betreiber", "mcp_find_tool", "mcp_call"];
 
 const STABILE_SENTENCES = new Map<string, string[]>();
 const MAX_SENTENCES = 500;

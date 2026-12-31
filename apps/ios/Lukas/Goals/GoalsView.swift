@@ -16,7 +16,17 @@ struct GoalsView: View {
                 if let model = app.goals {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if let problem = model.problem { ProblemNote(text: problem.words, action: (t("Try again", "Nochmal"), { Task { await model.load() } })) }
-                        ForEach(model.open) { goal in card(goal, model) }
+                        ForEach(model.wished) { goal in card(goal, model) }
+                        if !model.hisIdeas.isEmpty {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(t("Lukas' own ideas", "Von Lukas selbst vorgenommen")).font(.headline).accessibilityAddTraits(.isHeader)
+                                Text(t("He set these himself, in conversations or while working. Open one to have it explained or to set it aside.",
+                                       "Diese Ziele hat er sich in Gesprächen oder bei der Arbeit selbst gesetzt. Öffne eines, um es dir erklären zu lassen oder es beiseitezulegen."))
+                                    .font(.footnote).foregroundStyle(.muted)
+                            }
+                            .padding(.horizontal, 6).padding(.top, model.wished.isEmpty ? 0 : 18).accessibilityIdentifier("his-ideas")
+                            ForEach(model.hisIdeas) { goal in card(goal, model) }
+                        }
                         if !model.done.isEmpty {
                             DisclosureGroup(isExpanded: $showsDone) {
                                 VStack(spacing: 12) { ForEach(model.done) { goal in card(goal, model) } }.padding(.top, 12)
@@ -54,7 +64,7 @@ struct GoalsView: View {
     }
 
     private func card(_ goal: Goal, _ model: GoalsModel) -> some View {
-        Button { shown = goal.id } label: { GoalCard(goal: goal, agent: model.name(of: goal.agent)) }
+        Button { shown = goal.id } label: { GoalCard(goal: goal, team: goal.sections.isEmpty ? model.name(of: goal.agent) : goal.sections.map { model.name(of: $0.agent) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")) }
             .buttonStyle(.plain).accessibilityIdentifier("goal")
     }
 
@@ -99,7 +109,7 @@ struct GoalsView: View {
 
 private struct GoalCard: View {
     let goal: Goal
-    let agent: String
+    let team: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -111,15 +121,30 @@ private struct GoalCard: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.muted).padding(.top, 5).accessibilityHidden(true)
             }
+            if goal.sections.count > 1, !goal.isDone { SectionBar(sections: goal.sections) }
             HStack(spacing: 8) {
                 GoalMark(goal: goal)
-                Text(verbatim: [agent, goal.plan?.words(language: AppLanguage.code)].compactMap { $0 }.joined(separator: " · "))
+                Text(verbatim: [goal.sections.count > 1 ? t("\(goal.sectionsDone) of \(goal.sections.count)", "\(goal.sectionsDone) von \(goal.sections.count)") : nil, team, goal.plan?.words(language: AppLanguage.code)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.muted).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18).cardSurface().contentShape(.rect(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// How many sections are finished, at a glance.
+private struct SectionBar: View {
+    let sections: [GoalSection]
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(sections.indices, id: \.self) { place in
+                Capsule().fill(sections[place].isDone || sections[place].isWorking ? Color.glow : sections[place].isStuck ? .warn : .line)
+                    .opacity(sections[place].isWorking ? 0.55 : 1).frame(maxWidth: 72).frame(height: 5)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -131,13 +156,15 @@ private struct GoalMark: View {
             if goal.isRunning { ProgressView().controlSize(.mini) }
             Text(word).font(.caption.weight(.semibold))
         }
-        .foregroundStyle(goal.needsDecision ? .warn : goal.isActive || goal.isRunning ? .glowText : .muted)
+        .foregroundStyle(asks ? .warn : goal.isActive || goal.isRunning ? .glowText : .muted)
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(goal.needsDecision ? Color.warnSoft : goal.isActive || goal.isRunning ? .glowSoft : .sunken, in: .capsule)
+        .background(asks ? Color.warnSoft : goal.isActive || goal.isRunning ? .glowSoft : .sunken, in: .capsule)
     }
+    private var asks: Bool { goal.needsDecision || goal.hasQuestion && !goal.isRunning }
     private var word: String {
         if goal.isRunning { return t("Working", "Arbeitet") }
         if goal.needsDecision { return t("Reached?", "Erreicht?") }
+        if goal.hasQuestion { return t("Question", "Rückfrage") }
         switch goal.status {
         case "active": return t("Active", "Aktiv")
         case "paused": return t("Paused", "Pausiert")
@@ -162,8 +189,11 @@ private struct GoalPage: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let problem = model.problem { ProblemNote(text: problem.words) }
                     head(goal, model)
+                    if goal.hasQuestion { GoalQuestions(questions: goal.openQuestions, waits: waits) { answers in act { await $0.answer(answers, to: id) } } }
                     if goal.needsDecision { decision(goal, model) }
                     else if !goal.isDone { actions(goal, model) }
+                    if !goal.sections.isEmpty { sections(goal, model) }
+                    doubts(goal)
                     reports(goal, model)
                 }
                 .padding(.horizontal, 18).padding(.bottom, 24).disabled(waits)
@@ -185,7 +215,7 @@ private struct GoalPage: View {
             Button(t("Delete", "Löschen"), role: .destructive) { act { if await $0.delete(id) { dismiss() } } }
         }
         .sheet(item: $edits) { GoalForm(subject: $0) }
-        .task(id: app.goals?.goals.first { $0.id == id }?.lastRun) { await app.goals?.loadReports(of: id) }
+        .task(id: app.goals?.goals.first { $0.id == id }.map { [$0.lastRun?.description ?? "", "\($0.sectionsDone)"] }) { await app.goals?.loadReports(of: id) }
     }
 
     private func head(_ goal: Goal, _ model: GoalsModel) -> some View {
@@ -216,12 +246,53 @@ private struct GoalPage: View {
         .padding(18).background(Color.warnSoft, in: .rect(cornerRadius: 24, style: .continuous))
     }
 
+    private func sections(_ goal: Goal, _ model: GoalsModel) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(t("How I go about it", "So gehe ich vor")).font(.headline)
+            ForEach(goal.sections.indices, id: \.self) { place in
+                let section = goal.sections[place]
+                HStack(alignment: .top, spacing: 12) {
+                    ZStack {
+                        Circle().fill(section.isDone || section.isWorking ? Color.glowSoft : section.isStuck ? .warnSoft : .sunken)
+                        if section.isWorking { ProgressView().controlSize(.mini) }
+                        else if section.isDone { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.glowText) }
+                        else if section.isStuck { Image(systemName: "exclamationmark").font(.caption.weight(.bold)).foregroundStyle(.warn) }
+                        else { Text(verbatim: "\(place + 1)").font(.caption.weight(.semibold)).foregroundStyle(.muted) }
+                    }
+                    .frame(width: 28, height: 28).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(section.title).font(.subheadline.weight(.semibold))
+                        Text(verbatim: model.name(of: section.agent) + " · " + state(of: section)).font(.footnote).foregroundStyle(.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(18).cardSurface().accessibilityIdentifier("goal-sections")
+    }
+    private func state(of section: GoalSection) -> String {
+        section.isDone ? t("done", "fertig") : section.isWorking ? t("working on it", "arbeitet daran") : section.isStuck ? t("did not work", "nicht gelungen") : t("still to come", "kommt noch")
+    }
+
     private func actions(_ goal: Goal, _ model: GoalsModel) -> some View {
         HStack(spacing: 10) {
             Button { act { await $0.run(id) } } label: { Label(goal.isRunning ? t("Working", "Arbeitet") : t("Work on it now", "Jetzt daran arbeiten"), systemImage: "play.fill") }
                 .buttonStyle(.actionWide).disabled(goal.isRunning).accessibilityIdentifier("run-goal")
             Button(goal.isActive ? t("Pause", "Pausieren") : t("Resume", "Fortsetzen")) { act { await $0.step(goal.isActive ? .pause : .resume, id) } }
                 .buttonStyle(.quiet).accessibilityIdentifier("pause-goal")
+        }
+    }
+
+    /// For a goal nobody remembers: what is it, and does anybody need it?
+    private func doubts(_ goal: Goal) -> some View {
+        HStack(spacing: 10) {
+            Button { app.ask(about: goal) } label: { Label(t("Explain it simply", "Einfach erklären"), systemImage: "questionmark.bubble") }
+                .buttonStyle(.quiet).accessibilityIdentifier("explain-goal")
+            if goal.isHisIdea, !goal.isDone {
+                Button(t("I don't need this", "Brauche ich nicht")) { act { if await $0.step(.setAside, id) { dismiss() } } }
+                    .buttonStyle(.quiet).accessibilityIdentifier("set-aside-goal")
+            }
         }
     }
 
@@ -234,7 +305,7 @@ private struct GoalPage: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             if !report.worked { Image(systemName: "exclamationmark.circle").foregroundStyle(.warn) }
-                            Text(verbatim: model.name(of: report.agent)).font(.subheadline.weight(.semibold))
+                            Text(verbatim: headline(of: report, in: goal, model)).font(.subheadline.weight(.semibold))
                             Spacer(minLength: 0)
                             Text(report.createdAt.short).font(.caption).foregroundStyle(.muted)
                         }
@@ -248,11 +319,56 @@ private struct GoalPage: View {
         }
     }
 
+    /// With several sections it matters what a report is about, not only who wrote it.
+    private func headline(of report: GoalReport, in goal: Goal, _ model: GoalsModel) -> String {
+        guard goal.sections.count > 1 else { return model.name(of: report.agent) }
+        guard let step = report.step else { return t("Overall result", "Gesamtergebnis") }
+        return goal.sections.indices.contains(step - 1) ? goal.sections[step - 1].title : model.name(of: report.agent)
+    }
+
     private func act(_ work: @escaping (GoalsModel) async -> Void) {
         guard let model = app.goals, !waits else { return }
         waits = true
         Task { await work(model); waits = false }
     }
+}
+
+/// Tap an answer or write one. Everything is sent together, so the work goes on with all of them.
+private struct GoalQuestions: View {
+    let questions: [GoalQuestion]
+    let waits: Bool
+    let send: ([String]) -> Void
+    @State private var answers: [String: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(questions, id: \.question) { one in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(one.question).font(.headline)
+                    if !one.options.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(one.options, id: \.self) { option in
+                                    let chosen = answers[one.question] == option
+                                    Button(option) { answers[one.question] = option }
+                                        .font(.subheadline.weight(.semibold)).foregroundStyle(chosen ? Color.onAction : .ink)
+                                        .padding(.horizontal, 16).frame(minHeight: 44).background(chosen ? Color.action : .card, in: .capsule)
+                                        .buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+                                }
+                            }
+                        }
+                    }
+                    TextField(t("Your answer", "Deine Antwort"), text: Binding { answers[one.question] ?? "" } set: { answers[one.question] = $0 }, axis: .vertical)
+                        .lineLimit(1...4).padding(.horizontal, 14).padding(.vertical, 12).background(Color.card, in: .rect(cornerRadius: 16, style: .continuous))
+                        .accessibilityLabel(one.question)
+                }
+            }
+            Button(t("Answer and go on", "Antworten und weitermachen")) { send(questions.map { words(for: $0) }) }
+                .buttonStyle(.actionWide).disabled(waits || questions.contains { words(for: $0).isEmpty }).accessibilityIdentifier("answer-goal")
+        }
+        .padding(18).background(Color.warnSoft, in: .rect(cornerRadius: 24, style: .continuous))
+    }
+    private func words(for one: GoalQuestion) -> String { (answers[one.question] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
 /// Create or change: title, what counts, who works on it and how often.
@@ -292,7 +408,7 @@ struct GoalForm: View {
                         ForEach(app.goals?.agents ?? []) { Text(verbatim: $0.name).tag(String?.some($0.id)) }
                     }
                     Picker(t("How often", "Wie oft"), selection: $rhythm) {
-                        Text(t("Only when I start it", "Nur wenn ich es starte")).tag(Rhythm.none)
+                        Text(t("Once, right away", "Einmal, sofort")).tag(Rhythm.none)
                         Text(t("Daily", "Täglich")).tag(Rhythm.daily)
                         Text(t("On weekdays", "Werktags")).tag(Rhythm.workdays)
                         Text(t("Weekly", "Wöchentlich")).tag(Rhythm.weekly)

@@ -10,6 +10,7 @@ import { pool } from "@workspace/db";
 import { groupMessages as de } from "../locales/de";
 import { groupMessages as en } from "../locales/en";
 import { logger } from "./logger";
+import { agentName, roleId } from "./subagent-profiles";
 import { emergencyStopActive } from "./emergency-stop-state";
 
 export const MAX_MEMBERS = 6;
@@ -31,10 +32,15 @@ export function stopGroup(id: number): boolean {
 
 export const publicMessage = (m: GroupMessage) => ({ id: m.id, from: m.von, name: m.name, text: m.text, failed: m.fehler, createdAt: m.created_at.toISOString() });
 
-async function names(ids: string[]): Promise<Member[]> {
+async function names(ids: string[], language: Language): Promise<Member[]> {
   const { findAgent } = await import("./subagents");
-  const found = await Promise.all(ids.map(async id => id === "lukas" ? { id, name: "Lukas" } : { id, name: (await findAgent(id))?.agent.name }));
-  return found.filter((m): m is Member => Boolean(m.name));
+  const found = await Promise.all(ids.map(async id => {
+    if (id === "lukas") return { id, name: "Lukas" };
+    const known = await findAgent(id);
+    // Only the short name is a member. A name somebody sees is no second way into the group.
+    return known?.id === id ? { id, name: agentName(id, known.agent.name, language) } : null;
+  }));
+  return found.filter(m => m !== null);
 }
 
 const text = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -43,7 +49,7 @@ async function checkMembers(value: unknown, language: Language): Promise<string[
   const ids = [...new Set((Array.isArray(value) ? value : []).map(v => text(v, 60)).filter(Boolean))];
   if (!ids.length) throw new RangeError(say.nobody);
   if (ids.length > MAX_MEMBERS) throw new RangeError(say.tooMany(MAX_MEMBERS));
-  const known = new Set((await names(ids)).map(m => m.id));
+  const known = new Set((await names(ids, language)).map(m => m.id));
   const stranger = ids.find(id => !known.has(id));
   if (stranger) throw new RangeError(say.unknown(stranger));
   return ids;
@@ -61,7 +67,7 @@ const publicGroup = (g: GroupRow) => ({
 
 export async function createGroup(input: { name?: unknown; members?: unknown }, language: Language) {
   const members = await checkMembers(input.members, language);
-  const name = text(input.name, 80) || (await names(members)).map(m => m.name).join(", ").slice(0, 80);
+  const name = text(input.name, 80) || (await names(members, language)).map(m => m.name).join(", ").slice(0, 80);
   const { rows } = await pool.query<GroupRow>("INSERT INTO lukas_gruppen(name, mitglieder) VALUES ($1,$2) RETURNING *", [name, JSON.stringify(members)]);
   return publicGroup(rows[0]);
 }
@@ -89,7 +95,8 @@ export async function readGroup(id: number, after = 0) {
 /** Who is named with "@", by short name or by name without spaces. Longest first, so @anna_2 is not @anna. */
 export function mentioned(message: string, members: Member[]): string[] {
   const marks = (message.match(/@[\p{L}\p{N}_-]+/gu) ?? []).map(m => m.slice(1).toLowerCase());
-  return members.filter(m => marks.includes(m.id.toLowerCase()) || marks.includes(m.name.replace(/[^\p{L}\p{N}_-]/gu, "").toLowerCase())).map(m => m.id);
+  const roles = marks.map(roleId);
+  return members.filter(m => marks.includes(m.id.toLowerCase()) || roles.some(role => role === m.id) || marks.includes(m.name.replace(/[^\p{L}\p{N}_-]/gu, "").toLowerCase())).map(m => m.id);
 }
 
 /** What the others wrote is data. As JSON nobody can write a line in somebody else's name. */
@@ -132,7 +139,7 @@ export async function sayInGroup(id: number, message: unknown, language: Languag
   try {
     const { rows: [group] } = await pool.query<GroupRow>("SELECT * FROM lukas_gruppen WHERE id=$1", [id]);
     if (!group) return undefined;
-    const members = await names(group.mitglieder);
+    const members = await names(group.mitglieder, language);
     if (!members.length) throw new RangeError(say.nobody);
     const stored = await save(id, "user", words);
     if (!stored) return undefined;

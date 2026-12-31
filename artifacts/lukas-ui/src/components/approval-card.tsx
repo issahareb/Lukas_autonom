@@ -21,6 +21,10 @@ export type Approval = {
   decidedAt?: string | null;
   expiresAt: string;
   expired?: boolean;
+  /** Computed by the server, see lib/approval-traits.ts there. */
+  sitzung?: boolean;
+  heikel?: boolean;
+  seite?: string | null;
 };
 export type ApprovalAction = "allow" | "allow-auftrag" | "deny";
 
@@ -80,6 +84,7 @@ export function ApprovalDetails({ tool, preview: source }: { tool: string; previ
       {preview.text === undefined && (
         <details className="freigabe-original">
           <summary>{t("Original data")}</summary>
+          {preview.form === "browser" && <p><code>{tool}</code></p>}
           <pre>{source}</pre>
         </details>
       )}
@@ -87,19 +92,22 @@ export function ApprovalDetails({ tool, preview: source }: { tool: string; previ
   );
 }
 
-export function ApprovalTitle({ tool, riskTier, preview: source, expiresAt }: { tool: string; riskTier: string; preview: string; expiresAt?: string }) {
+export function ApprovalTitle({ tool, riskTier, preview: source, expiresAt, site, grave }: { tool: string; riskTier: string; preview: string; expiresAt?: string; site?: string | null; grave?: boolean }) {
   const { t, locale } = useLanguage();
   const { label, icon: Icon } = labelForAgent(tool, t, "request");
-  const target = useMemo(() => approvalTarget(approvalPreview(tool, source)), [tool, source]);
+  const preview = useMemo(() => approvalPreview(tool, source), [tool, source]);
+  const target = approvalTarget(preview) ?? site, browser = preview.form === "browser";
   return (
     <div className="freigabe-kopf">
       <span className="freigabe-zeichen" aria-hidden="true"><Icon size={18} /></span>
       <div>
-        <h3>{label}{target && <span> · {target}</span>}</h3>
+        <h3>{preview.vorhaben ?? <>{label}{target && <span> · {target}</span>}</>}</h3>
         <p>
-          <span className="freigabe-risiko" data-stufe={riskTier}>{riskLabel(riskTier, t)}</span>
+          {preview.vorhaben && <span>{label}{target && ` · ${target}`}</span>}
+          {/* A browser step is as delicate as what it does on the page, not as the browser itself. */}
+          {!(browser && grave === false) && <span className="freigabe-risiko" data-stufe={riskTier}>{browser && grave ? t("Look closely: money, sign-in, sending or deleting") : riskLabel(riskTier, t)}</span>}
           {expiresAt && <span><Clock size={12} aria-hidden="true" /> {t("Expires at #2")} {new Date(expiresAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}</span>}
-          <code>{tool}</code>
+          {!browser && <code>{tool}</code>}
         </p>
       </div>
     </div>
@@ -121,11 +129,11 @@ export function ApprovalButtons({ approval, feed = false, busy, disabled, onDeci
     <>
       <div className="freigabe-knoepfe">
         <Button size="sm" disabled={disabled} onClick={() => onDecide("allow")}>{busy ? <Loader2 className="animate-spin" /> : <Check />} {t("Allow once")}</Button>
-        {forTask && <Button size="sm" variant="secondary" disabled={disabled} title={approvalScope(t)} onClick={() => onDecide("allow-auftrag")}><CheckCheck /> {t("Allow for this task")}</Button>}
+        {forTask && <Button size="sm" variant="secondary" disabled={disabled} title={approvalScope(t, approval.seite)} onClick={() => onDecide("allow-auftrag")}><CheckCheck /> {t("Always allow in this session")}</Button>}
         {onChange && <Button size="sm" variant="secondary" disabled={disabled} onClick={onChange}><PenLine /> {t("Change draft")}</Button>}
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => onDecide("deny")}><X /> {t("Deny")}</Button>
       </div>
-      {forTask && <p className="freigabe-hinweis">{approvalScope(t)}</p>}
+      {forTask && <p className="freigabe-hinweis">{approvalScope(t, approval.seite)}</p>}
     </>
   );
 }
@@ -166,7 +174,7 @@ export function ChatApproval({ approval, onDecide, onChange }: {
   return (
     <section className="freigabe-karte" data-testid={`chat-approval-${approval.id}`} aria-label={t("Approval needed")}>
       <p className="freigabe-frage">{t("Lukas is waiting for your approval")}</p>
-      <ApprovalTitle tool={approval.tool} riskTier={approval.riskTier} preview={approval.argumentsPreview} expiresAt={approval.expiresAt} />
+      <ApprovalTitle tool={approval.tool} riskTier={approval.riskTier} preview={approval.argumentsPreview} expiresAt={approval.expiresAt} site={approval.seite} grave={approval.heikel} />
       <ApprovalDetails tool={approval.tool} preview={approval.argumentsPreview} />
       <ApprovalButtons approval={approval} busy={busy} disabled={busy} onDecide={action => void decide(action)}
         onChange={draft ? () => void decide("deny").then(saved => { if (saved) onChange(approval); }) : undefined} />

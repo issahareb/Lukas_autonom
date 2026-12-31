@@ -13,8 +13,12 @@ struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    /// Looks after the finger. The small head beside an answer keeps its eyes on its work.
+    var follows = true
     /// The conversation he moves his mouth to.
     var voice: VoiceModel?
+    /// Somebody strokes him. Once per hand that is laid on him.
+    var stroked: (() -> Void)?
     @State private var model: HeadModel?
     @State private var isDrawn = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -30,7 +34,7 @@ struct HeadView: View {
                 // Who hops needs room above his head. The picture gets larger, he does not.
                 GeometryReader { space in
                     let room = plays ? HeadPlayer.room : 1
-                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent) { isDrawn = true }
+                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, follows: follows, voice: voice, still: still, accent: accent, stroked: stroked) { isDrawn = true }
                         .frame(width: space.size.width * room, height: space.size.height * room)
                         .position(x: space.size.width / 2, y: space.size.height / 2)
                 }
@@ -79,8 +83,15 @@ struct HeadView: View {
 
 /// The loaded file. Every view gets copies of it that share their materials, so all heads change their colour together.
 final class HeadModel: @unchecked Sendable {
-    /// Read once and away from the screen.
-    static let shared = Task.detached(priority: .userInitiated) { HeadModel() }
+    /// Read once and away from the screen. The phone still opens the app at that moment: reading the file and
+    /// building the drawing programs for it held up that animation, and the page stood there half faded in.
+    /// The picture of his head takes his place until then.
+    static let shared = Task.detached(priority: .utility) { () -> HeadModel? in
+        try? await Task.sleep(for: .milliseconds(900))
+        guard let model = HeadModel() else { return nil }
+        model.warm()
+        return model
+    }
 
     private let head: SCNNode
     private let studio: UIImage?
@@ -169,8 +180,18 @@ final class HeadModel: @unchecked Sendable {
         }
     }
 
+    /// Draws him once where nobody sees it. The first real drawing then finds everything ready and does not stop the page.
+    private func warm() {
+        #if !targetEnvironment(simulator)
+        let made = scene(), renderer = SCNRenderer(device: nil, options: nil)
+        renderer.scene = made.scene
+        renderer.pointOfView = made.camera
+        _ = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+        #endif
+    }
+
     /// A new scene with its own head, light and camera.
-    @MainActor func scene() -> (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode) {
+    func scene() -> (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode) {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
         scene.lightingEnvironment.contents = studio
@@ -206,9 +227,11 @@ private struct HeadScene: UIViewRepresentable {
     let expression: FaceExpression
     let thinks: Bool
     let plays: Bool
+    let follows: Bool
     let voice: VoiceModel?
     let still: Bool
     let accent: Accent
+    let stroked: (() -> Void)?
     let drawn: () -> Void
 
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
@@ -216,12 +239,16 @@ private struct HeadScene: UIViewRepresentable {
         model.wear(accent, animated: false)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         context.coordinator.talk(voice)
+        context.coordinator.stroked = stroked
+        context.coordinator.follows = follows
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         model.wear(accent, animated: !still)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
         context.coordinator.talk(voice)
+        context.coordinator.stroked = stroked
+        context.coordinator.follows = follows
     }
     static func dismantleUIView(_ view: SCNView, coordinator: HeadPlayer) { coordinator.stop() }
 }
@@ -249,6 +276,11 @@ private struct HeadScene: UIViewRepresentable {
     private var voice: VoiceModel?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
+    var stroked: (() -> Void)?
+    var follows = true
+    private var hand = StrokeSense()
+    private var enjoys = false
+    private let purr = UIImpactFeedbackGenerator(style: .soft)
     private var still = false
     /// Until then he looks at the finger and not around.
     private var watchesUntil = ContinuousClock.now
@@ -430,14 +462,14 @@ private struct HeadScene: UIViewRepresentable {
         for part in parts { part.look(gaze) }
     }
 
-    /// Towards a finger or a key. Wide movements only for the eyes, the head follows a little later.
-    func follow(_ place: CGPoint, quickly: Bool) {
-        guard !still, !isHeld, isOnScreen, let window = view.window else { return }
+    /// Towards a finger, or calmly towards the keys. Wide movements only for the eyes, the head follows a little later.
+    func follow(_ place: CGPoint, calmly: Bool) {
+        guard follows, !still, !isHeld, isOnScreen, let window = view.window else { return }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
         watchesUntil = .now + .seconds(2.2)
-        animate(quickly ? 0.1 : 0.16) { turnEyes(x * 5, y * 3.5) }
-        animate(quickly ? 0.24 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+        animate(calmly ? 0.42 : 0.16) { turnEyes(x * 5, y * 3.5) }
+        animate(calmly ? 0.85 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
     }
 
     private var isOnScreen: Bool {
@@ -479,11 +511,21 @@ private struct HeadScene: UIViewRepresentable {
         switch pull.state {
         case .began, .changed:
             isHeld = true
+            if pull.state == .began { hand = StrokeSense(); purr.prepare() }
             let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
-            // The further he is turned, the harder it gets.
-            head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
+            let isNew = hand.move(to: way.x / size, at: CACurrentMediaTime())
+            if isNew { purr.impactOccurred(intensity: 0.5) }
+            if hand.isStroking, !enjoys { enjoy() }
+            if enjoys {
+                // He leans into the hand.
+                animate(0.18) { head.eulerAngles = SCNVector3(0.1, 0.16 * tanh(way.x / size), -0.2 * tanh(way.x / size)) }
+            } else {
+                // The further he is turned, the harder it gets.
+                head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
+            }
         default:
             isHeld = false
+            if enjoys { enjoys = false; reaction = Task { [weak self] in await self?.enjoyedIt() } }
             let back = CASpringAnimation(keyPath: "eulerAngles")
             back.fromValue = NSValue(scnVector3: head.eulerAngles)
             back.toValue = NSValue(scnVector3: SCNVector3Zero)
@@ -495,10 +537,35 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
+    /// He closes his eyes. Whoever was sad gets there slowly.
+    private func enjoy() {
+        enjoys = true
+        reaction?.cancel()
+        body.removeAction(forKey: "play")
+        move = nil
+        stroked?()
+        let wasDown = expression == .sad || expression == .frustrated
+        reaction = Task { [weak self] in
+            self?.show(.sleepy)
+            try? await Task.sleep(for: .seconds(wasDown ? 1.6 : 0.5))
+            guard !Task.isCancelled else { return }
+            self?.show(wasDown ? .happy : .delighted)
+        }
+    }
+
+    /// The good feeling stays on his face for a moment.
+    private func enjoyedIt() async {
+        show(.happy)
+        try? await Task.sleep(for: .seconds(4))
+        guard !Task.isCancelled else { return }
+        reaction = nil
+        show(expression)
+    }
+
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let now = ContinuousClock.now
         taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
-        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1))
+        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1), mood: expression)
         // Dizzy already: he shakes it off first.
         if next == .dizzy, move?.kind == .dizzy, reaction != nil { return }
         played = played.suffix(3) + [next.name]

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
+import PDFKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -30,9 +31,12 @@ private struct MemoryImportView: View {
     @State private var copied = false
     @State private var picking = false
     @State private var busy = false
+    @State private var sent = 0
     @State private var draft: MemoryDraft?
     @State private var problem: String?
     @State private var receipt: String?
+    /// Files and texts that hold something else.
+    @State private var others: [Other] = []
 
     var body: some View {
         Form {
@@ -44,22 +48,21 @@ private struct MemoryImportView: View {
                     Button(t("Import more", "Weitere importieren")) { self.receipt = nil; copied = false }
                     Button(t("Done", "Fertig")) { dismiss() }.accessibilityIdentifier("memory-done")
                 }
-            } else if let draft {
-                review(draft)
             } else {
-                start
+                if !others.isEmpty { notMemories }
+                if let draft { review(draft) } else { start }
             }
         }
         .navigationTitle(t("Import memories", "Erinnerungen importieren"))
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
         .navigationBarBackButtonHidden(busy)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
-            guard case .success(let url) = result else {
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.text, .json, .pdf, UTType(filenameExtension: "md") ?? .plainText], allowsMultipleSelection: true) { result in
+            guard case .success(let files) = result else {
                 if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError { problem = fileError }
                 return
             }
-            read(url)
+            read(files)
         }
     }
 
@@ -99,12 +102,13 @@ private struct MemoryImportView: View {
                 Task { @MainActor in preview(parts.joined(separator: "\n")) }
             }
             .buttonStyle(.borderless)
-            Button(t("Open a text file", "Textdatei öffnen")) { picking = true }
+            Button(t("Open files", "Dateien öffnen")) { picking = true }
+            if busy { ProgressView() }
         } header: {
             Text(t("Review the reply", "Antwort prüfen"))
         } footer: {
-            Text(t("One fact per line, up to 300 lines. Use plain text or Markdown up to 120 KB. Preview stays on this iPhone. Leave out passwords, private numbers and instructions.",
-                   "Eine Angabe pro Zeile, bis zu 300 Zeilen. Text oder Markdown bis 120 KB. Die Vorschau bleibt auf diesem iPhone. Lass Passwörter, vertrauliche Nummern und Anweisungen weg."))
+            Text(t("Bring everything: up to 10,000 entries, several files at once as text, Markdown, JSON or PDF. You choose what Lukas keeps. Until then it stays on this iPhone. Lines with passwords and card numbers are left out.",
+                   "Nimm ruhig alles mit: bis zu 10.000 Einträge, auch mehrere Dateien auf einmal als Text, Markdown, JSON oder PDF. Du wählst aus, was Lukas behält. Bis dahin bleibt es auf diesem iPhone. Zeilen mit Passwörtern oder Kartennummern fallen weg."))
         }
     }
 
@@ -116,7 +120,7 @@ private struct MemoryImportView: View {
             }
             Button(t("Save selected (\(count))", "Auswahl speichern (\(count))")) { save(list) }
                 .disabled(count == 0).accessibilityIdentifier("memory-save")
-            if busy { ProgressView() }
+            if busy { ProgressView(value: Double(sent), total: Double(max(1, count))) }
             Button(t("Discard preview", "Vorschau verwerfen"), role: .cancel) { draft = nil; problem = nil }
         } header: {
             Text(source.name ?? t("Another AI", "Andere KI"))
@@ -124,9 +128,12 @@ private struct MemoryImportView: View {
             Text(t("Only selected entries are sent to Lukas. They may be shared with the model in later chats.",
                    "Nur ausgewählte Einträge gehen an Lukas. In späteren Chats kann das Modell sie erhalten."))
             if list.skipped > 0 {
-                Text(t("Skipped \(list.skipped) lines, including headings, duplicates, sensitive or long entries. Keep each entry within 300 characters.",
-                       "\(list.skipped) Zeilen ausgelassen, etwa Überschriften, Duplikate, sensible oder lange Angaben. Pro Eintrag sind bis zu 300 Zeichen möglich."))
+                Text(t("Left out \(list.skipped) lines: headings, duplicates and what looks like a password.",
+                       "\(list.skipped) Zeilen ausgelassen: Überschriften, Doppeltes und was nach einem Passwort aussieht."))
             }
+        }
+        if list.isCut {
+            Section { Text(t("There was more in it. These are the first 10,000 entries.", "Es war noch mehr drin. Das sind die ersten 10.000 Einträge.")).foregroundStyle(.muted) }
         }
         Section(t("Choose what Lukas should remember", "Was soll Lukas behalten?")) {
             ForEach(list.lines.indices, id: \.self) { i in
@@ -143,55 +150,139 @@ private struct MemoryImportView: View {
         }
     }
 
-    private var fileError: String {
-        t("Use a UTF-8 text file up to 120 KB.", "Wähle eine UTF-8-Textdatei mit höchstens 120 KB.")
+    /// Says what it is and what helps instead. Nothing is thrown away, and whoever knows better can still look through it.
+    @ViewBuilder private var notMemories: some View {
+        ForEach(others) { other in
+            Section {
+                Label {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(other.name).font(.headline)
+                        Text(other.explanation).font(.subheadline).foregroundStyle(.muted)
+                    }
+                } icon: { Image(systemName: other.symbol) }
+                .accessibilityIdentifier("not-memories")
+                if let file = other.file {
+                    Button(t("Give it to Lukas in the chat", "Lukas im Chat geben")) { app.give(file, saying: other.question); dismiss() }
+                        .accessibilityIdentifier("other-to-chat")
+                }
+                Button(t("Look through it for memories anyway", "Trotzdem nach Erinnerungen durchsehen")) {
+                    others.removeAll { $0.id == other.id }
+                    examine { [Piece(name: other.name, text: other.text, kind: .memories, file: nil)] }
+                }
+                Button(t("Remove", "Entfernen"), role: .cancel) { others.removeAll { $0.id == other.id } }
+            }
+        }
     }
 
-    private func read(_ url: URL) {
-        busy = true
-        Task {
-            defer { busy = false }
-            let text = await Task.detached(priority: .userInitiated) { () -> String? in
+    private var fileError: String {
+        t("This file cannot be read. Text, Markdown, JSON and PDF up to 20 MB work.", "Diese Datei lässt sich nicht lesen. Es gehen Text, Markdown, JSON und PDF bis 20 MB.")
+    }
+
+    /// Several files at once: whoever kept notes for every project has one for each.
+    private func read(_ files: [URL]) {
+        guard !files.isEmpty else { return }
+        examine {
+            var pieces = [Piece](), size = 0
+            for url in files {
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-                defer { try? handle.close() }
-                guard let data = try? handle.read(upToCount: MemoryDraft.byteLimit + 1),
-                      data.count <= MemoryDraft.byteLimit else { return nil }
-                return String(data: data, encoding: .utf8)
-            }.value
-            if let text { preview(text) } else { problem = fileError }
+                size += (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                guard size <= MemoryDraft.byteLimit else { throw MemoryDraft.Problem.tooLarge }
+                guard let data = try? Data(contentsOf: url) else { throw Unreadable() }
+                let isPDF = data.starts(with: Data("%PDF".utf8)), name = url.lastPathComponent
+                guard let text = isPDF ? PDFDocument(data: data)?.string : MemoryDraft.text(in: data) else { throw Unreadable() }
+                let type = isPDF ? "application/pdf" : url.pathExtension.lowercased() == "json" ? "application/json" : "text/plain"
+                pieces.append(Piece(name: name, text: text, kind: isPDF ? TextKind(text, name: name) : TextKind(data: data, name: name),
+                                    file: data.count <= 15_000_000 ? FileToSend(name: name, mimeType: type, data: data) : nil))
+            }
+            return pieces
         }
     }
 
     private func preview(_ text: String) {
-        problem = nil
-        do { draft = try MemoryDraft(text) }
-        catch MemoryDraft.Problem.question {
-            problem = t("That is the question. Paste the reply instead.", "Das ist die Frage. Füge die Antwort der anderen KI ein.")
-        } catch MemoryDraft.Problem.tooLarge {
-            problem = t("Split the list into parts of up to 300 entries and 120 KB.", "Teile die Liste in Abschnitte mit höchstens 300 Einträgen und 120 KB auf.")
-        } catch {
-            problem = t("No usable entries. Try one short fact per line.", "Keine passenden Angaben gefunden. Versuche es mit einer kurzen Angabe pro Zeile.")
+        examine {
+            let name = t("Pasted text", "Eingefügter Text")
+            return [Piece(name: name, text: text, kind: OtherAI.isPrompt(String(text.prefix(20_000))) ? .memories : TextKind(text),
+                          file: FileToSend(name: "text.txt", mimeType: "text/plain", data: Data(text.utf8)))]
+        }
+    }
+
+    /// A big list takes a moment. The page stays awake meanwhile.
+    private func examine(_ read: @escaping @Sendable () throws -> [Piece]) {
+        guard !busy else { return }
+        (busy, problem) = (true, nil)
+        Task {
+            defer { busy = false }
+            do {
+                let (found, rest) = try await Task.detached(priority: .userInitiated) {
+                    let pieces = try read(), good = pieces.filter { $0.kind == .memories }
+                    return (good.isEmpty ? nil : try MemoryDraft(good.map(\.text).joined(separator: "\n")), pieces.filter { $0.kind != .memories }.map(Other.init))
+                }.value
+                if let found { draft = found }
+                others += rest
+            } catch MemoryDraft.Problem.question {
+                problem = t("That is the question. Paste the reply instead.", "Das ist die Frage. Füge die Antwort der anderen KI ein.")
+            } catch MemoryDraft.Problem.tooLarge {
+                problem = t("That is more than 20 MB. Take it in two steps.", "Das sind mehr als 20 MB. Nimm es in zwei Schritten.")
+            } catch is Unreadable {
+                problem = fileError
+            } catch {
+                problem = t("No usable entries. Try one short fact per line.", "Keine passenden Angaben gefunden. Versuche es mit einer kurzen Angabe pro Zeile.")
+            }
         }
     }
 
     private func save(_ list: MemoryDraft) {
         guard !busy, !list.chosen.isEmpty, (app.service as? HTTPLukas) === server, app.cloud === cloud else { return }
-        busy = true
-        problem = nil
+        (busy, problem, sent) = (true, nil, 0)
         Task {
             defer { busy = false }
             do {
                 let saved: Int
-                if let cloud { saved = try await cloud.importMemories(list) }
-                else { saved = try await server.importMemories(list, from: source) }
+                if let cloud { saved = try await cloud.importMemories(list) { sent = $0 } }
+                else { saved = try await server.importMemories(list, from: source) { sent = $0 } }
+                let known = list.chosen.count - saved
                 receipt = t("New entries saved by Lukas: \(saved) of \(list.chosen.count).", "Neu bei Lukas gespeichert: \(saved) von \(list.chosen.count).")
+                    + (known > 0 ? t(" He knew the others already or has no room left.", " Den Rest kannte er schon, oder sein Gedächtnis ist voll.") : "")
                 draft = nil
             } catch {
-                problem = t("Save not confirmed. Check your memories before trying again.", "Speichern nicht bestätigt. Prüfe vor einem erneuten Versuch dein Gedächtnis bei Lukas.")
+                problem = t("Not everything arrived. Save again: nothing is kept twice.", "Es ist nicht alles angekommen. Speichere einfach noch einmal, doppelt behält Lukas nichts.")
             }
         }
     }
 }
 
+private struct Unreadable: Error {}
+
+private struct Piece: Sendable { let name: String, text: String, kind: TextKind, file: FileToSend? }
+
+private struct Other: Identifiable, Sendable {
+    let id = UUID()
+    let name: String, text: String, kind: TextKind, file: FileToSend?
+    init(_ piece: Piece) { (name, text, kind, file) = (piece.name, piece.text, piece.kind, piece.kind == .chats ? nil : piece.file) }
+
+    var symbol: String {
+        switch kind {
+        case .instructions: "list.bullet.clipboard"
+        case .chats: "bubble.left.and.bubble.right"
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .memories, .document: "doc.text"
+        }
+    }
+    var explanation: String {
+        switch kind {
+        case .instructions: t("These are instructions for an AI, not memories of you. In the chat Lukas can explain them, or work by them from now on.",
+                              "Das ist eine Anweisung für eine KI, keine Erinnerung an dich. Im Chat kann Lukas sie dir erklären oder ab jetzt danach arbeiten.")
+        case .chats: t("These are whole conversations, not a list of memories. Copy the question below, send it in the other app and bring its reply.",
+                       "Das sind ganze Gespräche, keine Liste mit Erinnerungen. Kopiere unten die Frage, schick sie in der anderen App ab und nimm die Antwort.")
+        case .code: t("This is code or data, not memories of you. In the chat Lukas can read it.", "Das ist Programmcode oder eine Datendatei, keine Erinnerung an dich. Im Chat kann Lukas sie lesen.")
+        case .memories, .document: t("This is a document, not memories of you. In the chat Lukas can read and summarise it.", "Das ist ein Dokument, keine Erinnerung an dich. Im Chat kann Lukas es lesen und zusammenfassen.")
+        }
+    }
+    var question: String {
+        kind == .instructions
+            ? t("Here are instructions I use for an AI. Tell me briefly what they say, and ask me whether you should work by them.",
+                "Hier ist eine Anweisung, die ich für eine KI benutze. Sag mir kurz, was darin steht, und frag mich, ob du danach arbeiten sollst.")
+            : t("Read this file and tell me briefly what is in it.", "Lies diese Datei und sag mir kurz, was darin steht.")
+    }
+}

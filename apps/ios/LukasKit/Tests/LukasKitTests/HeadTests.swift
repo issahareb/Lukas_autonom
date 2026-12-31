@@ -51,7 +51,7 @@ struct HeadTests {
         #expect(FaceSlide(middle: brow, half: size, gaze: SIMD2(0, -3)).way.y == -3)
     }
 
-    @Test(arguments: HeadMove.all + [.dizzy]) func everyMoveBeginsAndEndsAtRest(_ move: HeadMove) {
+    @Test(arguments: HeadMove.all + [.dizzy] + [.sad, .frustrated, .sleepy].flatMap(HeadMove.fitting)) func everyMoveBeginsAndEndsAtRest(_ move: HeadMove) {
         let rest = HeadMove.Pose()
         #expect(move.pose(after: 0) == rest && move.pose(after: move.seconds) == rest && move.pose(after: 99) == rest)
         // One whole turn looks like none.
@@ -91,6 +91,28 @@ struct HeadTests {
         #expect(seen.count == HeadMove.all.count && Set(HeadMove.all.map(\.name)).count == HeadMove.all.count)
         #expect(HeadMove.next(after: [], quick: 0, chance: 0) == .hop && HeadMove.next(after: [], quick: 4, chance: 1) == .nods)
         #expect(HeadMove.next(after: [], quick: 5, chance: 0) == .dizzy)
+    }
+
+    @Test(arguments: [FaceExpression.sad, .frustrated, .sleepy]) func nobodyLaughsWhileHeIsDown(_ mood: FaceExpression) {
+        var last: [String] = []
+        for step in 0..<40 {
+            let move = HeadMove.next(after: last, quick: mood == .sad ? 9 : 1, chance: Double((step * 37) % 100) / 100, mood: mood)
+            #expect(move.name != last.last && move.faces.allSatisfy { ![.happy, .delighted].contains($0.face) })
+            last.append(move.name)
+        }
+        #expect(Set(last).count == HeadMove.fitting(mood).count)
+    }
+
+    @Test func strokingGoesBackAndForth() {
+        var turning = StrokeSense()
+        for step in 0..<60 { let felt = turning.move(to: Double(step) / 60, at: Double(step) / 60); #expect(!felt) }
+        var hand = StrokeSense(), felt = 0
+        for step in 0..<120 where hand.move(to: 0.3 * sin(Double(step) / 60 * 2 * .pi), at: Double(step) / 60) { felt += 1 }
+        #expect(hand.isStroking && felt >= 2)
+        // After a rest it begins anew, and a trembling finger is none.
+        let late = hand.move(to: 0, at: 9)
+        #expect(!late && !hand.isStroking)
+        for step in 0..<60 { let felt = hand.move(to: step % 2 == 0 ? 0.05 : -0.05, at: 9 + Double(step) / 60); #expect(!felt) }
     }
 }
 

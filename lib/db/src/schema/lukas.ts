@@ -62,8 +62,13 @@ export const goalsTable = pgTable("lukas_goals", {
   /** Mission contract: where "completed" is verifiably recognized, but without proof no completed. */
   erledigtWenn: text("erledigt_wenn").notNull().default(""),
   nachweis: text("nachweis").notNull().default(""),
+  /** Who wanted it: "betreiber" or "lukas". Empty for old goals nobody can tell it for. */
+  herkunft: text("herkunft").notNull().default(""),
   /** Short name of the agent who works on it. Empty: Lukas himself. */
   agent: text("agent"),
+  /** The sections of the goal, see goal-steps.ts. Empty: not divided. */
+  schritte: jsonb("schritte").$type<unknown[]>(),
+  fragen: jsonb("fragen").$type<unknown[]>().notNull().default([]),
   /** Same shape as a standing order. Empty: Lukas picks it up between conversations. */
   plan: jsonb("plan").$type<{ art: string; zeit?: string; tage?: number[]; minuten?: number }>(),
   zeitzone: text("zeitzone").notNull().default("Europe/Berlin"),
@@ -81,6 +86,8 @@ export const goalReportsTable = pgTable("lukas_ziel_berichte", {
   status: text("status").notNull(),
   text: text("text").notNull(),
   erreicht: text("erreicht").notNull().default(""),
+  /** Counted from 1. Empty: the goal as a whole. */
+  schritt: integer("schritt"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("lukas_ziel_berichte_goal_idx").on(t.goalId, t.id)]);
 

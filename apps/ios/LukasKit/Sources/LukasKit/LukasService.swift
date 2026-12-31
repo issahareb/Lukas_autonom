@@ -10,6 +10,8 @@ public protocol LukasService: Sendable {
     func status() async throws -> LukasStatus
     /// The colour of his face and his light, for every device.
     func wear(accent hex: UInt32) async throws
+    /// Somebody strokes his head. nil: this Lukas has no moods of his own.
+    func comfort() async throws -> LukasStatus.Feeling?
     func waiting() async throws -> Waiting
     /// Everything he remembers, with its connections.
     func brain() async throws -> Brain
@@ -49,6 +51,7 @@ public protocol LukasService: Sendable {
     func move(goal: Int, _ step: GoalStep) async throws -> Goal
     /// Starts to work on it now. The report follows.
     func run(goal: Int) async throws -> Goal
+    func answer(goal: Int, _ answers: [String]) async throws -> Goal
     func delete(goal: Int) async throws
     func agents() async throws -> [Agent]
 
@@ -72,13 +75,17 @@ public protocol LukasService: Sendable {
 
     /// Whether a person may take a text to Google from here. An installation that works only locally says no.
     func opensGoogle() async throws -> Bool
+    /// What the start page can offer.
+    func startHints() async throws -> StartHints
 }
 
 extension LukasService {
     public func wear(accent hex: UInt32) async throws {}
+    public func comfort() async throws -> LukasStatus.Feeling? { nil }
     public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws { throw LukasError.server(status: 409, message: nil) }
     public func see(message: Int, in conversation: Int) async throws {}
     public func opensGoogle() async throws -> Bool { true }
+    public func startHints() async throws -> StartHints { .none }
 }
 
 /// A Lukas without a browser of his own.

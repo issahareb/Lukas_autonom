@@ -17,6 +17,8 @@ import { BUDGET_CHANGED } from "@/components/work-budget";
  */
 type PremiumMode = "fragen" | "automatisch" | "aus";
 export type RuntimeAnswer = {
+  /** False: no AI is connected yet, so a budget would lead nowhere. */
+  kiVerbunden?: boolean;
   autonomousSpending?: "missing" | "exhausted" | "unavailable" | "local" | "available";
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premium: PremiumMode };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
@@ -161,7 +163,8 @@ export function HeartbeatSetting() {
   const idleValue: number | "herz" = idleRaw === 0 ? 0 : idleRaw <= heart ? "herz" : (IDLE.find((r) => r.min === idleRaw)?.min ?? "herz");
   const next = timeText(data?.naechsterHerzschlag, locale);
   const funding = data?.autonomousSpending;
-  const paused = funding === "missing" || funding === "exhausted" || funding === "unavailable";
+  // Without an AI there is no work that a budget could pay for.
+  const paused = data?.kiVerbunden !== false && (funding === "missing" || funding === "exhausted" || funding === "unavailable");
   const heartOptions = HEART.some((h) => h.min === heart) ? HEART : [...HEART, { min: heart, de: `${heart} min` }].sort((a, b) => a.min - b.min);
 
   return (

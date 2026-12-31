@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, cre
 vi.mock('@workspace/api-client-react', () => ({
   useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z',unread:state.unread},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
   useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages,laeuft:state.running}:undefined}),
+  useGetAgents: () => ({data:[{id:'texter',name:'Texter',purpose:'Schreibt Texte',builtIn:true}]}),
   useCreateAnthropicConversation: () => ({mutateAsync:state.create,isPending:false}),
   useSeeAnthropicConversation: () => ({mutateAsync:state.see}),
   useDeleteAnthropicConversation: () => ({mutateAsync:vi.fn()}),
@@ -273,7 +274,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,grafiken:true,
       videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
   });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
@@ -287,7 +288,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true});
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true,grafiken:true});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
@@ -761,7 +762,7 @@ describe("Real chat site: navigation and input",()=>{
       argumentsPreview:JSON.stringify({nummer:"+12025550123",anlass:"Check opening hours"})})]);
     const card=await screen.findByRole("region",{name:"Freigabe nötig"});
     expect(card).toHaveTextContent("+12025550123");
-    expect(screen.queryByRole("button",{name:"Für die Aufgabe"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Für diese Sitzung immer erlauben"})).not.toBeInTheDocument();
     await user.click(screen.getByRole("button",{name:"Erlauben"}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe("/api/lukas/approvals/41/allow");
@@ -772,11 +773,11 @@ describe("Real chat site: navigation and input",()=>{
     const card=await screen.findByRole('region',{name:'Freigabe nötig'});
     for(const text of ['E-Mail senden','Dein Angebot','riskant'])expect(card).toHaveTextContent(text);
     expect(card).toHaveTextContent('Hallo, hier ist das Angebot.');
-    expect(screen.queryByRole('button',{name:'Für die Aufgabe'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Für diese Sitzung immer erlauben'})).not.toBeInTheDocument();
     await user.click(screen.getByRole('button',{name:'Erlauben'}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
-    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,freigabe:41}});
+    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,grafiken:true,freigabe:41}});
     expect(await screen.findByTestId('chat-approval-41')).toHaveTextContent('erlaubt');
   });
   it("a second open request stays open when the first one is allowed",async()=>{

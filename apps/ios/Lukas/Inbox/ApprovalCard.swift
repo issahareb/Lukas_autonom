@@ -20,15 +20,23 @@ struct ApprovalCard: View {
             HStack(alignment: .top, spacing: 12) {
                 RowSymbol(name: ToolLabels.symbol(approval.tool))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(ToolLabels.label(approval.tool, .request, language: language)).font(.headline).foregroundStyle(.ink)
-                    if let target = preview.target { Text(target).font(.subheadline).foregroundStyle(.muted).lineLimit(2) }
+                    // His own sentence first: what he is about to do and why. The kind of action comes below it.
+                    let label = ToolLabels.label(approval.tool, .request, language: language), target = preview.target ?? approval.seite
+                    Text(preview.intent ?? label).font(.headline).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                    if let line = preview.intent == nil ? target : [label, target].compactMap({ $0 }).joined(separator: " · ") {
+                        Text(line).font(.subheadline).foregroundStyle(.muted).lineLimit(2)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
             if let reason = approval.reason, !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.ink) }
+            if preview.isBrowserPlan, approval.heikel == true {
+                Label(t("Look closely: money, sign-in, sending or deleting", "Genau hinsehen: Geld, Anmeldung, Absenden oder Löschen"), systemImage: "exclamationmark.shield")
+                    .font(.footnote.weight(.medium)).foregroundStyle(.ink)
+            }
             PreviewFields(preview: preview)
             if preview.text == nil {
-                DisclosureGroup(t("Original text", "Originaltext"), isExpanded: $showsOriginal) {
+                DisclosureGroup(t("All details", "Alle Einzelheiten"), isExpanded: $showsOriginal) {
                     Text(approval.argumentsPreview).font(.system(.caption, design: .monospaced)).foregroundStyle(.muted).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                 }
@@ -48,11 +56,16 @@ struct ApprovalCard: View {
                 if isDeciding || isBusy { ProgressView().tint(.onAction) } else { Text(t("Allow", "Erlauben")) }
             }
             .buttonStyle(.actionWide).accessibilityIdentifier("allow")
-            HStack(spacing: 9) {
-                Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
-                if approval.offersTaskGrant {
-                    Button(t("For the whole task", "Für den ganzen Auftrag")) { act(.task) }.buttonStyle(.quietWide)
-                }
+            if approval.offersTaskGrant {
+                Button(t("Always allow in this session", "Für diese Sitzung immer erlauben")) { act(.task) }.buttonStyle(.quietWide).accessibilityIdentifier("allow-session")
+            }
+            Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
+            if approval.offersTaskGrant {
+                Text(approval.seite.map { t("“Always” holds in this conversation for \($0). Lukas still asks each time before buying, sending, deleting or signing in.",
+                                            "„Immer“ gilt in diesem Gespräch für \($0). Kaufen, Absenden, Löschen und Anmelden fragt Lukas weiter einzeln.") }
+                     ?? t("“Always” holds for this kind of action in this conversation. Lukas still asks each time about money, contracts, sending and deleting.",
+                          "„Immer“ gilt für diese Art von Aktion in diesem Gespräch. Geld, Verträge, Absenden und Löschen fragt Lukas weiter einzeln."))
+                    .font(.footnote).foregroundStyle(.muted).lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.8)

@@ -286,6 +286,28 @@ export const setLukasStatus = async () => {};
   check("and the old English names still count", (await evolveCharacter()).traits.confidence > 0.5);
 }
 
+// 7. From feelings to a mood: calm counts, a failed tool is no insult, and everything fades.
+{
+  const dir3 = mkdtempSync(join(process.cwd(), ".gefuehl-check3-")), out3 = join(dir3, "mood.mjs");
+  await build({ entryPoints: ["src/lib/mood.ts"], bundle: true, format: "esm", platform: "node", outfile: out3, logLevel: "silent" });
+  const { moodFrom } = await import(`file://${out3}`);
+  rmSync(dir3, { recursive: true, force: true });
+  const now = Date.UTC(2026, 11, 31, 12);
+  const felt = (emotion, valence, intensity, source = "chat", hours = 0) => ({ emotion, valence, intensity, source, createdAt: new Date(now - hours * 3_600_000) });
+  const mood = (...all) => moodFrom(all, now).mood;
+  const failed = score({ ausgang: "gescheitert", urheber: "ich", erwartet: 0.35, zielbezug: 0.45, aufwand: 0.1, beeinflussbar: 0.7, was: "" });
+  const tool = (hours = 0) => felt(failed.emotion, failed.valence, failed.intensity, "tool", hours);
+  check("without any feeling he is curious", mood() === "curious");
+  check("one failed tool does not spoil his mood", mood(tool()) === "curious");
+  check("many failed tools irritate him, but do not hurt him", mood(...Array.from({ length: 8 }, () => tool())) === "frustrated");
+  check("not even a feeling with that name when it comes from a tool or from trading", mood(felt("hurt", -1, 1, "tool"), felt("hurt", -1, 1, "tool"), felt("hurt", -1, 1, "tool")) !== "hurt" && mood(felt("hurt", -1, 1, "trading")) !== "hurt");
+  check("an insult hurts him", mood(felt("hurt", -0.8, 0.8)) === "hurt");
+  check("and that fades by itself", mood(felt("hurt", -0.8, 0.8, "chat", 24)) === "curious");
+  check("stroking comforts him", moodFrom([felt("hurt", -0.8, 0.8), felt("geborgenheit", 0.8, 0.6, "touch")], now).valence > moodFrom([felt("hurt", -0.8, 0.8)], now).valence + 0.2 && mood(felt("hurt", -0.8, 0.8), felt("geborgenheit", 0.8, 0.6, "touch")) !== "hurt");
+  check("pride shows", mood(felt("stolz", 0.8, 0.4)) === "proud");
+  check("the reason pulls in the direction of the mood", moodFrom([felt("stolz", 0.6, 0.5), felt("hurt", -1, 1)], now).reason.emotion === "hurt" && moodFrom([tool()], now).reason?.valence !== 1);
+}
+
 if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Feelings: same outcome, different situation, different feeling; strength follows expectation, goal and effort.",

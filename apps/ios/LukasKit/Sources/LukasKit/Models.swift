@@ -12,6 +12,14 @@ public struct LukasStatus: Codable, Equatable, Sendable {
     public var memoriesCount: Int
     /// The colour he wears, "#a9c4ff". nil: this server is older than the choice.
     public var accent: String?
+
+    /// How he feels, and in one sentence why.
+    public struct Feeling: Codable, Equatable, Sendable {
+        public var mood: String
+        public var energy: String
+        public var note: String
+    }
+    public mutating func feel(_ feeling: Feeling) { mood = feeling.mood; energy = feeling.energy; note = feeling.note }
 }
 
 public struct Conversation: Codable, Equatable, Identifiable, Sendable {
@@ -67,6 +75,34 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
     public var noticeSubject: String?
     /// What the app said about the plan above this answer.
     public var tip: String?
+    /// At a question: the model that answered it.
+    public var modell: Model?
+
+    public struct Model: Codable, Equatable, Sendable {
+        /// Provider and model.
+        public var modell: String
+        public var denktiefe: String?
+        /// Lukas chose it himself.
+        public var auto: Bool
+        public var eigenerServer: Bool?
+        public var depth: ThinkingDepth? { denktiefe.flatMap(ThinkingDepth.init) }
+    }
+}
+
+/// "/agent texter Schreib mir eine Einladung": a task for one of the agents.
+public struct AgentCall: Equatable, Sendable {
+    public let agent: String
+    public let task: String
+    public var text: String { "/agent \(agent) \(task)" }
+
+    public init(agent: String, task: String) { self.agent = agent; self.task = task }
+    public init?(_ text: String) {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(maxSplits: 2, whereSeparator: \.isWhitespace)
+        guard parts.count == 3, parts[0].lowercased() == "/agent" else { return nil }
+        let name = parts[1].hasPrefix("@") ? parts[1].dropFirst() : parts[1]
+        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else { return nil }
+        self.init(agent: name.lowercased(), task: String(parts[2]))
+    }
 }
 
 public struct ConversationDetail: Codable, Equatable, Identifiable, Sendable {
@@ -93,17 +129,28 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     public var createdAt: Date
     public var decidedAt: Date?
     public var expiresAt: Date
+    /// Computed by the server, which knows the website and the content. Older servers leave them out.
+    public var sitzung: Bool?
+    public var heikel: Bool?
+    public var seite: String?
 
     public var isOpen: Bool { status == "pending" && !expired }
 
     /// The server checks this again. An unknown tier never gets a grant for several calls.
     public var offersTaskGrant: Bool {
-        ["R0", "R1", "R2"].contains(riskTier) && (conversationId ?? 0) > 0
+        if let sitzung { return sitzung }
+        return ["R0", "R1", "R2"].contains(riskTier) && (conversationId ?? 0) > 0
             && !["mcp_call", "email_send", "send_sms", "ruf_an", "plane_rueckruf", "firmenwissen_speichern"].contains(tool)
     }
 
-    /// Money, access data and irreversible steps ask for Face ID before the yes.
-    public var isSensitive: Bool { !["R0", "R1"].contains(riskTier) }
+    /// Money, contracts, access data and deleting ask for Face ID before the yes. Everything else is a tap.
+    public var isSensitive: Bool {
+        if let heikel { return heikel }
+        // An older server does not say it. Its strictest tier stays careful, except for a page without money or a password.
+        if ["R0", "R1", "R2"].contains(riskTier) { return false }
+        guard tool == "browser_do" else { return true }
+        return argumentsPreview.contains(#/"zahlung"|\{\{|(?i:kauf|bestell|bezahl|lösch|kündig|buy|purchase|order|pay|delete|cancel)/#)
+    }
 }
 
 public enum ApprovalDecision: String, Sendable {
@@ -128,6 +175,7 @@ public struct Notice: Codable, Hashable, Identifiable, Sendable {
     public var report: ReportFacts?
 
     public var isOpen: Bool { status == "offen" }
+    var isUnsettled: Bool { (report?.toSettle ?? 0) > 0 }
     /// Automatic reports and delivery warnings accept no reply, only "read".
     public var onlyRead: Bool { smsId != nil || isDailyReport }
     /// The same rule as in the dashboard. The server checks the stored text once more.
@@ -149,6 +197,8 @@ public struct ReportFacts: Codable, Hashable, Sendable {
     public var day: String
     /// Points a person should look at. 0 on a quiet day.
     public var toCheck: Int
+    /// Actions without a clear result. Only these wait for a person. nil: an older server.
+    public var toSettle: Int?
     public var notes: [String]
     public var actions: Int
     public var approvals: Int

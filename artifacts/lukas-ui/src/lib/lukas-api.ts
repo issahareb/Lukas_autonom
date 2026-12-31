@@ -25,6 +25,25 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
+const known = new Map<string, { mark: string; data: unknown }>();
+
+/**
+ * For places that ask every few seconds. When nothing changed the server answers with an empty 304,
+ * and the caller gets the very same object again, so that nothing is drawn anew.
+ */
+export async function apiIfChanged<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const before = known.get(path);
+  const res = await fetch(`${BASE}/api${path}`, { signal, headers: { ...authHeaders(), ...(before ? { "If-None-Match": before.mark } : {}) } });
+  if (res.status === 304 && before) return before.data as T;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string })?.error ?? `HTTP ${res.status}`);
+  // Only the one that was asked for last. A long chat is not kept twice.
+  known.clear();
+  const mark = res.headers.get("etag");
+  if (mark) known.set(path, { mark, data });
+  return data as T;
+}
+
 export type Profile = {
   name: string | null;
   art: "selbststaendig" | "privat" | null;

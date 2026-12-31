@@ -58,6 +58,10 @@ test("English web discovery, German search and negative local controls",()=>{
   assert.ok(select("Search the repository").includes("github_read_path"));
   assert.equal(m.mergeDiscoveredTools([],m.LUKAS_TOOLS,new Set(["web_search"])).some(t=>t.function.name==="web_search"),false);
 });
+test("In a chat the search is there whenever the answer may need it, also with typos",()=>{
+  for (const t of ["Wie teier isz eine superior vape","Was kpstet ein ipohne 18","Wer hat gestern gewonnen?","How mcuh is a Model Y","Welcher Laden hat noch offen"]) assert.ok(m.mayNeedWeb(t),t);
+  for (const t of ["Hallo","Danke!","Search my inbox","Zeig mir neue Anfragen","Wie viele E-Mails habe ich heute?","Erklär mir das ohne Internet","Bitte nicht googeln: was ist 2+2?"]) assert.ok(!m.mayNeedWeb(t),t);
+});
 test("Oversized single turn preserves the full prefix and system instruction order",()=>{
   const messages=[{role:"system",content:"s"},{role:"user",content:"x".repeat(250000)},{role:"system",content:"check"}];
   assert.equal(m.passeKontextAn(messages).messages,messages);

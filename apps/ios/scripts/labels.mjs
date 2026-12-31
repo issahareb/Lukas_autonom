@@ -29,7 +29,7 @@ const english = (text) => {
   return EN[text] ?? text;
 };
 const forms = (list) => `.init(done: ${quote(list[0])}, running: ${quote(list[1])}, request: ${quote(list[2])})`;
-const steps = ["Öffnet", "Klickt auf", "Schreibt", "Drückt", "Wählt", "Lädt hoch", "Scrollt", "Wartet auf"];
+const steps = ["Öffnet", "Klickt auf", "Schreibt", "Drückt", "Wählt", "Lädt hoch", "Scrollt", "Wartet auf", "Wartet, bis die Seite fertig ist", "Sieht sich die Seite weiter unten an"];
 
 const source = `// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only

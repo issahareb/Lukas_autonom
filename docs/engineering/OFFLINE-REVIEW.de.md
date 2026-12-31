@@ -48,10 +48,10 @@ tatsächliche Anfrage, Aktion und Fehleranzeige kontrollieren.
 ## Hinweise zum Betrieb
 
 - **Freigaben.** Werkzeug und Argumente prüfen. Eine Einzelfreigabe gilt
-  einmalig für diesen Aufruf. Eine Aufgabenfreigabe kann andere Argumente
-  desselben Werkzeugs in der Unterhaltung einschließen. Standard sind 30 Minuten
-  und 25 Aufrufe. Die Werte lassen sich über `LUKAS_AUFTRAG_MINUTEN` und
-  `LUKAS_AUFTRAG_AUFRUFE` ändern. Für R3 und `mcp_call` sind Einzelentscheidungen
+  einmalig für diesen Aufruf. Eine Sitzungsfreigabe kann andere Argumente
+  desselben Werkzeugs in der Unterhaltung einschließen, im Browser nur für eine
+  Webseite. Standard sind 8 Stunden und 200 Aufrufe. Die Werte lassen sich über `LUKAS_AUFTRAG_MINUTEN` und
+  `LUKAS_AUFTRAG_AUFRUFE` ändern. Für andere R3-Aktionen und `mcp_call` sind Einzelentscheidungen
   erforderlich. Der Server prüft den Geltungsbereich.
 - **Stopp und Wiederaufnahme.** Den Not-Stopp im Dashboard auslösen und den
   gespeicherten Zustand über `GET /api/lukas/notstopp` kontrollieren. Bereits

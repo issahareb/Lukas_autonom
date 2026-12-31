@@ -184,8 +184,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
-          title: { type: "string" },
-          description: { type: "string" },
+          title: { type: "string", description: localizedCopy.goalTitlePlain },
+          description: { type: "string", description: localizedCopy.goalDescriptionPlain },
+          auf_wunsch: { type: "boolean", description: localizedCopy.goalWanted },
           priority: { type: "string", description: localizedCopy.priorityLowMediumHigh },
           erledigt_wenn: { type: "string", description: localizedCopy.testableAcceptanceCriterionObjectivelyShowing },
         },
@@ -201,8 +202,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
-          title: { type: "string" },
+          title: { type: "string", description: localizedCopy.goalTitlePlain },
           description: { type: "string", description: localizedCopy.goalForAgent },
+          auf_wunsch: { type: "boolean", description: localizedCopy.goalWanted },
           done_when: { type: "string", description: localizedCopy.testableAcceptanceCriterionObjectivelyShowing },
           agent: { type: "string", description: localizedCopy.goalAgent },
           plan: {
@@ -230,6 +232,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           progress: { type: "string", description: localizedCopy.progressCurrentProgressWords },
           status: { type: "string", description: localizedCopy.statusActiveCompletedAbandoned },
           nachweis: { type: "string", description: localizedCopy.nachweisCaseCompletedMandatoryIfGoal },
+          antwort: { type: "string", description: localizedCopy.goalAnswer },
           nutzen: { type: "string", description: localizedCopy.nutzenCaseCompletedAbandonedWhatGoal },
         },
         required: ["id"],
@@ -896,6 +899,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             type: "boolean",
             description: "For public research use true with one oeffne HTTPS step and optionally scrolle (anzahl 1–20). Omit sitzung. No login or saved state. Request a separate exact plan for actions such as submitting or paying.",
           },
+          vorhaben: { type: "string", description: localizedCopy.browserIntent },
           sitzung: {
             type: "string",
             description:
@@ -927,6 +931,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
               required: ["art"],
             },
           },
+          einzelfreigabe: { type: "boolean", description: localizedCopy.browserSingleApproval },
           adresse: { type: "integer", description: localizedCopy.browserAddress },
           zahlung: {
             type: "object",

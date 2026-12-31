@@ -15,6 +15,10 @@ export type Config = {
   apple?: { team: string; keyId: string; key: string };
   /** The OAuth client of the iPhone app. It has no secret. */
   google?: { client: string };
+  /** The OAuth client at X, a "native app" without a secret or a "web app" with one. The browser returns over `address`. */
+  x?: { client: string; secret?: string; address: string };
+  /** Encrypts what accounts store here, for example their own API keys. Without it they cannot store any. */
+  secret?: Buffer;
   /** Over SMTP, or over HTTPS with a key of Resend. */
   mail?: { from: string; smtp?: string; resend?: string };
   /** News for people who want it: the sender, who stands behind it, and the public address of this service for the links. */
@@ -63,13 +67,18 @@ export function readConfig(env: Env = process.env): Config {
   const smtp = text("LUKAS_CLOUD_SMTP_URL"), resend = text("LUKAS_CLOUD_RESEND_KEY");
   if (smtp && resend) throw Error("Set LUKAS_CLOUD_SMTP_URL or LUKAS_CLOUD_RESEND_KEY, not both");
   const mail = group(resend ? "LUKAS_CLOUD_RESEND_KEY" : "LUKAS_CLOUD_SMTP_URL", "LUKAS_CLOUD_MAIL_FROM");
-  const news = group("LUKAS_CLOUD_NEWS_FROM", "LUKAS_CLOUD_NEWS_IMPRINT", "LUKAS_CLOUD_ADDRESS");
+  const news = group("LUKAS_CLOUD_NEWS_FROM", "LUKAS_CLOUD_NEWS_IMPRINT"), x = text("LUKAS_CLOUD_X_CLIENT");
   if (news && !mail) throw Error("LUKAS_CLOUD_NEWS_FROM needs LUKAS_CLOUD_MAIL_FROM and a way to send");
-  if (news && !/^https:\/\/[^/?#\s]+\/?$/.test(news[2])) throw Error("LUKAS_CLOUD_ADDRESS must look like https://lukas.example.com");
+  const address = news || x ? need("LUKAS_CLOUD_ADDRESS").replace(/\/$/, "") : "";
+  if (address && !/^https:\/\/[^/?#\s]+$/.test(address)) throw Error("LUKAS_CLOUD_ADDRESS must look like https://lukas.example.com");
+  if (!x && text("LUKAS_CLOUD_X_SECRET")) throw Error("LUKAS_CLOUD_X_SECRET needs LUKAS_CLOUD_X_CLIENT");
+  if (x && !/^[\w-]{10,200}$/.test(x)) throw Error("LUKAS_CLOUD_X_CLIENT is not a client ID of X");
+  const secret = text("LUKAS_CLOUD_SECRET"), sealing = secret ? Buffer.from(secret, "base64") : undefined;
+  if (sealing && sealing.length !== 32) throw Error("LUKAS_CLOUD_SECRET must be 32 random bytes in base64 (openssl rand -base64 32)");
   const computers = group("LUKAS_CLOUD_COMPUTER_TOKEN", "LUKAS_CLOUD_COMPUTER_ENVIRONMENT");
   const google = text("LUKAS_CLOUD_GOOGLE_CLIENT");
   if (google && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(google)) throw Error("LUKAS_CLOUD_GOOGLE_CLIENT is not a Google client ID");
-  if (!apple && !mail && !google) throw Error("Nobody could sign in. Configure Apple, Google or e-mail (see services/cloud/README.md)");
+  if (!apple && !mail && !google && !x) throw Error("Nobody could sign in. Configure Apple, Google, X or e-mail (see services/cloud/README.md)");
 
   const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 0.5);
   if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
@@ -98,8 +107,10 @@ export function readConfig(env: Env = process.env): Config {
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
     ...(questions ? { guests: { questions, address: (text("LUKAS_CLOUD_DEVICECHECK_URL") ?? "https://api.devicecheck.apple.com").replace(/\/$/, "") } } : {}),
     ...(google ? { google: { client: google } } : {}),
+    ...(x ? { x: { client: x, address, ...(text("LUKAS_CLOUD_X_SECRET") ? { secret: text("LUKAS_CLOUD_X_SECRET") } : {}) } } : {}),
+    ...(sealing ? { secret: sealing } : {}),
     ...(mail ? { mail: { [resend ? "resend" : "smtp"]: mail[0], from: mail[1] } } : {}),
-    ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address: news[2].replace(/\/$/, "") } } : {}),
+    ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),

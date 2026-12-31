@@ -3,8 +3,9 @@
 import { currentLocale, t as translate, useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { mood as moodValue, energy as energyValue } from "@/lib/words";
+import { moodFace } from "@/lib/expression";
 import { useLocation } from "wouter";
-import { useGetLukasDashboard } from "@workspace/api-client-react";
+import { comfortLukas, useGetLukasDashboard } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { ArrowUpRight, BookOpen, Brain, CalendarClock, ChevronDown } from "lucide-react";
@@ -17,7 +18,7 @@ import { StartComposer } from "@/components/start-composer";
 import { PromptSuggestions } from "@/components/prompt-suggestions";
 import { NeedsAttention } from "@/components/pending-actions";
 import { EmergencyStop } from "@/components/emergency-stop";
-import { useMoney, useWorkBudget, type WorkBudgetAnswer } from "@/components/work-budget";
+import { budgetMatters, useMoney, useTokens, useWorkBudget, type WorkBudgetAnswer } from "@/components/work-budget";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { HomeWidgets } from "@/components/home-widgets";
@@ -60,6 +61,8 @@ export default function Dashboard() {
     handOver('send', question);
     navigate("/chat");
   }
+  // Stroking comforts him. The card below shows his mood afterwards.
+  function stroke() { comfortLukas().then(() => refetch()).catch(() => undefined); }
   function showDay() {
     // A previous handoff may have been sent already. Never replace or replay it.
     if (readHandoff()) { setDayBlocked(true); return; }
@@ -118,7 +121,7 @@ export default function Dashboard() {
         <section className={"start-kopf home-conversation " + (language.aktiv ? "is-active" : "")} aria-label={t("Talk or write to Lukas")}>
           <p className="start-gruss">{gruss(setup.stand?.profil?.name)}</p>
           <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
-          <StartComposer value={text} onChange={setText} onSend={send} voice={language} field={field}
+          <StartComposer value={text} onChange={setText} onSend={send} voice={language} field={field} feeling={moodFace(data?.status?.mood)} onComfort={stroke}
             onAttach={files => { queueFiles(files); handOver('draft', text); navigate('/chat'); }} />
           <p className="home-voice-state" aria-live="polite">{voiceText}</p>
           <PromptSuggestions onFill={fill} hidden={!!text || language.aktiv || language.status === "verbindet"}>
@@ -142,7 +145,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      <HomeWidgets budget={budget && <BudgetCell budget={budget} onClick={opening("/einstellungen")} />} pending={pendingCount} phone={phone} hasGoals={!!goals.length} showDay={showDay}
+      <HomeWidgets budget={budget && budgetMatters(budget) && <BudgetCell budget={budget} onClick={opening("/einstellungen")} />} pending={pendingCount} phone={phone} hasGoals={!!goals.length} showDay={showDay}
         inbox={
         <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingCount === 0 || undefined} aria-labelledby="k-wartet">
           <header className="kachel-kopf">
@@ -257,16 +260,18 @@ export default function Dashboard() {
 function BudgetCell({ budget, onClick }: { budget: WorkBudgetAnswer; onClick: () => void }) {
   const { t } = useLanguage();
   const money = useMoney();
-  const { status, monthlyUsd: limit, spentUsd: spent } = budget;
+  const tokens = useTokens(), inTokens = budget.counts === "tokens" && !budget.monthlyUsd;
+  const { status } = budget, limit = inTokens ? budget.monthlyTokens : budget.monthlyUsd, spent = inTokens ? budget.spentTokens : budget.spentUsd;
+  const write = inTokens ? tokens : money;
   if (budget.separateAccount || !["available", "exhausted", "missing"].includes(status)) return null;
   const known = status !== "missing" && typeof limit === "number" && typeof spent === "number";
   return (
     <button type="button" className="zelle" onClick={onClick}>
       <span className="kachel-titel">{t("Autonomous work")}</span>
-      <span className="kachel-wert">{known ? money(spent) : "–"}</span>
+      <span className="kachel-wert">{known ? write(spent) : "–"}</span>
       <span className="kachel-text">{!known ? t("Set the budget")
         : status === "exhausted" ? (budget.limitedBy === "day" ? t("Daily limit reached, Lukas is pausing") : t("Used up for this month, Lukas is pausing"))
-          : t("of {amount} this month", { amount: money(limit) })}</span>
+          : t("of {amount} this month", { amount: write(limit) })}</span>
       {known && <span className="zelle-balken" data-voll={status === "exhausted" || undefined} aria-hidden="true"><i style={{ transform: `scaleX(${limit > 0 ? Math.min(1, spent / limit) : 1})` }} /></span>}
     </button>
   );

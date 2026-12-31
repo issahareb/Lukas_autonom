@@ -20,9 +20,9 @@ let browser;
 const now = new Date().toISOString();
 const status = { mood: "Fokussiert", energy: "hoch", obsession: "Aus deinen Ideen einen klaren Plan machen.", note: "Der nächste Schritt: die wichtigsten Aufgaben für diese Woche festlegen.", lastActive: now, activeGoalsCount: 3, memoriesCount: 128 };
 const goals = [
-  { id: 1, title: "Lukas weiterentwickeln", description: "Ein Assistent, der mitdenkt.", progress: "Dashboard und Gesprächserlebnis verfeinern.", priority: "high", status: "active", createdAt: now, updatedAt: now },
-  { id: 2, title: "Die nächste Woche planen", description: "Raum für die wichtigen Dinge schaffen.", progress: "Drei Prioritäten stehen im Fokus.", priority: "medium", status: "active", createdAt: now, updatedAt: now },
-  { id: 3, title: "Eine neue Idee ausarbeiten", description: "Vom ersten Gedanken zum konkreten Vorhaben.", progress: "", priority: "medium", status: "active", createdAt: now, updatedAt: now },
+  { id: 1, title: "Lukas weiterentwickeln", description: "Ein Assistent, der mitdenkt.", progress: "Dashboard und Gesprächserlebnis verfeinern.", priority: "high", status: "active", steps: [], questions: [], createdAt: now, updatedAt: now },
+  { id: 2, title: "Die nächste Woche planen", description: "Raum für die wichtigen Dinge schaffen.", progress: "Drei Prioritäten stehen im Fokus.", priority: "medium", status: "active", steps: [], questions: [], createdAt: now, updatedAt: now },
+  { id: 3, title: "Eine neue Idee ausarbeiten", description: "Vom ersten Gedanken zum konkreten Vorhaben.", progress: "", priority: "medium", status: "active", steps: [], questions: [], createdAt: now, updatedAt: now },
 ];
 const dashboard = { status, activeGoals: goals, recentDiary: [{ id: 1, content: "Heute haben wir die nächsten Schritte geordnet. Weniger offene Enden, mehr Raum für das Wesentliche.", createdAt: now }], recentMemories: [{ id: 1, content: "Gute Entscheidungen brauchen einen klaren Überblick. Anna möchte direkt sehen, was als Nächstes ansteht.", createdAt: now }], mediaJobs: [], recentEmotions: [], character: null };
 const conversations = [
@@ -93,7 +93,7 @@ try {
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
         nummern: [{ id: 1, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: now, mithoerenZustimmung: true, mithoerenQuelle: "email", mithoerenBestaetigtAm: now }],
         anrufe: [{ id: 1, nummer: "4915112345678", richtung: "ausgehend", ergebnis: "beendet", dauer: 34, aufnahmeStatus: "completed", aufnahmeDauer: 34, createdAt: now }, { id: 2, nummer: "4915112345678", richtung: "ausgehend", ergebnis: "verbunden", mithoerenZustimmung: true, createdAt: now }] };
-      else if (path === "/api/lukas/telefon/rueckrufe") body = [];
+      else if (path === "/api/lukas/telefon/rueckrufe" || path === "/api/lukas/agents") body = [];
       else if (path === "/api/lukas/telefon/telnyx") body = { bereit: true, konfiguriert: true, freigeschaltet: true, nummer: "+49201123456", status: "active", hinweis: "Rufnummer aktiv." };
       else if (path === "/api/lukas/mcp") body = { servers: [
         { id: 1, name: "Kalender", slug: "calendar", url: "https://example.com/mcp", status: "connected", tools: [{ name: "read_calendar", description: "Termine lesen" }], selectedTools: [], riskTier: "R2", enabled: true, authorized: true },
@@ -135,7 +135,7 @@ try {
     assert.equal(await page.locator(".home-speak").evaluate(el => getComputedStyle(el).borderRadius), "50%");
     assert.equal(await page.locator(".home-composer textarea").evaluate(el => getComputedStyle(el).color), "rgb(29, 30, 27)");
     assert.equal(await page.locator(".home-conversation h1").evaluate(el => getComputedStyle(el).color), "rgb(29, 30, 27)");
-    assert.equal(await page.locator(".home-orb, .home-conversation img").count(), 0, "No old black-backed orb remains");
+    assert.equal(await page.locator(".home-orb, .home-conversation img:not(.idee img)").count(), 0, "No old black-backed orb remains");
     const face = page.locator(".home-character .lukas-avatar");
     if (name === "desktop") {
       for (const expression of ["curious", "wink", "happy"]) {
@@ -297,7 +297,11 @@ try {
     }
     await page.locator(phone ? ".chats-blatt" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
     await page.getByRole("heading", { name: "Was hast du vor?" }).waitFor();
-    await page.getByRole("button", { name: "Was ist heute wichtig?", exact: false }).click();
+    // A short phone shows two cards at a time; the next ones are one tap away.
+    const today = page.getByRole("button", { name: "Was ist heute wichtig?", exact: false }), more = page.getByRole("button", { name: "Andere Vorschläge" });
+    assert.equal(await page.locator(".idee").count(), name === "schmal" ? 2 : 3, "As many cards as fit");
+    if (!await today.isVisible()) await more.click();
+    await today.click();
     // A new chat begins with the large bar of the start page.
     const draft = page.getByRole("textbox", { name: "Frage an Lukas" });
     assert.equal(await draft.inputValue(), "Was ist heute wichtig?");

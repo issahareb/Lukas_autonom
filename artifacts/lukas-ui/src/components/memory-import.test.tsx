@@ -79,6 +79,27 @@ describe("ErinnerungsImport", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Modell nicht erreichbar"));
   });
 
+  it("says what a file is when it holds no memories, and offers what can be done with it", async () => {
+    let kind = "anweisung";
+    const calls = serverMock(() => ({ body: { vorschlaege: [], art: kind } }));
+    render(<MemoryImport />);
+    await userEvent.click(screen.getByText("Claude"));
+    const field = () => screen.getByLabelText(/Antwort hier einfügen/), split = () => userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
+    await userEvent.type(field(), "Antworte immer auf Deutsch.");
+    await split();
+    expect(await screen.findByRole("status")).toHaveTextContent(/Anweisung für eine KI, keine Erinnerung/);
+    expect(screen.getByRole("button", { name: "Lukas im Chat geben" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /übernehmen/ })).not.toBeInTheDocument();
+    // Another text begins anew. Whole conversations belong into the prompt above, not into the chat.
+    await userEvent.type(field(), " Und kurz.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    kind = "gespraech";
+    await split();
+    expect(await screen.findByRole("status")).toHaveTextContent(/ganze Gespräche/);
+    expect(screen.queryByRole("button", { name: "Lukas im Chat geben" })).not.toBeInTheDocument();
+    expect(calls.every(call => call.pfad === "/lukas/erinnerungen/vorschau")).toBe(true);
+  });
+
   it("Copies the prompt and says if it does not work", async () => {
     serverMock(() => undefined);
     const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("verboten"));
