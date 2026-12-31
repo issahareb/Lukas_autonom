@@ -17,9 +17,18 @@ struct ChatReactionTests {
         #expect(ChatTurn(question: "Wie spät ist es?").reaction == nil)
     }
 
+    @Test func distinguishesShortDirectRemarksFromAnOrder() {
+        #expect(ChatTurn(question: "Hey Lukas, das hast du richtig gut gemacht!").reaction == .delighted)
+        #expect(ChatTurn(question: "Das hast du falsch gemacht.").reaction == .curious)
+        #expect(ChatTurn(question: "WARUM HAST DU DAS GEMACHT?").reaction == .surprised)
+        #expect(ChatTurn(question: "Danke, das hat geklappt 👍").reaction == .happy)
+        #expect(ChatTurn(question: "Bist du eigentlich dumm?").reaction == .sad)
+        #expect(ChatTurn(question: "Danke, aber das ist immer noch falsch").reaction == nil)
+    }
+
     @Test func doesNotRespondToQuotedSpeechOrKeywords() {
         for question in ["„Du Idiot!“", "Er sagte: Du bist dumm.", "Das war nicht gut gemacht.",
-                         "Übersetze: well done!", "Was bedeutet API?", "HTTP 404", "DANKE\nFÜR NICHTS!!",
+                         "Übersetze: well done!", "Was bedeutet API?", "HTTP 404", "HTTP SERVER ERROR!!", "'Du Idiot!'", "‘well done’", "ÜBERSETZE: DU IDIOT!!", "DANKE\nFÜR NICHTS!!",
                          "https://example.org/danke", "Du bist nicht dumm", "Danke für nichts!",
                          "Wie berechne ich 4!!?", String(repeating: "A", count: 800) + "!!"] {
             #expect(ChatTurn(question: question).reaction == nil)
