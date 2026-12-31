@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export type TokenReceipt = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
+
+/** Some compatible providers include reasoning only in the total. Apply the
+ * budget's conservative attribution once, without changing the raw receipt. */
+export function withHiddenOutput(usage: TokenReceipt, total: unknown): TokenReceipt {
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) return usage;
+  const output = total - usage.eingabe - (usage.cacheLesen ?? 0) - (usage.cacheSchreiben ?? 0);
+  return output > usage.ausgabe ? { ...usage, ausgabe: output } : usage;
+}
+
 /** Native Converse and Anthropic report cache buckets beside fresh input.
  * OpenAI and LiteLLM include them in the prompt total, even if LiteLLM
  * also emits Anthropic aliases. Never add those aliases twice. */
@@ -30,5 +40,6 @@ export function normalizeUsage(usage: any) {
   const cached = (read ?? 0) + (write ?? 0);
   const total = included ? prompt : prompt + cached;
   if (!valid(total) || cached > total) return;
-  return { total, receipt: { eingabe: total - cached, ausgabe: output, cacheLesen: read, cacheSchreiben: write } };
+  const receipt = { eingabe: total - cached, ausgabe: output, cacheLesen: read, cacheSchreiben: write };
+  return { total, receipt: withHiddenOutput(receipt, usage.total_tokens) };
 }

@@ -25,7 +25,7 @@ export const logger = { info() {}, warn() {}, error() {} };
 `);
 await build({
   entryPoints: ["src/lib/ai/model-client.ts"], bundle: true, format: "esm", platform: "node", outfile: out,
-  alias: { "@workspace/integrations-openai-ai": mock },
+  alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": mock },
   plugins: [{ name: "attrappen", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } }],
   logLevel: "silent",
 });

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import ChatGPTPlan from "./pages/chatgpt";
-import Desktop from "./pages/desktop";
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, type ComponentType } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
 import { LanguageProvider, useT } from "@/lib/i18n";
@@ -17,53 +15,56 @@ import { SetupGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
-const Plugins = lazy(() => import("@/pages/plugins"));
-const Chat = lazy(() => import("@/pages/chat"));
-import Memory from "@/pages/memory";
-import Goals from "@/pages/goals";
-import Agents from "@/pages/agents";
-import Diary from "@/pages/diary";
-import Development from "@/pages/development";
-import Studio from "@/pages/studio";
-import Diagnostics from "@/pages/diagnostics";
-import Approvals from "@/pages/approvals";
-import Proposals from "@/pages/proposals";
-import Notifications from "@/pages/notifications";
-import Metrics from "@/pages/metrics";
-import Websites from "@/pages/websites";
-import Wallet from "@/pages/wallet";
-import Skills from "@/pages/skills";
-import CompanyKnowledge from "@/pages/company-knowledge";
-import Settings from "@/pages/settings";
-/*
- * The 3D view comes with 3.js — half a megabyte that no one who just wants to chat should load, so
- * only when the tab opens.
- */
-const loadBrain = () => import("@/pages/brain");
-const Brain = lazy(loadBrain);
-import Mcp from "@/pages/mcp";
-import Phone from "@/pages/phone";
-const loadChat = () => import("@/pages/chat");
-const loadCallEnquiries = () => import("@/pages/call-enquiries");
-const CallEnquiries = lazy(loadCallEnquiries);
 
 /*
- * A page change is a morph: the browser holds the old image until the new page is ready. A reloaded
- * page would show "loads..." and tear the transition — so the parts come in front when idle.
+ * Only the start page comes with the app. Every other page is loaded when somebody goes there, or
+ * before that in a quiet moment: a page change is a morph, and a page that still says "loads..."
+ * would tear it.
  */
+const PAGES: Record<string, () => Promise<{ default: ComponentType }>> = {
+  "/chat": () => import("@/pages/chat"),
+  "/chatgpt": () => import("@/pages/chatgpt"),
+  "/desktop": () => import("@/pages/desktop"),
+  "/memory": () => import("@/pages/memory"),
+  "/goals": () => import("@/pages/goals"),
+  "/agents": () => import("@/pages/agents"),
+  "/diary": () => import("@/pages/diary"),
+  "/studio": () => import("@/pages/studio"),
+  "/development": () => import("@/pages/development"),
+  "/approvals": () => import("@/pages/approvals"),
+  "/meldungen": () => import("@/pages/notifications"),
+  "/proposals": () => import("@/pages/proposals"),
+  "/plugins": () => import("@/pages/plugins"),
+  "/mcp": () => import("@/pages/mcp"),
+  "/telefon": () => import("@/pages/phone"),
+  "/telefonanfragen": () => import("@/pages/call-enquiries"),
+  "/kennzahlen": () => import("@/pages/metrics"),
+  "/websites": () => import("@/pages/websites"),
+  "/wallet": () => import("@/pages/wallet"),
+  "/skills": () => import("@/pages/skills"),
+  "/firmenwissen": () => import("@/pages/company-knowledge"),
+  "/einstellungen": () => import("@/pages/settings"),
+  "/diagnostics": () => import("@/pages/diagnostics"),
+  // Last, because it brings half a megabyte of 3D with it.
+  "/gehirn": () => import("@/pages/brain"),
+};
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+const pages = Object.entries(PAGES).map(([path, load]) => {
+  registerPreloader(`${BASE}${path}`, load);
+  return { path, load, Page: lazy(load) };
+});
+
 function usePreload() {
   useEffect(() => {
-    const los = () => { void loadChat(); void loadCallEnquiries(); void loadBrain(); };
+    let gone = false;
+    // One after the other, so that they never stand in the way of what somebody is doing.
+    const start = async () => { for (const { load } of pages) { if (gone) return; await load().catch(() => {}); } };
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
-    if (w.requestIdleCallback) w.requestIdleCallback(los);
-    else setTimeout(los, 1500);
+    if (w.requestIdleCallback) w.requestIdleCallback(() => void start());
+    else setTimeout(() => void start(), 1500);
+    return () => { gone = true; };
   }, []);
 }
-
-const BASIS = import.meta.env.BASE_URL.replace(/\/$/, "");
-registerPreloader(`${BASIS}/chat`, loadChat);
-registerPreloader(`${BASIS}/telefonanfragen`, loadCallEnquiries);
-registerPreloader(`${BASIS}/gehirn`, loadBrain);
 
 const queryClient = new QueryClient();
 
@@ -77,31 +78,8 @@ function Router() {
       >
       <Switch>
         <Route path="/" component={Dashboard} />
-        <Route path="/chatgpt" component={ChatGPTPlan} />
-        <Route path="/desktop" component={Desktop} />
-        <Route path="/chat" component={Chat} />
-        <Route path="/memory" component={Memory} />
-        <Route path="/gehirn" component={Brain} />
-        <Route path="/goals" component={Goals} />
-        <Route path="/agents" component={Agents} />
-        <Route path="/diary" component={Diary} />
-        <Route path="/studio" component={Studio} />
-        <Route path="/development" component={Development} />
-        <Route path="/approvals" component={Approvals} />
-        <Route path="/meldungen" component={Notifications} />
-        <Route path="/proposals" component={Proposals} />
-        <Route path="/plugins" component={Plugins} />
-        <Route path="/mcp" component={Mcp} />
-        <Route path="/telefon" component={Phone} />
-        <Route path="/telefonanfragen" component={CallEnquiries} />
-        <Route path="/kennzahlen" component={Metrics} />
-        <Route path="/websites" component={Websites} />
-        <Route path="/wallet" component={Wallet} />
+        {pages.map(({ path, Page }) => <Route key={path} path={path} component={Page} />)}
         <Route path="/zugaenge"><Redirect to="/wallet" replace /></Route>
-        <Route path="/skills" component={Skills} />
-        <Route path="/firmenwissen" component={CompanyKnowledge} />
-        <Route path="/einstellungen" component={Settings} />
-        <Route path="/diagnostics" component={Diagnostics} />
         <Route component={NotFound} />
       </Switch>
       </Suspense>

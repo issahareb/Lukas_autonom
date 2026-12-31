@@ -50,7 +50,7 @@ describe("Freigaben", () => {
     withApprovals([{ ...pending, tool: "mcp_call", riskTier: "R2" }]);
     render(<Approvals />);
     await screen.findByText("mcp_call");
-    expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
   it("shows open approval with tool, stage and the real arguments", async () => {
@@ -180,7 +180,7 @@ it("Shows a rejected server response instead of faking a successful decision", a
 describe("English approval controls", () => {
   it.each([
     ["Allow once", "allow"],
-    ["Allow for this task", "allow-auftrag"],
+    ["Always allow in this session", "allow-auftrag"],
     ["Deny", "deny"],
   ])("preserves the action and payload for %s", async (label, action) => {
     const tool = "mcp__office__preview";
@@ -189,7 +189,7 @@ describe("English approval controls", () => {
     expect(await screen.findByText(tool)).toBeInTheDocument();
     expect(screen.getByText("sensitive")).toBeInTheDocument();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
-    await waitFor(() => expect(screen.getByText(/Defaults are up to 30 minutes and 25 calls/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/Holds for this kind of action/)).toBeVisible());
     await userEvent.click(screen.getByRole("button", { name: label }));
     const posts = calls.filter(r => r.init?.method === "POST");
     expect(posts).toHaveLength(1);
@@ -210,7 +210,7 @@ describe("English approval controls", () => {
     render(<LanguageProvider start="en"><Approvals /></LanguageProvider>);
     expect(await screen.findByText(String(tool))).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Allow once" })).toBeVisible());
-    expect(screen.queryByRole("button", { name: "Allow for this task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always allow in this session" })).not.toBeInTheDocument();
     if (riskTier === "R3") expect(screen.getByText("high risk")).toBeInTheDocument();
     expect(calls.some(r => r.init?.method === "POST")).toBe(false);
   });

@@ -130,7 +130,7 @@ export const moveDynamicContextAfterHistory = (m, t) => m.map((x) => x.role === 
     alias: {
       "@workspace/db": attrappe,
       "drizzle-orm": attrappe,
-      "@workspace/integrations-openai-ai": attrappe,
+      "@workspace/integrations-openai-ai/fetch": new URL("../../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": attrappe,
     },
     plugins: [
       {

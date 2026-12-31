@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 // Operators can additionally invalidate grants with a new deployment epoch.
 // This value is fixed per process. Never accept it from a tool or HTTP caller.
 export const APPROVAL_REVISION = createHash("sha256").update(JSON.stringify([
-  "lukas-approval-v2", WALLET_TENANT,
+  "lukas-approval-v3", WALLET_TENANT,
   process.env.LUKAS_POLICY_REVISION?.trim() || "default",
   process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() || "docker",
   process.env.LUKAS_DIRECT_SSH_COMMANDS?.trim().toLowerCase() === "true",

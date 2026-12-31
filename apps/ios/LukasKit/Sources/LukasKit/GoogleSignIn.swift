@@ -36,24 +36,16 @@ public struct GoogleSignIn: Sendable {
         guard client.hasSuffix(end), client.count > end.count, client.utf8.allSatisfy({ Self.isPlain($0) }) else { return nil }
         self.client = client
         scheme = "com.googleusercontent.apps." + client.dropLast(end.count)
-        verifier = Self.random()
-        state = Self.random()
+        verifier = Proof.random()
+        state = Proof.random()
         var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         parts.queryItems = ["client_id": client, "redirect_uri": scheme + ":/oauth2redirect", "response_type": "code", "scope": "openid email profile",
-                            "code_challenge": Self.text(Fingerprint.sha256(verifier)), "code_challenge_method": "S256", "state": state, "nonce": Fingerprint.hex(nonce)]
+                            "code_challenge": Proof.challenge(verifier), "code_challenge_method": "S256", "state": state, "nonce": Fingerprint.hex(nonce)]
             .sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         url = parts.url!
     }
 
-    /// The code in the answer of the browser. "No, thanks" is a cancellation, not an error.
-    func code(in answer: URL) throws -> String {
-        let items = URLComponents(url: answer, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-        guard value("state") == state else { throw LukasError.notLukas }
-        if value("error") == "access_denied" { throw CancellationError() }
-        guard let code = value("code"), !code.isEmpty else { throw LukasError.notLukas }
-        return code
-    }
+    func code(in answer: URL) throws -> String { try Proof.code(in: answer, state: state) }
 
     /// The signed name for the server of Lukas.
     public func token(from answer: URL) async throws -> String {
@@ -76,8 +68,45 @@ public struct GoogleSignIn: Sendable {
     private static func isPlain(_ byte: UInt8) -> Bool {
         (0x30...0x39).contains(byte) || (0x61...0x7A).contains(byte) || byte == 0x2D || byte == 0x2E
     }
-    private static func random() -> String { text(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })) }
+}
+
+/// "Continue with X". The browser returns over the server of Lukas, because X only knows web addresses. The server
+/// trades the code in, and it can do that only with the number that has never left this app.
+public struct XSignIn: Sendable {
+    public let url: URL
+    /// The server sends the browser on to an address that starts like this.
+    public static let scheme = "lukas"
+    public let verifier: String
+    private let state: String
+
+    public init(_ way: LukasCloud.Offer.SignIn.X) {
+        verifier = Proof.random()
+        state = Proof.random()
+        var parts = URLComponents(string: "https://x.com/i/oauth2/authorize")!
+        // The least X lets a sign-in ask for: who it is. No e-mail address, no right to write.
+        parts.queryItems = ["client_id": way.client, "redirect_uri": way.redirect, "response_type": "code", "scope": "tweet.read users.read",
+                            "code_challenge": Proof.challenge(verifier), "code_challenge_method": "S256", "state": state]
+            .sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        url = parts.url!
+    }
+
+    public func code(in answer: URL) throws -> String { try Proof.code(in: answer, state: state) }
+}
+
+/// What ties the answer of a browser to the app that asked (RFC 7636).
+private enum Proof {
+    static func random() -> String { text(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })) }
+    static func challenge(_ verifier: String) -> String { text(Fingerprint.sha256(verifier)) }
     private static func text(_ data: Data) -> String {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    /// "No, thanks" is a cancellation, not an error.
+    static func code(in answer: URL, state: String) throws -> String {
+        let items = URLComponents(url: answer, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        guard value("state") == state else { throw LukasError.notLukas }
+        if value("error") == "access_denied" { throw CancellationError() }
+        guard let code = value("code"), !code.isEmpty else { throw LukasError.notLukas }
+        return code
     }
 }

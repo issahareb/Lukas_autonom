@@ -51,7 +51,7 @@ async function feelTradingResults(since: Date): Promise<string> {
       });
     } else if (pnl < -0.5) {
       await recordEmotion({
-        emotion: "hurt",
+        emotion: "disappointment",
         valence: Math.max(-1, -0.5 - magnitude / 2),
         intensity: magnitude,
         cause: localizedCopy.causeFeelTradingTradingLossClosedTrades(`${Math.abs(pnl).toFixed(2)}`, `${count}`),

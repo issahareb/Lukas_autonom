@@ -123,6 +123,12 @@ public actor DemoLukas: LukasService {
         Task { await self.finish(id) }
         return goal
     }
+    public func answer(goal id: Int, _ answers: [String]) async throws -> Goal {
+        var goal = try target(id), waiting = answers[...]
+        goal.questions = goal.questions?.map { $0.answer.isEmpty ? GoalQuestion(question: $0.question, options: $0.options, answer: waiting.popFirst() ?? "") : $0 }
+        _ = keep(goal)
+        return goal.openQuestions.isEmpty ? try await run(goal: id) : goal
+    }
     public func delete(goal id: Int) async throws { targets.removeAll { $0.id == id }; findings[id] = nil }
 
     private func finish(_ id: Int) async {
@@ -132,6 +138,7 @@ public actor DemoLukas: LukasService {
                      "Demo: this is where the report of the run would be. On your own Lukas the agent really works on it.")
         findings[id, default: []].insert(GoalReport(id: newId(), agent: goal.agent, status: "ok", text: text, createdAt: .now), at: 0)
         goal.running = false; goal.lastRun = .now
+        goal.steps = goal.steps?.map { GoalSection(title: $0.title, agent: $0.agent, status: "done") }
         _ = keep(goal)
     }
     private func target(_ id: Int) throws -> Goal {
@@ -223,6 +230,9 @@ public actor DemoLukas: LukasService {
         yield(.saved(messageId: question))
         yield(.round)
         yield(.model(name: message.choice.model ?? "demo:large", depth: message.choice.model == "demo:small" ? nil : message.choice.depth ?? .medium, ownServer: false))
+        if let place = details[id]?.messages.lastIndex(where: { $0.id == question }) {
+            details[id]?.messages[place].modell = .init(modell: message.choice.model ?? "demo:large", denktiefe: (message.choice.depth ?? .medium).rawValue, auto: message.choice.model == nil)
+        }
         history[id] = []
         var answer: String
         let lower = message.text.lowercased().replacingOccurrences(of: "-", with: " ")
@@ -427,6 +437,7 @@ struct DemoSeed {
     var agents: [Agent] {
         [Agent(id: "konkurrenz", name: t("Marktbeobachter", "Market watcher"), purpose: t("Verfolgt, wie andere Cafés werben.", "Follows how other cafés advertise."), colour: "violett", builtIn: false),
          Agent(id: "rechercheur", name: t("Rechercheur", "Researcher"), purpose: t("Beantwortet eine Frage gründlich und mit Quellen.", "Answers a question thoroughly and with sources."), colour: "graphit", builtIn: true),
+         Agent(id: "analyst", name: t("Datenanalyst", "Data analyst"), purpose: t("Rechnet und vergleicht Zahlen.", "Calculates and compares numbers."), colour: "graphit", builtIn: true),
          Agent(id: "texter", name: t("Texter", "Writer"), purpose: t("Schreibt fertige Texte.", "Writes finished texts."), colour: "graphit", builtIn: true)]
     }
     var goals: [Goal] {
@@ -436,6 +447,13 @@ struct DemoSeed {
          Goal(id: 42, title: t("Konkurrenz im Blick behalten", "Keep an eye on competitors"), description: t("Wie werben andere Cafés im Viertel?", "How do other cafés in the area advertise?"),
               status: "active", progress: t("Zwei Cafés werben neu mit Frühstück am Sonntag", "Two cafés now advertise Sunday breakfast"), doneWhen: "", evidence: "", agent: "konkurrenz",
               plan: .weekly(1, "09:00"), nextRun: ago(-60), lastRun: ago(50)),
+         Goal(id: 44, title: t("Sommerkarte bis Mai fertig", "Summer menu ready by May"), description: t("Acht neue Gerichte mit Preisen, Karte und Ankündigung.", "Eight new dishes with prices, menu and announcement."),
+              status: "active", progress: t("Zwölf Ideen liegen vor, die Preise werden gerechnet", "Twelve ideas are in, prices are being worked out"), doneWhen: t("die Karte ist druckfertig", "the menu is ready to print"), evidence: "", origin: "operator", agent: nil, plan: nil, lastRun: ago(1),
+              steps: [GoalSection(title: t("Ideen und Trends sammeln", "Collect ideas and trends"), agent: "rechercheur", status: "done"),
+                      GoalSection(title: t("Preise ausrechnen", "Work out the prices"), agent: "analyst", status: "open"),
+                      GoalSection(title: t("Texte für die Karte", "Texts for the menu"), agent: "texter", status: "open"),
+                      GoalSection(title: t("Ankündigung vorbereiten", "Prepare the announcement"), agent: nil, status: "open")],
+              questions: [GoalQuestion(question: t("Wie viel darf ein Hauptgericht höchstens kosten?", "What may a main course cost at most?"), options: ["14 €", "17 €", "20 €"], answer: "")]),
          Goal(id: 43, title: t("Neue Lieferanten für Hafermilch finden", "Find new oat milk suppliers"), description: t("Drei Angebote vergleichen.", "Compare three offers."),
               status: "completed", progress: t("Erledigt, spart 38 € im Monat", "Done, saves €38 a month"), doneWhen: "", evidence: "", agent: "rechercheur", plan: nil, lastRun: ago(200))]
     }
@@ -554,7 +572,7 @@ struct DemoSeed {
     func post(id: Int, conversation: Int?) -> Approval {
         let text = t("Halb sieben, die ersten Brote sind im Ofen. Um acht ist die Tür offen.", "Half past six, the first loaves are in the oven. The door opens at eight.")
         return Approval(id: id, conversationId: conversation, tool: "browser_do", riskTier: "R3",
-                 argumentsPreview: "{\"sitzung\":\"Social Media\",\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/cafe\"},{\"art\":\"lade_hoch\",\"datei\":\"" + t("morgens-in-der-kueche.mp4", "morning-in-the-kitchen.mp4")
+                 argumentsPreview: "{\"vorhaben\":\"" + t("Ich veröffentliche das kurze Video aus der Küche mit diesem Text.", "I will publish the short video from the kitchen with this text.") + "\",\"sitzung\":\"Social Media\",\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/cafe\"},{\"art\":\"lade_hoch\",\"datei\":\"" + t("morgens-in-der-kueche.mp4", "morning-in-the-kitchen.mp4")
                     + "\"},{\"art\":\"tippe\",\"text\":\"" + text + "\"},{\"art\":\"klicke\",\"wahl\":\"" + t("Veröffentlichen", "Publish") + "\"}]}",
                  reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: now, decidedAt: nil,
                  expiresAt: now.addingTimeInterval(24 * 3600))
@@ -572,7 +590,7 @@ struct DemoSeed {
     var approvals: [Approval] {
         [post(id: 43, conversation: nil), mail(id: 41, conversation: 2, at: ago(0.2)),
          Approval(id: 42, conversationId: 2, tool: "browser_do", riskTier: "R3",
-                  argumentsPreview: "{\"sitzung\":\"" + t("Bestellung", "Order") + "\",\"zahlung\":{\"karte\":1,\"haendler\":\"example.com\",\"betrag\":38.9,\"waehrung\":\"EUR\"},\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/warenkorb\"},{\"art\":\"klicke\",\"wahl\":\"" + t("Zahlungspflichtig bestellen", "Place order") + "\"}]}",
+                  argumentsPreview: "{\"vorhaben\":\"" + t("Ich bestelle die Servietten, die du im Warenkorb hast.", "I will order the napkins you have in the basket.") + "\",\"sitzung\":\"" + t("Bestellung", "Order") + "\",\"zahlung\":{\"karte\":1,\"haendler\":\"example.com\",\"betrag\":38.9,\"waehrung\":\"EUR\"},\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/warenkorb\"},{\"art\":\"klicke\",\"wahl\":\"" + t("Zahlungspflichtig bestellen", "Place order") + "\"}]}",
                   reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: ago(0.4), decidedAt: nil,
                   expiresAt: now.addingTimeInterval(3600))]
     }

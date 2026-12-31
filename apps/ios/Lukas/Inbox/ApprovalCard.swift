@@ -20,21 +20,29 @@ struct ApprovalCard: View {
             HStack(alignment: .top, spacing: 12) {
                 RowSymbol(name: ToolLabels.symbol(approval.tool))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(ToolLabels.label(approval.tool, .request, language: language)).font(.headline).foregroundStyle(.ink)
-                    if let target = preview.target { Text(target).font(.subheadline).foregroundStyle(.muted).lineLimit(2) }
+                    // His own sentence first: what he is about to do and why. The kind of action comes below it.
+                    let label = ToolLabels.label(approval.tool, .request, language: language), target = preview.target ?? approval.seite
+                    Text(preview.intent ?? label).font(.headline).foregroundStyle(.ink).fixedSize(horizontal: false, vertical: true)
+                    if let line = preview.intent == nil ? target : [label, target].compactMap({ $0 }).joined(separator: " · ") {
+                        Text(line).font(.subheadline).foregroundStyle(.muted).lineLimit(2)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)
             if let reason = approval.reason, !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.ink) }
+            if preview.isBrowserPlan, approval.heikel == true {
+                Label(t("Look closely: money, sign-in, sending or deleting", "Genau hinsehen: Geld, Anmeldung, Absenden oder Löschen"), systemImage: "exclamationmark.shield")
+                    .font(.footnote.weight(.medium)).foregroundStyle(.ink)
+            }
             PreviewFields(preview: preview)
             if preview.text == nil {
-                DisclosureGroup(t("Original text", "Originaltext"), isExpanded: $showsOriginal) {
+                DisclosureGroup(t("All details", "Alle Einzelheiten"), isExpanded: $showsOriginal) {
                     Text(approval.argumentsPreview).font(.system(.caption, design: .monospaced)).foregroundStyle(.muted).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                 }
                 .font(.footnote).tint(.muted).foregroundStyle(.muted)
             }
-            buttons
+            buttons.environment(\.highlightApproval, !isDeciding && !isBusy)
             Text(t("Valid until \(approval.expiresAt.full)", "Gültig bis \(approval.expiresAt.full)")).font(.caption).foregroundStyle(.muted)
         }
         .padding(18).cardSurface()
@@ -48,11 +56,16 @@ struct ApprovalCard: View {
                 if isDeciding || isBusy { ProgressView().tint(.onAction) } else { Text(t("Allow", "Erlauben")) }
             }
             .buttonStyle(.actionWide).accessibilityIdentifier("allow")
-            HStack(spacing: 9) {
-                Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
-                if approval.offersTaskGrant {
-                    Button(t("For the whole task", "Für den ganzen Auftrag")) { act(.task) }.buttonStyle(.quietWide)
-                }
+            if approval.offersTaskGrant {
+                Button(t("Always allow in this session", "Für diese Sitzung immer erlauben")) { act(.task) }.buttonStyle(.quietWide).accessibilityIdentifier("allow-session")
+            }
+            Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
+            if approval.offersTaskGrant {
+                Text(approval.seite.map { t("“Always” holds in this conversation for \($0). Lukas still asks each time before buying, sending, deleting or signing in.",
+                                            "„Immer“ gilt in diesem Gespräch für \($0). Kaufen, Absenden, Löschen und Anmelden fragt Lukas weiter einzeln.") }
+                     ?? t("“Always” holds for this kind of action in this conversation. Lukas still asks each time about money, contracts, sending and deleting.",
+                          "„Immer“ gilt für diese Art von Aktion in diesem Gespräch. Geld, Verträge, Absenden und Löschen fragt Lukas weiter einzeln."))
+                    .font(.footnote).foregroundStyle(.muted).lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.8)
@@ -144,5 +157,46 @@ private struct LongText: View {
         }
         .padding(13).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Only a pending, enabled decision draws a moving edge. The overlay never handles touches.
+struct ApprovalEdge: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var enabled
+    var pending = true
+
+    var body: some View {
+        Group {
+            if pending && enabled && phase == .active {
+                if still {
+                    Capsule().strokeBorder(Color.glow.opacity(0.7), lineWidth: 1.5)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 24)) { clock in
+                        let time = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2) / 3.2
+                        let pulse = 0.58 + 0.29 * sin(time * 2 * Double.pi)
+                        Capsule().strokeBorder(Color.glow.opacity(pulse), lineWidth: 1.5)
+                            .shadow(color: Color.glow.opacity(pulse * 0.65), radius: 5)
+                            .overlay {
+                                Canvas { context, size in
+                                    let path = Capsule().path(in: CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1))
+                                    for index in 0..<18 {
+                                        let end = (CGFloat(time) + 1 - CGFloat(index) * 0.01).truncatingRemainder(dividingBy: 1)
+                                        let tint = index == 0 ? Color.white : Color.glow.opacity(1 - Double(index) / 18)
+                                        let style = StrokeStyle(lineWidth: 2, lineCap: .round)
+                                        context.stroke(path.trimmedPath(from: max(0, end - 0.01), to: end), with: .color(tint), style: style)
+                                        if end < 0.01 {
+                                            context.stroke(path.trimmedPath(from: end + 0.99, to: 1), with: .color(tint), style: style)
+                                        }
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

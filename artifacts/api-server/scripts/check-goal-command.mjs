@@ -38,7 +38,8 @@ for (const [text, title, plan, agent = null] of [
   assert.equal(command.language, /goal/i.test(text.slice(0, 7)) ? "en" : "de");
 }
 for (const no of ["/zieler x", "Mein /ziel ist x", "ziel x", "/goals", "", 5, undefined, null]) assert.equal(parseGoalCommand(no), null, String(no));
-assert.equal(parseGoalCommand("/ziel " + "x".repeat(500)).title.length, 200);
+// Every word is kept here. The short name comes later and never ends inside a word.
+assert.equal(parseGoalCommand("/ziel " + "x".repeat(500)).title.length, 500);
 assert.deepEqual(readRhythm("a täglich b"), { rest: "a   b", plan: day() });
 // Long runs of blanks and marks are read once, not once more from each of them.
 assert.equal(parseGoalCommand("/ziel  \t , – Rechnungen \n prüfen \t . ;:– ").title, "Rechnungen prüfen.");
@@ -54,5 +55,6 @@ for (const no of ["/agent texter", "/agent", "agent texter x", "/agenten texter 
   assert.equal(parseAgentCommand(no), null, String(no));
   assert.equal(agentGuidance(no), "");
 }
-assert.match(agentGuidance("/agent texter Schreib"), /„texter“[\s\S]*ask_subagent/);
+assert.match(agentGuidance("/agent texter Schreib"), /hinter \/agent[\s\S]*ask_subagent/);
+assert.doesNotMatch(agentGuidance("/agent texter Schreib"), /texter/, "His words stay out of the system prompt");
 console.log("OK — commands for goals and agents.");

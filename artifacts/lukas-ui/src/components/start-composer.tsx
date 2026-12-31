@@ -7,6 +7,7 @@ import type { LukasMood } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
 import type { useVoiceSession } from "@/hooks/use-voice-session";
 import { useCommandList } from "@/components/command-list";
+import type { Expression } from "@/lib/expression";
 import { useT } from "@/lib/i18n";
 
 const idleFaces = [
@@ -55,7 +56,7 @@ export function voiceMood(voice: ReturnType<typeof useVoiceSession>): LukasMood 
 }
 
 /** The first message of a conversation: Lukas looks over the bar, one button on the right does the next thing. */
-export function StartComposer({ value, onChange, onSend, onAttach, voice, disabled = false, placeholder, field }: {
+export function StartComposer({ value, onChange, onSend, onAttach, voice, disabled = false, placeholder, field, feeling, onComfort }: {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
@@ -64,13 +65,18 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
   disabled?: boolean;
   placeholder?: string;
   field?: RefObject<HTMLTextAreaElement | null>;
+  /** The face of his mood. Without one he is in good spirits. */
+  feeling?: Expression;
+  onComfort?: () => void;
 }) {
   const t = useT();
   const own = useRef<HTMLTextAreaElement>(null);
   const input = field ?? own;
   const chooser = useRef<HTMLInputElement>(null);
   const mood = voiceMood(voice);
-  const expression = useIdleFace(mood);
+  const idle = useIdleFace(mood);
+  const isDown = feeling === "sad" || feeling === "frustrated";
+  const expression = mood === "idle" && isDown ? feeling : idle;
   const connecting = voice.status === "verbindet";
   const commands = useCommandList(value, onChange, !disabled);
   const lastLine = voice.zeilen[voice.zeilen.length - 1];
@@ -82,7 +88,7 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
   }, [value, input]);
   return <div className="start-leiste">
     <div className="start-platz">
-    <LukasPeek mood={mood} expression={expression}
+    <LukasPeek mood={mood} expression={expression} feeling={isDown ? feeling : "happy"} onComfort={onComfort}
       label={mood === "speaking" ? t("Lukas is speaking") : mood === "listening" ? t("Lukas is listening") : mood === "thinking" ? t("Lukas is connecting") : t("Lukas is waiting")} />
     {commands.list}
     <div className="home-composer">

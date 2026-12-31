@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { BrowserGuard } from "./browser-plan";
 import { libBrowserMessages as localizedCopy } from "../locales/de";
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
 import { sshExec, shQuote } from "./code-sandbox";
@@ -234,6 +235,8 @@ export type OperationResult = {
   fehler?: string;
   url?: string;
   titel?: string;
+  /** A step was left out because the person decides about it alone. Everything before it ran. */
+  einzeln?: boolean;
   schritte?: Array<{ nummer: number; art: string; ok: boolean; info: string }>;
   felder?: string[];
   text?: string;
@@ -251,6 +254,7 @@ export async function operatePage(
   steps: Step[],
   access?: Record<string, string>,
   wallet?: Record<string, WalletValue>,
+  guard?: BrowserGuard,
 ): Promise<OperationResult> {
   if (!Array.isArray(steps) || steps.length === 0) {
     return { ok: false, fehler: localizedCopy.fehlerOperatePageNoStepSpecified };
@@ -258,7 +262,8 @@ export async function operatePage(
   if (steps.length > 40) {
     return { ok: false, fehler: localizedCopy.fehlerOperatePageMoreThanStepsOncePart };
   }
-  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access, ...(wallet && Object.keys(wallet).length ? { tresor: wallet } : {}) });
+  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access, ...(wallet && Object.keys(wallet).length ? { tresor: wallet } : {}), ...(guard ? { schutz: guard } : {}) });
+  if (guard) return { ok: false, fehler: "Guarded browsing requires the isolated browser service." };
   await ensureBrowser();
 
   const store = await sshExec(

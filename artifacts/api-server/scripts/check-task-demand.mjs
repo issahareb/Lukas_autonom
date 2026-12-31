@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(process.cwd(), ".demand-check-"));
 const entry = join(dir, "entry.ts"), core = "../../../lib/lukas-core/src/model/";
 writeFileSync(entry, `export * from "${core}task-demand";
 export { ModelSteps } from "${core}escalation";
-export { routeLukasModel, demandOf } from "${core}model-router";`);
+export { routeLukasModel, demandOf, factSelectionRoute } from "${core}model-router";`);
 let m;
 try {
   await build({ entryPoints: [entry], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent", packages: "external",
@@ -80,6 +80,24 @@ for (const text of ["Wie viel Umsatz brauchen wir, und welche Strategie empfiehl
 assert.notEqual(demand("Wie erstelle ich eine App?").level, "top");
 assert.equal(demand("Was kostet es, eine App entwickeln zu lassen?").level, "small");
 
+// Same intent with different business vocabulary should not select a code model.
+expect("medium", ["text"], ["Erstelle eine Tabelle mit meinen Ausgaben.", "Erstelle eine Liste mit meinen Ausgaben.",
+  "Schreibe mir ein Gedicht über meinen Job.", "Schreibe mir ein Gedicht über meinen Beruf.", "Prüfe, wie viele Zeilen die Datei hat."]);
+expect("small", ["data", "question"], ["Wie hoch sind meine Ausgaben heute?", "Wie hoch sind meine Ausgaben laut Export?",
+  "Wie viele Zeilen hat die Datei?", "Erkläre kurz die Spalte Umsatz.", "Erkläre kurz den Umsatz.", "Zeige mir den Import von gestern.",
+  "Welche Termine habe ich heute?", "Wie hoch ist der Umsatz in der Tabelle?", "Show my last import", "How much revenue is in the export?"]);
+expect("large", ["code"], ["Schreibe einen Python-Test für die API.", "Erstelle eine Tabelle in SQL.",
+  "import pandas as pd", "from os import path", "import { x } from './x'", "export default 42", "Behebe den Fehler im Cron-Job"]);
+expect("large", ["analysis"], ["Analysiere die Risiken des Vertrages ausführlich."]);
+
+expect("small", ["data"], ["Extrahiere nur den Betrag aus der Tabelle.", "Lies nur das Datum aus dem Export.",
+  "Extract only the amount from the receipt."]);
+expect("medium", ["text"], ["Let me know why this happened", "Write a return policy."]);
+expect("large", ["code"], ["function read() {}", "const total = 3", "let x: number = 4"]);
+assert.equal(demand("Extrahiere nur den Preis und analysiere die Kosten.").profile, "reasoning");
+assert.equal(demand("Lies nur den Status aus der Tabelle.", {stuck:true}).profile, "reasoning");
+assert.equal(demand("Lies nur den Status aus der Tabelle.", {usedTools:["execute_command"]}).profile, "code");
+
 // The work itself says more than the wording.
 assert.equal(demand("Hallo", { usedTools: ["execute_command"] }).profile, "code");
 assert.equal(demand("ok", { usedTools: ["email_send"] }).kind, "effect");
@@ -108,6 +126,20 @@ r = steps.next(() => large, { schwer: false, fehlrunden: 2, runde: 4 });
 assert.deepEqual([r.raised, r.difficulty.fehlrunden], [false, 2], "nothing larger to go to: the cause counts at once");
 r = new m.ModelSteps().next(routes, { schwer: true, fehlrunden: 0, runde: 1 });
 assert.deepEqual([r.raised, r.difficulty.schwer], [false, true], "a top task asks right at the start");
+
+// A narrow child can save tokens without downgrading the parent or moving data.
+assert.equal(m.factSelectionRoute().model, "gpt-6-luna");
+assert.equal(m.factSelectionRoute("code").profile, "code");
+assert.equal(m.factSelectionRoute("reasoning").profile, "reasoning");
+process.env.LUKAS_MODEL_GENERAL = "openai:gpt-6.1-terra";
+assert.equal(m.factSelectionRoute().profile, "general");
+delete process.env.LUKAS_MODEL_GENERAL;
+process.env.LUKAS_ROUTE_POLICY = JSON.stringify({ unteragent: ["openai:gpt-6.1-terra"] });
+assert.equal(m.factSelectionRoute().profile, "general");
+delete process.env.LUKAS_ROUTE_POLICY;
+process.env.LUKAS_MODEL_FAST = "openai:gpt-6.3-astra";
+assert.equal(m.factSelectionRoute().profile, "general");
+delete process.env.LUKAS_MODEL_FAST;
 
 // The router uses the calculation.
 const route = (userText, more = {}) => m.routeLukasModel({ userText, ...more });

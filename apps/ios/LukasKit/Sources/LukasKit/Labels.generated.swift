@@ -111,7 +111,8 @@ extension ToolLabels {
         "plan": ("Zeitplan", "Schedule"),
         "zeitzone": ("Zeitzone", "Time zone"),
         "sitzung": ("Browsersitzung", "Browser session"),
-        "schritte": ("Schritte im Browser", "Steps in the browser"),
+        "schritte": ("Das macht Lukas im Browser", "What Lukas does in the browser"),
+        "vorhaben": ("Vorhaben", "Intention"),
         "adresse": ("Adresse aus der Wallet", "Address from the wallet"),
     ]
     static let steps: [String: String] = [
@@ -123,5 +124,7 @@ extension ToolLabels {
         "Lädt hoch": "Uploads",
         "Scrollt": "Scrolls",
         "Wartet auf": "Waits for",
+        "Wartet, bis die Seite fertig ist": "Waits until the page is ready",
+        "Sieht sich die Seite weiter unten an": "Looks further down the page",
     ]
 }

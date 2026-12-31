@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import pg from "pg";
+import { communitySchema } from "./community-schema";
+import { pooling } from "./portfolio";
 
 export type Db = Pick<pg.Pool, "query">;
 
@@ -17,15 +19,31 @@ CREATE TABLE IF NOT EXISTS accounts (
   stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ai_scope text, ADD COLUMN IF NOT EXISTS ai_allowed_at timestamptz;
 CREATE TABLE IF NOT EXISTS identities (
-  provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
+  provider text NOT NULL CHECK (provider IN ('apple','google','x','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (provider, subject));
+ALTER TABLE identities DROP CONSTRAINT IF EXISTS identities_provider_check, ADD CONSTRAINT identities_provider_check CHECK (provider IN ('apple','google','x','email'));
 CREATE INDEX IF NOT EXISTS identities_account ON identities(account_id);
 CREATE TABLE IF NOT EXISTS sessions (
   digest text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+-- Keys of AI providers that people brought along, encrypted with LUKAS_CLOUD_SECRET (keys.ts).
+CREATE TABLE IF NOT EXISTS own_keys (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, provider text NOT NULL CHECK (provider IN ('openai','anthropic')),
+  sealed text NOT NULL, hint text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (account_id, provider));
+CREATE TABLE IF NOT EXISTS ide_runs (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
+  until_at timestamptz NOT NULL DEFAULT now()+interval '3 minutes', cancelled boolean NOT NULL DEFAULT false,
+  PRIMARY KEY(account_id,request_id));
+-- Phones that want notifications (push.ts). follow_id: the conversation whose answer somebody waits for with a closed app.
+CREATE TABLE IF NOT EXISTS devices (
+  token text PRIMARY KEY, digest text NOT NULL UNIQUE, language text NOT NULL, account_id uuid REFERENCES accounts ON DELETE CASCADE,
+  follow_id int, follow_after int NOT NULL DEFAULT 0, follow_since timestamptz, sent int NOT NULL DEFAULT 0, sent_since timestamptz NOT NULL DEFAULT now(), seen_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS devices_account ON devices(account_id);
+CREATE INDEX IF NOT EXISTS devices_follow ON devices(follow_id) WHERE follow_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS nonces (digest text PRIMARY KEY, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS codes (
   email text PRIMARY KEY, digest text NOT NULL, attempts int NOT NULL DEFAULT 0, sent int NOT NULL DEFAULT 1,
@@ -43,6 +61,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('user','assistant')), content text NOT NULL, steps jsonb NOT NULL DEFAULT '[]',
   tip text, rating boolean, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS modell jsonb;
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS messages_place ON messages(id, conversation_id);
 CREATE TABLE IF NOT EXISTS files (
@@ -50,6 +69,26 @@ CREATE TABLE IF NOT EXISTS files (
   message_id int REFERENCES messages ON DELETE CASCADE, filename text NOT NULL, mime_type text NOT NULL,
   size_bytes int NOT NULL, data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS files_conversation ON files(conversation_id);
+CREATE TABLE IF NOT EXISTS learned_skills (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, keywords text[] NOT NULL, items text[] NOT NULL, trace text[] NOT NULL DEFAULT '{}',
+  shared_title text NOT NULL, shared_items text[] NOT NULL, imported boolean NOT NULL DEFAULT false,
+  source int REFERENCES messages ON DELETE SET NULL, note text NOT NULL DEFAULT '' CHECK (length(note)<=600),
+  saved_at timestamptz NOT NULL DEFAULT now(),
+  scope text NOT NULL DEFAULT 'private' CHECK (scope IN ('private','link','public')), token uuid UNIQUE,
+  CHECK ((scope='private')=(token IS NULL)), UNIQUE(account_id,source));
+ALTER TABLE learned_skills ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS learned_title ON learned_skills(account_id,lower(title));
+CREATE INDEX IF NOT EXISTS learned_gallery ON learned_skills(saved_at DESC) WHERE scope='public';
+CREATE TABLE IF NOT EXISTS skill_uses (
+  message int PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+  skill uuid NOT NULL REFERENCES learned_skills ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS skill_uses_by_skill ON skill_uses(skill);
+CREATE TABLE IF NOT EXISTS learning_drafts (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  message int NOT NULL REFERENCES messages ON DELETE CASCADE,
+  proof uuid UNIQUE NOT NULL, fingerprint text NOT NULL, draft jsonb, expires_at timestamptz NOT NULL,
+  PRIMARY KEY(account_id,message));
 CREATE TABLE IF NOT EXISTS facts (
   id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -150,6 +189,8 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
     // Two starting instances must not create the same table at once.
     await client.query("SELECT pg_advisory_xact_lock(726513901)");
     await client.query(SCHEMA);
+    pooling();
+    await client.query(communitySchema);
   });
   return pool;
 }
@@ -169,11 +210,19 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
+  // The app comes by whenever it starts. A phone that stays away for so long no longer has it.
+  await db.query("DELETE FROM devices WHERE seen_at<now()-interval '90 days'");
+  await db.query("UPDATE devices SET follow_id=NULL WHERE follow_since<now()-interval '1 hour'");
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  await db.query("DELETE FROM referral_codes WHERE expires_at<now()");
+  await db.query("DELETE FROM recommendations WHERE accepted_at<now()-interval '61 days'");
+  await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
+  await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

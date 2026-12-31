@@ -133,7 +133,7 @@ await build({
   alias: {
     "@workspace/db": mock,
     "drizzle-orm": mock,
-    "@workspace/integrations-openai-ai": mock,
+    "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": mock,
   },
   plugins: [
     {

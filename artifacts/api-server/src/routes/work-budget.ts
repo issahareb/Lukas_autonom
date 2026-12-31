@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from "express";
 import { z } from "zod";
-import { BudgetInputError, MAXIMUM_MONTHLY_USD } from "@workspace/lukas-core/usage/work-budget";
+import { BudgetInputError, MAXIMUM_MONTHLY_TOKENS, MAXIMUM_MONTHLY_USD } from "@workspace/lukas-core/usage/work-budget";
 import { routesWorkBudgetMessages as localizedCopy } from "../locales/de";
 import { logger } from "../lib/logger";
 import { changeWorkBudget, workBudgetOverview } from "../lib/work-budget";
@@ -13,6 +13,7 @@ const price = z.number().finite().min(0).max(10_000);
 const input = z.strictObject({
   monthlyUsd: z.number().finite().min(0).max(MAXIMUM_MONTHLY_USD).nullable(),
   dailyUsd: z.number().finite().min(0).max(MAXIMUM_MONTHLY_USD).nullable().optional(),
+  monthlyTokens: z.number().int().min(0).max(MAXIMUM_MONTHLY_TOKENS).nullable().optional(),
   rates: z.record(z.string().regex(/^[a-z]+:\S{1,200}$/), z.strictObject({ inputUsd: price, outputUsd: price })).optional(),
 });
 

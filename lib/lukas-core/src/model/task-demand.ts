@@ -35,10 +35,15 @@ const BASE: Record<TaskKind, number> = { chat: 0, question: 1, data: 1, web: 1, 
 /** From this round on a "quick" task was evidently not quick. */
 export const LONGER_THAN_EXPECTED = 7;
 
-const TECH = /\b(typescript|javascript|python|react|npm|pnpm|github|repository|docker|stacktrace|nginx|caddy|systemd|ssh|sql|commit|pull request|merge|refactor|regex|json|yaml|bash|shell|cli|migration|cron|async|await|webpack|vite|eslint|tsc|code|api|endpoint|bug|fehler|build|deploy|server|vps|funktion|klasse|datei|branch|repo|git|node|test|tests|skript|script|logik|spalte|tabelle|container|job)\b/i;
+const TECH = /\b(typescript|javascript|python|react|npm|pnpm|github|repository|docker|stacktrace|nginx|caddy|systemd|ssh|sql|commit|pull request|merge|refactor|regex|json|yaml|bash|shell|cli|migration|cron|async|await|webpack|vite|eslint|tsc|code|api|endpoint|bug|fehler|build|deploy|server|vps|funktion|klasse|branch|repo|git|node|test|tests|skript|script|logik|container)\b/i;
 const CODE_ACTION = /\b(schreib|schreibe|baue?|bauen|implement|programmier|debugg?e?|fix|behebe?|beheben|analysier|pruef|teste?n?|aendere?|refactor|deploye?|installier|erstell|setz|konfigurier|mock|erklaer|indexier|optimier)\w*/i;
 const CODE_PROBLEM = /\b(stacktrace|konflikt|conflict|error|exception|rejection|failed|fehlschlag)\b|schlaegt fehl|schlagen fehl|wirft|(?:startet|laeuft|funktioniert) nicht/i;
-const CODE_SYNTAX = /(=>|;\s*$|\{\s*$|\bconst\b|\blet\b|\bfunction\b|\bimport\b|\bexport\b|\breturn\b|`{3}|\bSELECT\b.*\bFROM\b|\.(ts|tsx|js|jsx|mjs|py|sh|sql|go|rs|java|css|html)\b|[A-Za-z]+Error\b|\bexit code\b|\bmodule not found\b)/im;
+// Short read-only extraction can be a step of a larger delegated job. Never
+// let extraction vocabulary mask analysis, a second instruction or an effect.
+const ONLY_FIELDS = /^(?:bitte\s+)?(?:extrahiere?|lies|ermittle|extract|read)\s+(?:nur|ausschliesslich|only)\s+(?:die |den |das |the )?(?:anzahl|datum|betrag|summe|status|preis|name|titel|nummer|date|amount|total|price|title|number)\b[^.!?;\n]{0,135}[.!?]?$/i;
+// Business words such as job, file, column and import also occur in plain lookups.
+const MODULE_LINE = /^\s*(?:from\s+[\w.]+\s+import\s+|import\s+[\w.]+(?:\s+as\s+\w+)?\s*;?\s*$)/m;
+const CODE_SYNTAX = /(=>|;\s*$|\{\s*$|\b(?:const|let|var)\s+[\w$]+\s*[:=]|\bfunction\s*[\w$]*\s*\(|\bimport\s*(?:[({*'"]|\w+\s+from\b)|\bexport\s+(?:default\b|type\b|class\b|interface\b|async\b|enum\b|[{*])|^\s*return\s+(?:[({["\x27]|[\w$]+(?:\(|\.\w+))|`{3}|\bSELECT\b.*\bFROM\b|\.(ts|tsx|js|jsx|mjs|py|sh|sql|go|rs|java|css|html)\b|[A-Za-z]+Error\b|\bexit code\b|\bmodule not found\b)/im;
 /** "Program me a snake game", "kannst du mir einen Rechner programmieren": programming, whatever it becomes. */
 const PROGRAMMING = /\b(?:programmier(?:e|en|t)?\s+(?:mir|uns|bitte|mal|doch|ein|eine|einen|das|den|die|mein\w*|unser\w*)\b|(?:ein|eine|einen|das|den|die|mein\w*|unser\w*)\s+(?:\S+\s+){1,6}programmier(?:en|t|st)?\b|(?:program|code)\s+(?:me|us|a|an|the|my|our)\b)/i;
 const REVIEW = /\b(?:pruef|check|review|audit|bewert|kontrollier)\w*\b[^.!?\n]{0,60}(?:vertr(?:a|ae)g|risik|recht|\bagb\b|datenschutz|sicherheit|bilanz|jahresabschluss|web-?seite|website|konkurren|wettbewerb|contract|risks?\b|security|legal|competitor)/i;
@@ -85,7 +90,9 @@ function kindOf(text: string): TaskKind {
   if (text.length > 12000) return "long";
   if (DEFINITION.test(text)) return "chat";
   if (text.length < 160 && THANKS.test(text) && !CODE_ACTION.test(text) && !text.includes("?")) return "chat";
-  if (CODE_SYNTAX.test(text) || (TECH.test(text) && (CODE_ACTION.test(text) || CODE_PROBLEM.test(text)))) return "code";
+  if (MODULE_LINE.test(text) || CODE_SYNTAX.test(text) || (TECH.test(text) && (CODE_ACTION.test(text) || CODE_PROBLEM.test(text)))) return "code";
+  if (ONLY_FIELDS.test(text) && !/\b(?:und|oder|dann|danach|and|or|then)\b/i.test(text) &&
+      !WANTS_MORE.test(text) && !CHANGES.test(text) && !COMPLEX.test(text) && !REVIEW.test(text)) return "data";
   const found = lookup(text);
   if (found) return found;
   if ((PRODUCT.test(text) || PROGRAMMING.test(text)) && !HOW_QUESTION.test(text)) return "code";

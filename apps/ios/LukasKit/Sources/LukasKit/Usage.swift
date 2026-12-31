@@ -47,6 +47,13 @@ public struct UsageToday: Decodable, Equatable, Sendable {
         public var tokens: Int
         public var cachedPercent: Double?
         public var unpriced: Int
+        public struct Breakdown: Decodable, Equatable, Sendable {
+            public var tokenUsd: Double
+            public var searchUsd: Double
+            public var searches: Int
+            public var otherUsd: Double
+        }
+        public var breakdown: Breakdown?
     }
     public struct Job: Decodable, Equatable, Identifiable, Sendable {
         public var id: String

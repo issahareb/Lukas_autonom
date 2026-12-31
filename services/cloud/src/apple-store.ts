@@ -92,12 +92,17 @@ export class AppleStore {
         if (!before.account_id && owner) await client.query("UPDATE purchases SET account_id=$2 WHERE original_id=$1", [original, owner]);
         return;
       }
+      // A signed restore preserves the original transaction date. A missing price,
+      // sandbox receipt or free trial cannot activate a referral.
+      const first = Number(transaction.originalPurchaseDate);
+      const paid = transaction.environment === "Production" && Number(transaction.price)>0 &&
+        Number.isSafeInteger(first) && first>0 && first<=Number(transaction.signedDate) ? new Date(first) : null;
       await client.query(
-        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at,first_paid_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          ON CONFLICT (original_id) DO UPDATE SET account_id=excluded.account_id, product=excluded.product, plan=excluded.plan, expires_at=excluded.expires_at,
-           revoked_at=excluded.revoked_at, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at`,
+           revoked_at=excluded.revoked_at, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
         [original, owner, transaction.productId, plan, transaction.environment, new Date(ends), revoked && new Date(revoked),
-          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate))]);
+          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid]);
     });
   }
 

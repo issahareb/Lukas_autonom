@@ -100,3 +100,15 @@ it("names missing prices, own models and an unreachable server honestly", async 
 it("writes durations short", () => {
   expect([duration(54, true), duration(3725, true), duration(59), duration(7020), duration(200_000), duration(-5, true)]).toEqual(["0:54", "1:02:05", "0min", "1h 57min", "2d 7h", "0:00"]);
 });
+
+it("splits search fees from token estimates and legacy totals", async () => {
+  serve(() => limits({today:{...limits().today,usd:0.456,breakdown:{
+    tokenUsd:0.426,searchUsd:0.03,searches:3,otherUsd:0,
+  }}}));
+  render(<TodayPanel />);
+  await userEvent.click(await screen.findByText("Kosten aufschlüsseln"));
+  expect(screen.getByText("0,46 $")).toBeInTheDocument();
+  expect(screen.getByText(/Geschätzte Tokenkosten/)).toHaveTextContent("0,43 $");
+  expect(screen.getByText(/Erfasste Websuchen/)).toHaveTextContent("(3) · 0,03 $");
+  expect(screen.queryByText(/Sammelbelege/)).toBeNull();
+});

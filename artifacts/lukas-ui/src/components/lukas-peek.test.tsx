@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { act, render, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReaction } from "@/hooks/use-reaction";
+import { strokeSense, tapAnswer } from "@/hooks/use-touch";
 import { LukasPeek } from "./lukas-peek";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} })); });
@@ -55,5 +56,23 @@ describe("Lukas at the message bar", () => {
     expect(after("du idiot")).toBe("sad");
     wait(16 * 60_000);
     expect(after("du idiot")).toBe("sad");
+  });
+  it("does not laugh when somebody taps him while he is hurt", () => {
+    for (let turn = 0; turn < 8; turn++) {
+      expect(tapAnswer("sad", turn)).toEqual({ face: "sad", gesture: "lean" });
+      expect(tapAnswer("frustrated", turn).face).toBe("frustrated");
+      expect(["delighted", "wink", "surprised"]).toContain(tapAnswer("happy", turn).face);
+    }
+    const { container } = render(<LukasPeek mood="idle" expression="sad" feeling="sad" />);
+    fireEvent.click(container.querySelector(".lukas-peek-head")!);
+    expect(container.querySelector("[data-gesture=lean] [data-expression=sad]")).not.toBeNull();
+    wait(1300); expect(container.querySelector("[data-gesture]")).toBeNull();
+  });
+  it("feels a hand that goes back and forth, and nothing that only passes by", () => {
+    const passing = strokeSense();
+    for (let i = 0; i <= 20; i++) expect(passing(i / 20, i * 16)).toBe(false);
+    const hand = strokeSense(), felt = [0, .3, 0, .3, 0].map((x, i) => hand(x, i * 200));
+    expect(felt).toEqual([false, false, false, true, true]);
+    expect(hand(.3, 9000)).toBe(false);
   });
 });

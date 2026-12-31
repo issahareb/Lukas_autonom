@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, cre
 vi.mock('@workspace/api-client-react', () => ({
   useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z',unread:state.unread},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
   useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages,laeuft:state.running}:undefined}),
+  useGetAgents: () => ({data:[{id:'texter',name:'Texter',purpose:'Schreibt Texte',builtIn:true}]}),
   useCreateAnthropicConversation: () => ({mutateAsync:state.create,isPending:false}),
   useSeeAnthropicConversation: () => ({mutateAsync:state.see}),
   useDeleteAnthropicConversation: () => ({mutateAsync:vi.fn()}),
@@ -35,7 +36,7 @@ beforeEach(()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     if(String(url).endsWith('/attachments/51') && init?.method==='POST'){
       const file=(init.body as FormData).get("files") as File;
-      const video=file.name==="clip.MOV";
+      const video=file.name==="clip.MOV" || file.name==="lukas-media.mp4";
       return Response.json([{id:88,filename:file.name,mimeType:video?"video/quicktime":"text/plain",sizeBytes:file.size,kind:video?"video":"text"}]);
     }
     if(String(url).endsWith('/attachments/51'))return Response.json([{id:12,filename:'other.txt',mimeType:'text/plain',sizeBytes:34,kind:'text',messageId:null}]);
@@ -273,7 +274,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,grafiken:true,
       videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
   });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
@@ -287,7 +288,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true});
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true,grafiken:true});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
@@ -761,7 +762,7 @@ describe("Real chat site: navigation and input",()=>{
       argumentsPreview:JSON.stringify({nummer:"+12025550123",anlass:"Check opening hours"})})]);
     const card=await screen.findByRole("region",{name:"Freigabe nötig"});
     expect(card).toHaveTextContent("+12025550123");
-    expect(screen.queryByRole("button",{name:"Für die Aufgabe"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Für diese Sitzung immer erlauben"})).not.toBeInTheDocument();
     await user.click(screen.getByRole("button",{name:"Erlauben"}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe("/api/lukas/approvals/41/allow");
@@ -772,11 +773,11 @@ describe("Real chat site: navigation and input",()=>{
     const card=await screen.findByRole('region',{name:'Freigabe nötig'});
     for(const text of ['E-Mail senden','Dein Angebot','riskant'])expect(card).toHaveTextContent(text);
     expect(card).toHaveTextContent('Hallo, hier ist das Angebot.');
-    expect(screen.queryByRole('button',{name:'Für die Aufgabe'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Für diese Sitzung immer erlauben'})).not.toBeInTheDocument();
     await user.click(screen.getByRole('button',{name:'Erlauben'}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
-    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,freigabe:41}});
+    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,grafiken:true,freigabe:41}});
     expect(await screen.findByTestId('chat-approval-41')).toHaveTextContent('erlaubt');
   });
   it("a second open request stays open when the first one is allowed",async()=>{
@@ -951,6 +952,31 @@ describe("Files are visible, never only named", () => {
 describe("Private media actions in the composer", () => {
   const request = "https://youtu.be/abcdefghijk?si=test Kannst du das Video downloaden und in mp3 konvertieren?";
   const exports = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/media/export"));
+  it.each(["www.instagram.com/reel/demo/?foo=1","x.com/demo/status/123","youtu.be/abcdefghijk","vm.tiktok.com/demo"])("previews %s only on demand and lets the user attach before asking",async (path)=>{
+    const user=userEvent.setup(), link="https://"+path;
+    const prior=globalThis.fetch;
+    vi.stubGlobal("URL",class extends URL {static createObjectURL=()=>"blob:preview";static revokeObjectURL=vi.fn();});
+    vi.stubGlobal("fetch",vi.fn(async (url:string, init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return new Response(new Uint8Array([1,2,3]),{
+        headers:{"Content-Type":"video/mp4","Content-Disposition":'attachment; filename="lukas-media.mp4"',"Content-Length":"3"}
+      });
+      return prior(url,init);
+    }));
+    render(<StrictMode><Chat/></StrictMode>);
+    await user.click(screen.getByRole("button",{name:"Erstes Gespräch"}));
+    const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+    await user.click(input);
+    await user.paste(link);
+    expect(exports()).toHaveLength(0);
+    expect(screen.getByRole("link",{name:/Beim Anbieter ansehen/})).toHaveAttribute("href",link);
+    await user.click(screen.getByRole("button",{name:"MP4 erstellen"}));
+    expect(await screen.findByLabelText("Vorschau des Videos")).toHaveAttribute("src","blob:preview");
+    expect(exports()).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByRole("button",{name:"Für Lukas zur Analyse anhängen"}));
+    await waitFor(()=>expect(input).toHaveValue("Beschreibe dieses Video und erkläre, was passiert."));
+    expect(sent).toHaveLength(0);
+  });
   it("keeps the pasted source local until an explicit action, then saves a checked MP3 without sending chat text", async () => {
     const user = userEvent.setup();
     const create = vi.fn(()=>"blob:owner-test"), revoke = vi.fn();

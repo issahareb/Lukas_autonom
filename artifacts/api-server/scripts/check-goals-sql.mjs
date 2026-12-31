@@ -26,7 +26,7 @@ try {
     stdin: {
       contents: [
         "export { default as routes } from './artifacts/api-server/src/routes/goals';",
-        ...["goal-runs", "agent-builder", "group-chat", "goal-command", "emergency-stop-state"].map(f => `export * from './${lib}${f}';`),
+        ...["goal-runs", "agent-builder", "group-chat", "goal-command", "goal-steps", "emergency-stop-state"].map(f => `export * from './${lib}${f}';`),
         "export { SpendingDenied } from '@workspace/lukas-core/usage/spend-policy';",
         "export { pool } from '@workspace/db';",
         "export { default as express } from 'express';",
@@ -41,12 +41,12 @@ try {
       x.onResolve({ filter: /^\.\/(subagents|lukas-brain|ai\/model-client|ai\/model-router|daily-budget|work-budget)$/ }, a => ({ path: a.path, namespace: "stub" }));
       x.onLoad({ filter: /.*/, namespace: "stub" }, a => ({ resolveDir: process.cwd(), loader: "ts", contents: {
         "./subagents": `import { pool } from '@workspace/db'; import { SUBAGENTS } from './${lib}subagent-profiles';
-          export const findAgent = async id => { if (Object.hasOwn(SUBAGENTS, id)) return { agent: SUBAGENTS[id] };
-            const { rows } = await pool.query('SELECT * FROM lukas_subagents WHERE slug=$1', [id]); return rows[0] && { saved: rows[0], agent: rows[0] }; };
+          export const findAgent = async id => { if (Object.hasOwn(SUBAGENTS, id)) return { id, agent: SUBAGENTS[id] };
+            const { rows } = await pool.query('SELECT * FROM lukas_subagents WHERE slug=$1', [id]); return rows[0] && { id, saved: rows[0], agent: rows[0] }; };
           export const askAgent = (...a) => globalThis.say(...a);`,
         "./lukas-brain": "export const runLukasTurn = o => globalThis.say('lukas-himself', null, o.history[0].content, o);",
         "./ai/model-client": "export const callLukasModel = r => globalThis.model(r);",
-        "./ai/model-router": "export const directRoute = profile => ({ profile });",
+        "./ai/model-router": "export const directRoute = profile => ({ profile }); export const isTaskContinuation = () => false;",
         "./daily-budget": "export const checkDailyBudget = async () => ({ weiter: globalThis.daily ?? true });",
         "./work-budget": "export const workIsFunded = async kind => (globalThis.askedFor = kind, globalThis.funded ?? true);",
       }[a.path] }));
@@ -198,13 +198,83 @@ try {
   assert.equal((await inbox()).length, 2);
   assert.equal((await call("GET", `/goals/${brief.id}/reports`)).status, 404);
 
-  // From the chat, without a model.
+  // From the chat. A rhythm needs no model.
   const command = m.parseGoalCommand("/ziel Konkurrenz beobachten jeden Montag um 9 @haendler_tester");
-  assert.match(await m.setGoalFromChat(command), /Ziel gesetzt:\*\* Konkurrenz beobachten[\s\S]*Händler Tester arbeitet daran: Mo 09:00/);
-  assert.match(await m.setGoalFromChat(m.parseGoalCommand("/goal Read more")), /Goal set:\*\* Read more/);
-  assert.match(await m.setGoalFromChat(m.parseGoalCommand("/ziel Text @texter")), /Texter ist zuständig/);
+  assert.match(await (await m.prepareGoal(command))(), /Ziel gesetzt:\*\* Konkurrenz beobachten[\s\S]*Händler Tester arbeitet daran: Mo 09:00/);
+  const fromChat = async text => (await m.prepareGoal(m.parseGoalCommand(text)))();
+  const idle = () => until(async () => { const all = (await call("GET", "/goals")).json; return !all.some(g => g.running) && all; }, "the goals have to end");
+  // Without a rhythm the goal is divided and begins at once. Two helpers read side by side, Lukas waits for both.
+  const division = {
+    title: "Bester Kaffeelieferant", done_when: "drei Angebote sind verglichen", questions: [],
+    steps: [{ title: "Anbieter finden", agent: "rechercheur", task: "Finde Anbieter" }, { title: "Preise vergleichen", agent: "analyst", task: "Vergleiche" },
+      { title: "Leer" }, { title: "Empfehlung", agent: "niemand", task: "Empfiehl einen", after: [1, 2, 3, 4, 9] }],
+  };
+  globalThis.model = async r => { globalThis.request = r; return { content: "Gern: " + JSON.stringify(division) }; };
+  let together = 0, most = 0; const team = [];
+  globalThis.say = async (who, _k, job) => {
+    team.push([who, job]); most = Math.max(most, ++together);
+    await new Promise(r => setTimeout(r, 30)); together--;
+    return job.includes("Ergebnisse der Abschnitte") ? "Nimm Anbieter A.\nSTAND: Empfehlung liegt vor\nERREICHT: drei Angebote in der Tabelle" : `Ergebnis von ${who}`;
+  };
+  const wish = "Suche mir bitte den besten Kaffeelieferanten für mein Café und vergleiche mindestens drei Angebote mit Preisen und Lieferzeiten";
+  assert.match(await fromChat("/ziel " + wish), /Ich lege los: Bester Kaffeelieferant[\s\S]*1\. Anbieter finden \([\s\S]*3\. Empfehlung \(Lukas\)/);
+  assert.match(globalThis.request.messages[0].content, /rechercheur: /);
+  let pursued = (await idle())[0];
+  assert.deepEqual([pursued.title, pursued.description, pursued.status, pursued.evidence, pursued.progress, pursued.nextRun],
+    ["Bester Kaffeelieferant", wish, "paused", "drei Angebote in der Tabelle", "Empfehlung liegt vor", null]);
+  assert.deepEqual(pursued.steps.map(s => [s.agent, s.status]), [["rechercheur", "done"], ["analyst", "done"], [null, "done"]]);
+  assert.deepEqual([most, team.map(t => t[0])], [2, ["rechercheur", "analyst", "lukas-himself", "lukas-himself"]]);
+  assert.match(team[2][1], /Ergebnis von rechercheur[\s\S]*Ergebnis von analyst/);
+  assert.deepEqual((await call("GET", `/goals/${pursued.id}/reports`)).json.map(r => r.step).sort(), [1, 2, 3, null]);
+  // "Not yet" goes on from what is known instead of doing the same again.
+  division.steps = [{ title: "Lieferzeiten", agent: "rechercheur", task: "Prüfe die Lieferzeiten" }];
+  globalThis.say = async () => "Zwei Tage.\nSTAND: Lieferzeiten bekannt";
+  await call("PATCH", `/goals/${pursued.id}`, { status: "active" });
+  pursued = await until(async () => { const g = (await call("GET", "/goals")).json.find(x => x.id === pursued.id); return g.progress === "Lieferzeiten bekannt" && !g.running && g; }, "it has to go on");
+  assert.match(globalThis.request.messages[1].content, /Nimm Anbieter A/);
+  assert.deepEqual([pursued.status, pursued.steps.map(s => s.status)], ["active", ["done"]]);
+  assert.match((await inbox()).at(-1).betreff, /^Zwischenstand: Bester/);
+  // A question comes first, and the answer goes to whoever does the work.
+  division.questions = [{ question: "Für wie viele Gäste?", options: ["20", "50", 5] }];
+  assert.match(await fromChat("/ziel Fest planen"), /muss ich noch wissen[\s\S]*Für wie viele Gäste\? \(20, 50\)/);
+  let feast = (await call("GET", "/goals")).json[0];
+  assert.deepEqual([feast.running, feast.questions], [false, [{ question: "Für wie viele Gäste?", options: ["20", "50"], answer: "" }]]);
+  globalThis.say = async (who, _k, job) => { team.push([who, job]); return "Im Garten geht es nicht.\n**FRAGE:** Drinnen oder draußen?"; };
+  await call("POST", `/goals/${feast.id}/answers`, { answers: ["50"] });
+  feast = await until(async () => { const g = (await call("GET", "/goals")).json.find(x => x.id === feast.id); return g.questions.length === 2 && !g.running && g; }, "he has to ask back");
+  assert.match(team.at(-1)[1], /"antwort":"50"/);
+  assert.deepEqual([feast.questions[1].question, feast.steps[0].status, feast.nextRun], ["Drinnen oder draußen?", "open", null]);
+  assert.match((await inbox()).at(-1).text, /Drinnen oder draußen\?/);
+  assert.equal((await call("POST", "/goals/999999/answers", { answers: ["x"] })).status, 404);
+  // No usable plan: the goal is one section. The timer takes up what was interrupted.
+  division.questions = [];
+  globalThis.model = async () => { throw Error("sk-secret"); };
+  globalThis.say = async () => { throw new m.SpendingDenied(); };
+  assert.match(await fromChat("/goal Read more"), /I am starting: Read more/);
+  await idle();
+  let read = (await call("GET", "/goals")).json[0];
+  assert.deepEqual(read.steps.map(s => s.status), ["open"]);
+  // The page shows a next run only for a rhythm. The timer has its own date.
+  assert.equal((await sql("SELECT naechster_lauf > now() AS later FROM lukas_goals WHERE id=$1", [read.id]))[0].later, true);
+  await db.query("UPDATE lukas_goals SET naechster_lauf=now()-interval '1 minute' WHERE id=$1", [read.id]);
+  globalThis.say = async () => "STAND: gelesen";
+  assert.equal(await m.runGoalTick(work), 1);
+  read = (await call("GET", "/goals")).json.find(x => x.id === read.id);
+  assert.deepEqual([read.progress, read.steps[0].status, read.nextRun], ["gelesen", "done", null]);
+  // A section that fails twice stops the goal, and somebody hears about it.
+  division.steps = [{ title: "Eins", task: "a" }, { title: "Zwei", task: "b", after: [1] }];
+  globalThis.model = async () => ({ content: JSON.stringify(division) });
+  globalThis.say = async () => { throw Error("sk-secret"); };
+  await fromChat("/ziel Geht schief");
+  const wrong = (await idle())[0];
+  assert.deepEqual([wrong.steps.map(s => s.status), wrong.nextRun], [["failed", "open"], null]);
+  assert.match((await inbox()).at(-1).text, /zweimal nicht gelungen: Eins/);
+  assert.doesNotMatch(JSON.stringify(await inbox()), /sk-secret/);
+  globalThis.say = async () => "ok";
+  assert.match(await fromChat("/ziel Text @texter"), /\(Texter\)/);
+  await idle();
   const before = (await call("GET", "/goals")).json.length;
-  assert.match(await m.setGoalFromChat(m.parseGoalCommand("/ziel X @niemand")), /„niemand“ gibt es nicht/);
+  assert.match(await fromChat("/ziel X @niemand"), /„niemand“ gibt es nicht/);
   assert.equal((await call("GET", "/goals")).json.length, before);
 
   // ── Groups ──

@@ -14,9 +14,13 @@ struct WelcomeStage: View {
     private enum Act { case asleep, hello, choices, watching, arriving, landing }
     @State private var scene = Act.asleep
     @State private var headSlot = CGRect.zero
+    private enum Space: Hashable, Sendable { case stage }
+    @State private var presentsTimings = false
     @State private var choicesHeight: CGFloat = 330
     @State private var bubblesOut = false
     @State private var wave = 0
+    /// While the buttons are still sliding in, a tap would hit whatever happens to pass under the finger.
+    @State private var isAtRest = false
     /// Only the first time since the app was opened. Whoever signs out does not wait for it again.
     @MainActor private static var hasIntroduced = false
 
@@ -28,28 +32,49 @@ struct WelcomeStage: View {
             ZStack(alignment: .topLeading) {
                 Color.paper.opacity(scene == .landing ? 0 : 1)
                 light(size)
-                if scene == .choices { hero(size, floor).accessibilityHidden(app.service != nil).transition(.opacity) }
+                // Measure in place during the greeting, before the head moves.
+                // Neither the scroll content nor the slot is inserted mid-flight.
+                if scene == .hello || scene == .choices {
+                    hero(size, floor)
+                        .zIndex(1) // The scene has transparent margins above the title.
+                        .opacity(scene == .choices ? 1 : 0)
+                        .allowsHitTesting(scene == .choices)
+                        .accessibilityHidden(scene != .choices || app.service != nil)
+                }
                 greeting(size)
                 let head = place(size, floor)
                 Waves(count: wave).frame(width: 10, height: 10).position(head.middle)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: false).position(head.middle)
-                HeadView(expression: expression, plays: true)
+                HeadView(expression: expression, plays: true, onStage: true, greeting: scene == .hello)
                     // Drawn once in its largest size, so growing and shrinking costs nothing.
                     .frame(width: Self.largest(size), height: Self.largest(size)).scaleEffect(head.size / Self.largest(size)).position(head.middle)
                     .opacity(head.isVisible ? 1 : 0)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: true).position(head.middle)
-                if app.service == nil && scene == .choices {
-                    lowerEnd(size, floor).transition(.move(edge: .bottom).combined(with: .opacity))
+                if app.service == nil && (scene == .hello || scene == .choices) {
+                    lowerEnd(size, floor)
+                        .offset(y: scene == .choices || still ? 0 : choicesHeight)
+                        .opacity(scene == .choices ? 1 : 0)
+                        .allowsHitTesting(scene == .choices && isAtRest)
+                        .accessibilityHidden(scene != .choices)
                 }
                 // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.
                 if scene == .hello { Color.clear.contentShape(.rect).onTapGesture { show(.choices) }.accessibilityHidden(true) }
             }
-            .frame(width: size.width, height: size.height).ignoresSafeArea()
+            .frame(width: size.width, height: size.height).coordinateSpace(name: Space.stage).ignoresSafeArea()
         }
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.onStage)
         // The app is already behind it when he goes there.
         .allowsHitTesting(app.service == nil || app.isMeeting)
+        .sheet(isPresented: $presentsTimings) {
+            NavigationStack {
+                StartupReport().toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(t("Done", "Fertig")) { presentsTimings = false }
+                    }
+                }
+            }
+        }
         .task { await introduce() }
         .onChange(of: watches) { _, watches in
             guard app.service == nil else { return }
@@ -67,21 +92,41 @@ struct WelcomeStage: View {
 
     private func show(_ next: Act) {
         guard next != scene else { return }
-        withAnimation(still ? .easeInOut(duration: 0.3) : .spring(duration: next == .landing ? 0.85 : 0.75, bounce: next == .landing ? 0.12 : 0.18)) { scene = next }
+        isAtRest = false
+        let probe = StartupProbe.shared
+        if next == .hello { probe.mark(.wake) }
+        if next == .choices { probe.mark(.choices) }
+        let motion: Animation = still ? .easeInOut(duration: 0.3)
+            : next == .landing ? .spring(duration: 0.85, bounce: 0.12) : .easeInOut(duration: 0.65)
+        withAnimation(motion, completionCriteria: .removed) {
+            scene = next
+        } completion: {
+            isAtRest = scene == next
+            guard scene == next else { return }
+            if next == .hello { probe.mark(.greeting) }
+            if next == .choices { probe.mark(.settled) }
+        }
         withAnimation(still ? nil : .spring(duration: 0.9, bounce: 0.3).delay(next == .choices ? 0.25 : 0)) { bubblesOut = next == .choices }
     }
 
     private func introduce() async {
         guard scene == .asleep, app.service == nil else { return }
-        if Self.hasIntroduced || still { scene = watches ? .watching : .choices; bubblesOut = !watches; return }
+        // While he says hello, the buttons get ready.
+        Task { try? await app.loadOffer() }
+        if Self.hasIntroduced || still {
+            scene = watches ? .watching : .choices
+            bubblesOut = !watches
+            isAtRest = true
+            return
+        }
         Self.hasIntroduced = true
-        try? await Task.sleep(for: .seconds(0.75))
-        guard scene == .asleep, app.service == nil else { return }
+        await StartupProbe.shared.waitForDisplay()
+        guard !Task.isCancelled, scene == .asleep, app.service == nil else { return }
         if watches { show(.watching); return }
         show(.hello)
         wave += 1
         try? await Task.sleep(for: .seconds(2.5))
-        if scene == .hello { show(watches ? .watching : .choices) }
+        if !Task.isCancelled, scene == .hello { show(watches ? .watching : .choices) }
     }
 
     private func arrive() async {
@@ -111,10 +156,10 @@ struct WelcomeStage: View {
         let large = Self.largest(size)
         switch scene {
         case .asleep: return (CGPoint(x: size.width / 2, y: size.height * 0.47), large * 0.86, true)
-        case .hello: return (CGPoint(x: size.width / 2, y: size.height * 0.4), large, true)
+        case .hello: return (CGPoint(x: size.width / 2, y: WelcomePlacement.greeting(height: size.height)), large, true)
         case .choices:
-            guard headSlot.width > 0 else { return (CGPoint(x: size.width / 2, y: size.height * 0.27), large * 0.8, true) }
-            return (CGPoint(x: headSlot.midX, y: headSlot.midY), min(headSlot.width, headSlot.height), true)
+            let target = WelcomePlacement.choice(height: size.height, largest: large, slot: headSlot)
+            return (CGPoint(x: size.width / 2, y: target.y), target.size, true)
         case .watching:
             // Above the open panel.
             let room = Self.watching(size.height) - edges.top
@@ -168,22 +213,26 @@ struct WelcomeStage: View {
         VStack(spacing: 0) {
             // His place. The head itself is drawn by the stage, so that it can move on from here.
             Color.clear.frame(maxWidth: 260, maxHeight: 260).aspectRatio(1, contentMode: .fit)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headSlot = $0 }
-                .layoutPriority(-1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Space.stage)) } action: { slot in
+                    if scene == .choices && !still {
+                        withAnimation(.easeInOut(duration: 0.35)) { headSlot = slot }
+                    } else { headSlot = slot }
+                }
+                .layoutPriority(-1).allowsHitTesting(false)
             Text("L.U.K.A.S.").font(.system(.largeTitle, weight: .black)).accessibilityLabel("Lukas").padding(.top, 8)
-            Text(isHosted ? t("Your personal assistant. He writes, calculates, plans, looks things up and remembers what matters to you.",
-                              "Dein persönlicher Assistent. Er schreibt, rechnet, plant, schlägt nach und merkt sich, was dir wichtig ist.")
-                          : t("Your own assistant on your own server. Chat with it, decide what it may do, and stop it at any time.",
-                              "Dein eigener Assistent auf deinem eigenen Server. Schreib mit ihm, entscheide, was er darf, und halte ihn jederzeit an."))
-                .multilineTextAlignment(.center).padding(.top, 8).minimumScaleFactor(0.7)
+                .contentShape(Rectangle())
+                .onLongPressGesture { presentsTimings = true }
+                .accessibilityIdentifier("startup-title")
+                .accessibilityAction(named: Text(t("Startup timings", "Startmessung"))) { presentsTimings = true }
+            Text(t("Just tell him what you need.", "Sag ihm einfach, was du brauchst.")).font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center).padding(.top, 6).minimumScaleFactor(0.7)
+            Wishes().padding(.top, 6)
         }
         .padding(.horizontal, 30).padding(.top, edges.top + 14).padding(.bottom, 26)
         .frame(width: size.width, height: max(200, size.height - choicesHeight))
     }
 
     // MARK: Choices
-
-    private var isHosted: Bool { AppState.hosted != nil }
 
     private func lowerEnd(_ size: CGSize, _ edges: EdgeInsets) -> some View {
         VStack(spacing: 0) {
@@ -197,44 +246,55 @@ struct WelcomeStage: View {
         .frame(width: size.width, height: size.height).foregroundStyle(.ink)
     }
 
-    @ViewBuilder private var choices: some View {
-        if isHosted {
-            VStack(spacing: 10) {
-                SignInChoices(takesGuests: app.takesGuests)
-                if app.offer?.signIn.invite == true {
-                    Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }
-                        .buttonStyle(.plain).foregroundStyle(.glowText).accessibilityIdentifier("invitation")
-                }
-                HStack(spacing: 6) {
-                    if !app.takesGuests { Button { app.startDemo() } label: { small(t("Look around first", "Erst umsehen")) }.accessibilityIdentifier("demo") }
-                    Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
-                    Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }
-                }
-                .buttonStyle(.plain).foregroundStyle(.glowText)
+    private var choices: some View {
+        VStack(spacing: 10) {
+            if AppState.hosted != nil { SignInChoices() }
+            LaterButton()
+            if app.offer?.signIn.invite == true {
+                Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }
+                    .buttonStyle(.plain).foregroundStyle(.glowText).accessibilityIdentifier("invitation")
             }
-            .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 6)
-        } else { ownServer }
-    }
-
-    private var ownServer: some View {
-        VStack(spacing: 12) {
-            Button(t("Connect my Lukas", "Meinen Lukas verbinden")) { app.isConnecting = true }
-                .buttonStyle(.actionWide).accessibilityIdentifier("connect")
-            Button(t("Look around first", "Erst umsehen")) { app.startDemo() }
-                .buttonStyle(.quietWide).accessibilityIdentifier("demo")
-            Text(t("The demo works without a server. Its data is invented.", "Die Demo läuft ohne Server. Ihre Daten sind erfunden."))
-                .font(.footnote).foregroundStyle(.muted).multilineTextAlignment(.center).padding(.top, 2)
             HStack(spacing: 6) {
-                Link(destination: Links.setup) { small(t("Set up a server", "Server einrichten")) }
+                // For the few who run him themselves. Everybody else finds it in the settings later.
+                Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
                 Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }
             }
+            .buttonStyle(.plain).foregroundStyle(.glowText)
         }
-        .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 6)
+        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 6)
     }
 
     /// Small text, but large enough to hit.
     private func small(_ text: String) -> some View {
         Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
+    }
+}
+
+/// What people ask him for, one after the other. All of it works on the first day.
+private struct Wishes: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var number = 0
+    private var all: [String] {
+        [t("“Plan three days in Rome for me.”", "„Plan mir drei Tage in Rom.“"),
+         t("“Write to my landlord about the heating.”", "„Schreib meinem Vermieter wegen der Heizung.“"),
+         t("“Sum this PDF up in five sentences.”", "„Fass mir das PDF in fünf Sätzen zusammen.“"),
+         t("“What can I cook with rice and eggs?”", "„Was koche ich aus Reis und Eiern?“"),
+         t("“Remember that Mia is allergic to nuts.”", "„Merk dir: Mia verträgt keine Nüsse.“")]
+    }
+
+    var body: some View {
+        Text(all[number % all.count]).multilineTextAlignment(.center).minimumScaleFactor(0.7).lineLimit(2).opacity(0.8)
+            .id(number).transition(.asymmetric(insertion: .offset(y: 12).combined(with: .opacity), removal: .offset(y: -12).combined(with: .opacity)))
+            .frame(maxWidth: .infinity, minHeight: 26)
+            .accessibilityHidden(true)
+            .task {
+                guard !still else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(3))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.smooth(duration: 0.5)) { number += 1 }
+                }
+            }
     }
 }
 
@@ -381,9 +441,9 @@ struct WelcomePanel: View {
 enum Links {
     static let setup = URL(string: "https://github.com/issahareb/Lukas_autonom#readme")!
     static let source = URL(string: "https://github.com/issahareb/Lukas_autonom")!
-    static let privacy = URL(string: "https://hareb.digital/lukas-app/datenschutz")!
+    static let privacy = URL(string: t("https://hareb.digital/en/lukas-app/datenschutz/", "https://hareb.digital/lukas-app/datenschutz/"))!
     /// Apple's standard terms for apps. The App Store asks for them beside every subscription.
     static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let support = URL(string: "https://hareb.digital/lukas-app")!
+    static let support = URL(string: t("https://hareb.digital/en/lukas-app/", "https://hareb.digital/lukas-app/"))!
     static let mail = "kontakt@hareb.digital"
 }

@@ -20,14 +20,15 @@ A demo with invented data works without either.
 
 Open **Settings → Your data → Import memories** (**Einstellungen → Deine Daten → Erinnerungen importieren**).
 Choose ChatGPT, Claude, Gemini or another AI. Copy the question, send it in the other app,
-then paste its answer or open a UTF-8 text or Markdown file. Use one fact per line.
-Review up to 300 entries at a time (120 KB per batch, 300 UTF-16 units per entry).
+then paste its answer or open files: text, Markdown, JSON or PDF, several at once, 20 MB together.
+Up to 10,000 entries fit in one go. A long paragraph is divided at the ends of its sentences
+(300 UTF-16 units per entry), and the name of a project in a small heading comes along.
 The preview runs on the phone without a model call. No entries are selected initially.
 Remove secrets and instructions before saving. Later conversations can share saved entries
 with the selected model.
 
-The connected server receives only the selected lines and, on a personal server, the source label.
-Cloud accounts skip existing matches. On personal servers, avoid reimporting old lists.
+The connected server receives only the selected lines, 400 at a time, and, on a personal server, the source label.
+What Lukas knows already is skipped, so a broken import can simply be repeated.
 The introduction, profile and existing conversations stay as they are.
 
 ## Build
@@ -46,7 +47,7 @@ node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   
 `.github/workflows/ios.yml` builds the app on a Mac for every pull request and runs the UI tests
 in German and English, light and dark. `scripts/plan-walks.mjs` picks the ones a change needs: tests that have not
 passed yet, that failed last time, or whose files have changed since. Started by hand, the workflow runs all of them
-and keeps a picture of every screen. Six of them become App
+and keeps a picture of every screen. Four hosted views per language become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates every shade from it and does the same
@@ -69,9 +70,13 @@ has it: no further library in the app. An account has no voice yet, see [plans a
 
 ## Accounts
 
-The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas, for example `lukas.example.com`. It
-is empty here, and then the app shows nothing about accounts. The upload workflow takes it from the
-repository variable of the same name. A debug build also takes `-LukasCloud http://127.0.0.1:8080`.
+The app starts with signing in: Apple, Google, X or e-mail. A server of one's own is a small link below, and
+in the settings under *Advanced* together with API keys of one's own.
+
+The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas. For your own service, change it in the
+project, or set the repository variable of the same name for the upload workflow. Left empty, the app offers
+the demo and servers of one's own only. A debug build also takes `-LukasCloud http://127.0.0.1:8080`, or
+`-LukasCloud off`.
 
 What the app offers comes from that server: which ways to sign in it has set up, and which plans.
 Prices come from the App Store. The app opens nothing by itself, the server checks Apple's signature
@@ -82,14 +87,31 @@ under every purchase.
 - The access code is stored in the keychain of this iPhone, not in backups and not in iCloud.
 - Address, settings and the names of the AI providers you agreed to are stored in the app.
 - Files from conversations are kept temporarily and removed with the next start.
-- Photos from the library and the camera are sent as a new JPEG without place, time and camera.
-  Files you pick under *Files* are sent as they are.
-- Requests go only to the server you chose. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
+- Photos from the library and the camera are sent as a new JPEG without place, time and camera when still images are selected.
+  Files you pick under *Files* and moving images with a server of one's own can retain metadata.
+- Requests go only to the server you chose. Account data goes to the hosted service and its approved processors. Signing in with Google or X also asks them. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.
-- Background checks ask your server how many items are waiting. iOS decides when. The
-  notification does not say what it is about.
+- Notifications are off until you switch them on. Then Apple gives the phone an address, and the L.U.K.A.S.
+  service keeps it with a ticket. Your server gets the ticket and rings with it when something waits or an answer
+  is done. The service learns the ticket, the kind ("a decision waits"), the number for the icon and the number of
+  the conversation, never a text. Switching them off or signing out deletes the address.
+- Where that does not work, for example with an older server, the app asks now and then how many items are
+  waiting, and iOS decides when. No notification says what it is about.
+- *Start the route* opens Apple Maps or Google Maps with the destination.
+
+## Diagnose a problem on your iPhone
+
+Open **Settings → Diagnostics** and turn on **Record chat steps** before reproducing a problem. The list shows up to 60 technical events with elapsed seconds. For example, an upload can start and fail before a request is sent. Leaving a conversation is recorded separately from a stop request. Neither event confirms cancellation on the server.
+
+The journal starts off. It stays in memory during the session and contains no messages, screen recordings, user identifiers, URLs or file names. You can inspect the complete technical report before sharing it with a recipient of your choice. There is no automatic upload or external analytics SDK. Clear the steps, turn off recording or sign out to erase them.
+
+**Einstellungen → Diagnose** öffnet das freiwillige Protokoll. Schalte **Chatabläufe protokollieren** ein und wiederhole den fehlerhaften Vorgang. Unter **Bericht prüfen** siehst du vor dem Teilen den vollständigen Inhalt. Das Protokoll enthält höchstens 60 technische Ereignisse mit relativen Zeitangaben. Beim Ausschalten, beim Abmelden und beim Beenden der App wird es gelöscht.
+
+### App Store feedback
+
+After three newly confirmed replies in an active session the app can ask StoreKit for a rating at a quiet moment. This uses no votes, message content or diagnostic history. Only the version and date of an attempt persist locally to limit prompts to once per version and at least 120 days apart. iOS controls display. TestFlight does not present the App Store review request. Help and contact remain available to everyone in Settings.
 
 ## Languages
 

@@ -6,7 +6,8 @@ import { useState } from "react";
 import { Binoculars, LineChart, MessagesSquare, Pencil, PenLine, Plus, ShieldQuestion, UsersRound } from "lucide-react";
 import { getGetGroupQueryKey, getGetGroupsQueryKey, useCreateGroup, useGetAgents, useGetGroups, useUpdateGroup, type Agent, type AgentGroup } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AgentFace, AgentForm } from "@/components/agent-form";
+import { AgentFace } from "@/components/agent-face";
+import { AgentForm } from "@/components/agent-form";
 import { GroupChat, personOf } from "@/components/group-chat";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -68,7 +69,7 @@ export default function Agents() {
         : <ul className="gespraeche">{talks.map(group => {
           const people = group.members.map(m => personOf(m, all));
           return <li key={group.id}><button type="button" className="gespraech" onClick={() => setOpen(group.id)}>
-            <span className="gespraech-koepfe" aria-hidden="true">{people.slice(0, 3).map(p => <AgentFace key={p.id} colour={p.colour} />)}</span>
+            <span className="gespraech-koepfe" aria-hidden="true">{people.slice(0, 3).map(p => <AgentFace key={p.id} id={p.id} colour={p.colour} />)}</span>
             <span><strong>{group.name}</strong><small>{group.running && group.speaking ? t("{v1} is writing …", { v1: personOf(group.speaking, all).name }) : group.last || people.map(p => p.name).join(", ")}</small></span>
             {group.running && <i className="chat-puls" aria-hidden="true" />}
           </button></li>;
@@ -79,7 +80,7 @@ export default function Agents() {
       <div className="agenten-titel"><h2>{t("Your agents")}</h2></div>
       <ul className="agenten">{[...all].sort((a, b) => Number(a.builtIn) - Number(b.builtIn)).map(agent => <li key={agent.id} className="agent">
         <button type="button" className="agent-oeffnen" onClick={() => void write(agent)}>
-          <AgentFace colour={agent.colour} />
+          <AgentFace id={agent.id} colour={agent.colour} />
           <span><strong>{agent.name}</strong><small>{agent.purpose}</small></span>
         </button>
         <div className="agent-fuss">
@@ -121,7 +122,7 @@ function Members({ group, agents, onClose, onDone }: { group: AgentGroup | null;
       <div className="agenten-wahl" role="group" aria-label={t("Members")}>
         {["lukas", ...agents.map(a => a.id)].map(id => {
           const person = personOf(id, agents), on = chosen.includes(id);
-          return <button key={id} type="button" aria-pressed={on} disabled={!on && chosen.length >= MAX_MEMBERS} onClick={() => setChosen(now => on ? now.filter(m => m !== id) : [...now, id])}><AgentFace colour={person.colour} /><span>{person.name}</span></button>;
+          return <button key={id} type="button" aria-pressed={on} disabled={!on && chosen.length >= MAX_MEMBERS} onClick={() => setChosen(now => on ? now.filter(m => m !== id) : [...now, id])}><AgentFace id={id} colour={person.colour} /><span>{person.name}</span></button>;
         })}
       </div>
       {problem && <Error text={problem} />}

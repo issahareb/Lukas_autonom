@@ -153,10 +153,10 @@ struct MeetView: View {
     private var hint: String? {
         guard meeting.suggestions.isEmpty else { return nil }
         return switch meeting.step {
-        case .birthday: t("Only if you like. Then I know when to congratulate you.", "Nur, wenn du magst. Dann weiß ich, wann ich dir gratulieren darf.")
+        case .birthday: t("Optional. Your birthday is included in AI requests.", "Freiwillig. Dein Geburtstag wird bei KI-Anfragen mitgesendet.")
         case .website: t("I read it and show you what I understood.", "Ich lese sie und zeige dir, was ich verstanden habe.")
         case .more: t("Only if you like: what matters to you, or how you like your answers.", "Nur, wenn du magst: was dir wichtig ist oder wie du Antworten am liebsten hast.")
-        case .others where meeting.taken == 0: t("Tap one, and I take over what it knows about you.", "Tippe eine an, dann übernehme ich, was sie über dich weiß.")
+        case .others where meeting.taken == 0: t("Choose a service and paste only the information you want to share. The cloud processes the pasted text before you select memories.", "Füge nur Informationen ein, die du teilen willst. Die Cloud verarbeitet den eingefügten Text vor deiner Auswahl.")
         default: nil
         }
     }

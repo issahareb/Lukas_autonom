@@ -6,9 +6,7 @@ import XCTest
 /// simulated model and mailbox (scripts/live-check.mjs --cloud starts them). Apple and Google need
 /// a real phone, so the walk takes the way by e-mail.
 @MainActor
-final class HostedTests: XCTestCase {
-    private var app: XCUIApplication!
-
+final class HostedTests: CloudWalk {
     func testAccountFromTheFirstCodeToItsEnd() throws {
         guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
         try start()
@@ -103,6 +101,20 @@ final class HostedTests: XCTestCase {
         save.tap()
         _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
         find(app.buttons["memory-done"]).tap()
+        // What only a few need comes last: keys of one's own, or a whole server.
+        let keys = app.buttons["own-keys"]
+        scrollTo(keys)
+        keys.tap()
+        find(app.secureTextFields["key-openai"]).enter("hallo")
+        app.buttons["save-openai"].tap()
+        _ = find(text("Das sieht nicht nach einem API-Schlüssel"))
+        keep("53-own-keys")
+        app.navigationBars.buttons.firstMatch.tap()
+        let server = app.buttons["own-server"]
+        scrollTo(server)
+        server.tap()
+        _ = find(app.textFields["address"])
+        app.buttons["Abbrechen"].firstMatch.tap()
         scrollTo(delete)
         delete.tap()
         find(app.buttons["delete-for-good"].firstMatch).tap()
@@ -133,11 +145,20 @@ final class HostedTests: XCTestCase {
         let invite = app.descendants(matching: .any)["invite-friends"].firstMatch
         scrollTo(invite)
         invite.tap()
+        let plans = find(app.segmentedControls["invite-plan"])
+        let pro = find(plans.buttons["Pro"])
+        let maxPlan = find(plans.buttons["Max"])
+        XCTAssertTrue(pro.isSelected)
+        maxPlan.tap()
+        XCTAssertTrue(maxPlan.isSelected)
+        pro.tap()
+        XCTAssertTrue(pro.isSelected)
         let note = find(app.textFields["invite-note"])
         note.enter("Mara\n")
         let shown = find(app.staticTexts["invite-code"])
         let code = shown.label
-        XCTAssertEqual(code.count, 29, code)
+        XCTAssertEqual(code.count, 29, "unexpected length of the one-time invitation")
+        _ = find(text("Pro für 30 Tage"))
         keep("44-invitation")
         app.buttons["invite-done"].tap()
         _ = find(text("Noch nicht benutzt"))
@@ -200,6 +221,16 @@ final class HostedTests: XCTestCase {
         find(app.buttons["send"]).tap()
         _ = find(text("Machen wir weiter"))
         keep("49-guest-end")
+        // It can be closed, and he can still be looked at. The next question brings the sign-in again, each time.
+        find(app.buttons["guest-end-close"]).tap()
+        _ = find(text("Keine Fragen mehr"))
+        message.enter("Und was koche ich morgen?")
+        find(app.buttons["send"]).tap()
+        _ = find(app.buttons["sign-in-later"])
+        keep("49b-guest-asks-again")
+        app.buttons["sign-in-later"].tap()
+        XCTAssertTrue(app.buttons["sign-in-later"].waitForNonExistence(timeout: 30))
+        find(app.buttons["send"]).tap()
         reach(app.buttons["email"])
         app.buttons["email"].tap()
         let address = find(app.textFields["email-address"])
@@ -209,78 +240,7 @@ final class HostedTests: XCTestCase {
         find(app.buttons["meet-later"]).tap()
         _ = find(text("Und noch etwas"))
         XCTAssertFalse(text("Machen wir weiter").exists)
+        XCTAssertEqual(messageField().value as? String, "Und was koche ich morgen?", "what was typed is not lost")
         keep("50-same-conversation")
-    }
-
-    private func start(_ more: [String] = []) throws {
-        guard let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"] else { throw XCTSkip("no hosted service") }
-        continueAfterFailure = false
-        // One long way on a slow machine.
-        executionTimeAllowance = 1500
-        app = XCUIApplication()
-        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", cloud, "-LukasSamplePrices", "-LukasPaste", "Anna backt gern Brot.|Anna mag Kaffee.", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + more
-        app.launch()
-    }
-
-    /// The code of the newest mail. It is taken out, so that nobody reads an old one.
-    private func code(in mailbox: String, line: UInt = #line) -> String {
-        let end = Date.now.addingTimeInterval(60)
-        var code = ""
-        while code.count != 6, Date.now < end { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertEqual(code.count, 6, "the mail did not arrive", line: line)
-        try? FileManager.default.removeItem(atPath: mailbox)
-        return code
-    }
-
-    /// The field for a message, once it stands above the bar. When a sheet with a keyboard closes, the bar comes back
-    /// and the field moves up. On a slow Mac a tap in between lands on the bar.
-    private func messageField(line: UInt = #line) -> XCUIElement {
-        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-home"]
-        func isInPlace() -> Bool { field.isHittableAtRest && bar.exists && field.frame.maxY <= bar.frame.minY }
-        let end = Date.now.addingTimeInterval(60)
-        while !isInPlace(), Date.now < end { Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertTrue(isInPlace(), "the field stands under the bar", line: line)
-        return field
-    }
-
-    /// On a page without the bar at the bottom.
-    private func reach(_ element: XCUIElement, line: UInt = #line) {
-        _ = find(element, line: line)
-        for _ in 0..<8 {
-            if element.isHittableAtRest { break }
-            app.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(element.isHittableAtRest, "\(element) cannot be reached", line: line)
-    }
-
-    /// Service and simulator share one slow Mac. The walk checks what happens, not how fast.
-    private func find(_ element: XCUIElement, _ seconds: TimeInterval = 60, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", line: line)
-        return element
-    }
-    private func open(_ tool: String) {
-        find(app.buttons["tab-tools"]).tap()
-        find(app.buttons["tool-" + tool]).tap()
-    }
-    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
-    private func scrollTo(_ element: XCUIElement) {
-        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-home"].frame.minY }
-        for _ in 0..<12 {
-            if isReachable() { break }
-            app.swipeUp(velocity: .slow)
-        }
-        // On a slow Mac a swipe can carry the row past the screen.
-        for _ in 0..<12 {
-            if isReachable() { break }
-            app.swipeDown(velocity: .slow)
-        }
-        XCTAssertTrue(isReachable(), "\(element) cannot be reached")
-    }
-    private func keep(_ name: String) {
-        Thread.sleep(forTimeInterval: 1.5)
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = name
-        picture.lifetime = .keepAlways
-        add(picture)
     }
 }

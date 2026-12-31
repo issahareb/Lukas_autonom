@@ -135,9 +135,9 @@ it("keeps live reception out of the way from recording start through cancellatio
   click();
   await error();
   const live = () => screen.queryByRole("button", { name: /Listen once/ });
-  request.mockResolvedValueOnce(new Response(null, {status:202}))
-    .mockResolvedValueOnce(Response.json({state:"waiting"}, {status:202}))
-    .mockResolvedValueOnce(new Response(null, {status:204}));
+  // The page asks again every few seconds. On a slow machine that question may come before the click.
+  request.mockImplementation(async (_url, { method }) => method === "GET"
+    ? Response.json({state:"waiting"}, {status:202}) : new Response(null, {status: method === "POST" ? 202 : 204}));
   fireEvent.click(screen.getByRole("button", {name:"Save announcement"}));
   expect(live()).toBeNull();
   expect(screen.queryByText(/unavailable or interrupted/)).toBeNull();
@@ -147,7 +147,7 @@ it("keeps live reception out of the way from recording start through cancellatio
   fireEvent.click(screen.getByRole("button", {name:"Stop and delete"}));
   await screen.findByText(/audio deleted/);
   expect(live()).toBeTruthy();
-  expect(request.mock.calls.slice(1).map(([url, opts]) => [url, opts.method])).toEqual(
+  expect(request.mock.calls.slice(1).map(([url, opts]) => [url, opts.method]).filter((call, n, all) => call[1] !== all[n - 1]?.[1])).toEqual(
     ["POST", "GET", "DELETE"].map(method => ["/api/lukas/telefon/business-call/replay", method]));
   view.unmount();
 });

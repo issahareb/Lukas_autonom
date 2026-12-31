@@ -8,7 +8,7 @@ import Goals, { needsDecision } from "./goals";
 
 const state = vi.hoisted(() => ({ goals: [] as unknown[], sent: [] as { method: string; path: string; body: unknown }[], fail: null as null | { status: number; error: string } }));
 const goal = (over: Partial<Goal>): Goal => ({
-  id: 1, title: "Laufen gehen", description: "Laufen gehen", priority: "medium", status: "active", progress: "", doneWhen: "", evidence: "", agent: null, plan: null, planText: null,
+  id: 1, title: "Laufen gehen", description: "Laufen gehen", priority: "medium", status: "active", progress: "", doneWhen: "", evidence: "", origin: "operator", steps: [], questions: [], agent: null, plan: null, planText: null,
   nextRun: null, lastRun: null, running: false, createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z", ...over,
 });
 beforeEach(() => {
@@ -64,6 +64,22 @@ it("shows the reports, starts a run and says why it did not work", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Jetzt daran arbeiten" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Daran wird gerade gearbeitet.");
   expect(state.sent[0]).toMatchObject({ method: "POST", path: "/api/lukas/goals/1/run" });
+});
+
+it("shows who does which section and asks what only the person knows", async () => {
+  state.goals = [goal({ steps: [{ title: "Strecke suchen", agent: "beobachter", status: "done" }, { title: "Plan schreiben", agent: null, status: "open" }],
+    questions: [{ question: "Wie oft in der Woche?", options: ["Zweimal", "Dreimal"], answer: "" }] })];
+  show();
+  const row = await screen.findByRole("button", { name: /Laufen gehen/ });
+  expect(row).toHaveTextContent("Rückfrage");
+  expect(row).toHaveTextContent("1 von 2 Abschnitten");
+  fireEvent.click(row);
+  expect(within(screen.getByRole("region", { name: "So gehe ich vor" })).getAllByRole("listitem").map(li => li.textContent)).toEqual(["Strecke suchenBeobachter · Fertig", "2Plan schreibenLukas · Kommt noch"]);
+  const send = screen.getByRole("button", { name: "Antworten und weitermachen" });
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Dreimal" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(state.sent).toEqual([{ method: "POST", path: "/api/lukas/goals/1/answers", body: { answers: ["Dreimal"] } }]));
 });
 
 it("deletes only after a second click", async () => {

@@ -5,6 +5,8 @@ import SwiftUI
 /// The light behind the text bar. It rests until Lukas works, then slow waves run through it.
 struct WorkLight: View {
     let works: Bool
+    /// Nothing is drawn before Lukas works for the first time, so opening the app does not pay for it.
+    @State private var isAwake = false
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.colorScheme) private var scheme
     /// Waves that lie over each other: height, length, speed, phase, strength.
@@ -13,14 +15,22 @@ struct WorkLight: View {
     ]
 
     var body: some View {
-        Group {
-            #if targetEnvironment(simulator)
-            waves(1.4)
-            #else
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !works || still)) { waves(still ? 1.4 : $0.date.timeIntervalSinceReferenceDate) }
-            #endif
+        ZStack {
+            Color.clear
+            if isAwake {
+                Group {
+                    #if targetEnvironment(simulator)
+                    waves(1.4)
+                    #else
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: !works || still)) { waves(still ? 1.4 : $0.date.timeIntervalSinceReferenceDate) }
+                    #endif
+                }
+                .opacity(works ? 1 : 0).transition(.opacity)
+            }
         }
-        .opacity(works ? 1 : 0).animation(.easeInOut(duration: works ? 0.7 : 1.4), value: works)
+        .animation(.easeInOut(duration: works ? 0.7 : 1.4), value: works)
+        .animation(.easeInOut(duration: 0.7), value: isAwake)
+        .onChange(of: works, initial: true) { _, now in if now { isAwake = true } }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 

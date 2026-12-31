@@ -25,7 +25,7 @@ export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
-export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => "";
+export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => ""; export const notePage = () => {};
 export const walletForPlan = async () => ({}); export class WalletError extends Error {} export const useWallet = async () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.
@@ -60,7 +60,8 @@ export const resolveGithubOwner = async (repo) => ({ owner: "anna", repo });
 export const ownRepoRef = () => null;
 
 export const MCP_TOOL_PREFIX = "mcp__";
-export const activeServers = async () => [];
+export const activeServers = async () => globalThis.__searchServers ?? [];
+export const recordToolSearch = (...args) => globalThis.__searchRecords.push(args);
 export const callMcpTool = async () => "";
 export const orderChannel = async () => { throw Error("Unexpected order transport"); };
 export const submitOrder = async () => { throw Error("Unexpected purchase"); };
@@ -123,6 +124,18 @@ await build({
 });
 
 const { executeLukasTool, allLukasTools, withResultStore } = await import(out);
+{
+  globalThis.__searchRecords = [];
+  globalThis.__searchServers = [{slug:"fixture",enabled:true,selectedTools:[],tools:[{name:"fixture_lookup"}]}];
+  try {
+    await executeLukasTool("mcp_find_tool",{query:"mcp__fixture__fixture_lookup"});
+    await executeLukasTool("mcp_find_tool",{query:"no_match_fixture_query"});
+    assert.deepEqual(globalThis.__searchRecords,[[true],[false]],"one flag per search without query text");
+  } finally {
+    delete globalThis.__searchRecords;
+    delete globalThis.__searchServers;
+  }
+}
 {
   const history = { stabilKey: "fixture-closed-input" };
   assert.ok((await allLukasTools("Search the web for a recipe", undefined, history)).length);

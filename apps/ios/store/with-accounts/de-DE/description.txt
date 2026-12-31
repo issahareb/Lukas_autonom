@@ -1,27 +1,20 @@
-L.U.K.A.S. ist dein persönlicher Assistent. Melde dich mit Apple, Google oder deiner E-Mail-Adresse an und leg los.
+Du hast ein Rezept fotografiert und brauchst noch eine Einkaufsliste? Schick Lukas das Bild und sag, für wie viele Personen du kochst. Oder füge ein PDF hinzu und lass dir die wichtigsten Termine und Aufgaben herausschreiben.
 
-FRAGEN
-Schreib einfach, was du brauchst: eine Erklärung, eine Übersetzung, einen Plan für die Woche, ein Stück Code. Aktuelles schlägt Lukas im Netz nach und nennt dir die Quelle.
+MIT LUKAS ARBEITEN
+Stell Rückfragen im selben Chat. Lass dir einen Text kürzen, eine Idee erklären oder Code Schritt für Schritt erläutern. Neben Fotos kannst du PDF- und Textdateien anhängen. Welche Aufgaben Lukas lösen kann, hängt auch vom verfügbaren Modell ab.
 
-ZEIGEN
-Schick Fotos, PDF und Texte mit. Lukas liest den Brief, die Rechnung oder den Fahrplan und sagt dir, was wichtig ist.
+DEIN GEDÄCHTNIS
+Sag Lukas, welche Vorlieben er berücksichtigen soll. Im Gedächtnis kannst du gespeicherte Einträge ansehen und einzeln löschen. Eine gelöschte Erinnerung entfernt den ursprünglichen Chat nicht.
 
-MERKEN
-Sag Lukas, was er sich merken soll. Alles davon steht auf einer eigenen Seite, und du kannst jeden Satz löschen.
+KONTO UND ABOS
+Mit einem Cloud-Konto kannst du im Tarif Free starten. Pro und Max sind optionale, kostenpflichtige Monats- oder Jahresabos. Sie bieten ein höheres Nutzungsbudget, mehr Dateispeicher und zeitgesteuerte Aufträge. Pro bietet 1 GB Speicher und bis zu 10 Aufträge, Max 5 GB und bis zu 25. Aufwendige Anfragen verbrauchen mehr Budget. Free hat einen kleinen Anteil je Tag und Woche. Bei Pro und Max gilt ein Kontingent für den ganzen Monat. Mitteilungen können verzögert eintreffen.
 
-EHRLICH
-Ist eine Aufgabe für die kostenlose Fassung zu schwer, sagt Lukas das, bevor er antwortet. Er hilft trotzdem, so gut er kann.
+Der App Store zeigt dir den Preis vor dem Kauf. Die Abos verlängern sich automatisch, sofern du nicht mindestens 24 Stunden vor Ablauf des aktuellen Zeitraums kündigst. Du verwaltest sie in deinen Apple-Abos. Dein Konto zu löschen beendet ein Abo nicht.
 
-FREE, PRO UND MAX
-Free ist kostenlos und braucht keine Zahlungsdaten. Pro und Max nehmen für anspruchsvolle Aufgaben stärkere Modelle und geben dir deutlich mehr Platz in der Woche. Die Abos verlängern sich von selbst, bis du sie kündigst, spätestens 24 Stunden vor dem Ende. Ist ein Limit erreicht, sagt dir Lukas, wann es weitergeht. Mehr als das Abo wird nie berechnet.
+DATEN UND KONTROLLE
+Vor der KI-Nutzung siehst du die Empfänger. In den Einstellungen kannst du deine KI-Freigabe widerrufen, Kontodaten als JSON exportieren und das Konto löschen. Dateien sind im Export als Liste enthalten. Für die KI-Antworten ist eine Freigabe erforderlich. Du kannst auch einen eigenen kompatiblen L.U.K.A.S.-Server verbinden. Dessen Funktionen und mögliche Kosten hängen von deiner Einrichtung ab.
 
-DEINE DATEN
-Keine Werbung, kein Tracking. Bevor du loslegst, zeigt dir die App, wo deine Nachrichten liegen und welche KI-Anbieter sie für die Antwort bekommen. Fotos gehen ohne Aufnahmeort raus. Du kannst alles exportieren und dein Konto in der App löschen.
-
-LIEBER ALLES SELBST BETREIBEN?
-Die Software ist quelloffen (AGPL-3.0). Verbinde die App mit deinem eigenen L.U.K.A.S.-Server. Dort kann er mehr: Mails schreiben, Termine eintragen, telefonieren, und er fragt dich vor jedem Schritt nach außen.
-
-KI-Antworten können falsch sein. Prüfe Wichtiges nach. Jede Antwort kannst du in der App melden.
+KI kann sich irren. Prüfe wichtige Angaben und melde problematische Antworten über den Daumen nach unten.
 
 Nutzungsbedingungen: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-Datenschutz: https://hareb.digital/lukas-app/datenschutz
+Datenschutz: https://hareb.digital/lukas-app/datenschutz/

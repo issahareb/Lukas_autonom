@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, Square, Trash2, UserRoundPlus } from "lucide-react";
 import { getGetGroupQueryKey, getGetGroupsQueryKey, useDeleteGroup, useGetGroup, useSendGroupMessage, useStopGroup, useUpdateGroup, type Agent } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AgentFace } from "@/components/agent-form";
+import { AgentFace } from "@/components/agent-face";
 import { ChatContent } from "@/components/chat-content";
 import { Error, Loading } from "@/components/page";
 import { AGENT_LIGHT } from "@/lib/agents";
@@ -70,9 +70,9 @@ export function GroupChat({ id, agents, onBack, onMembers }: { id: number; agent
       {messages.map((m, i) => {
         const own = m.from === "user", person = own ? null : personOf(m.from, agents), follows = i > 0 && messages[i - 1].from === m.from;
         return <article key={m.id} data-own={own || undefined} data-failed={m.failed || undefined} style={person ? { "--robot-accent": AGENT_LIGHT[person.colour as keyof typeof AGENT_LIGHT] } as React.CSSProperties : undefined}>
-          {person && (follows ? <span className="agent-gesicht" /> : <AgentFace colour={person.colour as keyof typeof AGENT_LIGHT} />)}
+          {person && (follows ? <span className="agent-gesicht" /> : <AgentFace id={person.id} colour={person.colour as keyof typeof AGENT_LIGHT} />)}
           <div>
-            {person && !follows && <h3>{m.name || person.name}<time>{chatTime(m.createdAt)}</time></h3>}
+            {person && !follows && <h3>{agents.some(agent => agent.id === m.from) ? person.name : m.name || person.name}<time>{chatTime(m.createdAt)}</time></h3>}
             {own ? <p>{m.text}</p> : <ChatContent text={m.text} />}
           </div>
         </article>;
@@ -82,7 +82,7 @@ export function GroupChat({ id, agents, onBack, onMembers }: { id: number; agent
     </div>
     <div className="gruppe-eingabe">
       {problem && <Error text={problem} />}
-      {offered.length > 0 && <div className="gruppe-namen" role="group" aria-label={t("Members")}>{offered.map(p => <button key={p.id} type="button" onMouseDown={e => e.preventDefault()} onClick={() => call(p.id)}><AgentFace colour={p.colour as keyof typeof AGENT_LIGHT} />{p.name}</button>)}</div>}
+      {offered.length > 0 && <div className="gruppe-namen" role="group" aria-label={t("Members")}>{offered.map(p => <button key={p.id} type="button" onMouseDown={e => e.preventDefault()} onClick={() => call(p.id)}><AgentFace id={p.id} colour={p.colour as keyof typeof AGENT_LIGHT} />{p.name}</button>)}</div>}
       <div className="home-composer">
         <textarea ref={field} rows={1} value={text} onChange={e => setText(e.target.value)} aria-label={t("Message to the group")} placeholder={people.length > 1 ? t("Message to everybody …") : t("Message to {v1} …", { v1: people[0]?.name ?? "" })}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (offered.length && mention![1]) call(offered[0].id); else void submit(); } }} />

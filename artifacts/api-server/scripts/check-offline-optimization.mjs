@@ -13,11 +13,11 @@ try {
   writeFileSync(stub, "export const logger={info(){},warn(){},error(){},debug(){}}; export const openai={};");
   const core = "../../lib/lukas-core/src/";
   const paths = ["./src/lib/lukas-prompt-selection", "./src/lib/tool-selection", "./src/lib/lukas-tool-catalog", "./src/lib/chat-work-state",
-    ...["agent/agent-loop", "model/usage", "model/context-window", "model/stream", "model/compact", "model/model-client"].map(p => core + p)];
+    ...["usage/job", "usage/work-budget", "hooks", "agent/agent-loop", "model/usage", "model/context-window", "model/stream", "model/compact", "model/model-client"].map(p => core + p)];
   await build({
     stdin: { contents: paths.map(p => 'export * from "' + p + '";').join("\n"), loader: "ts", resolveDir: process.cwd() },
     bundle: true, format: "esm", platform: "node", outfile: join(dir, "unit.mjs"),
-    alias: { "@workspace/integrations-openai-ai": stub },
+    alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub },
     plugins: [{ name: "no-io", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: stub })); } }],
   });
   m = await import(join(dir, "unit.mjs"));
@@ -57,6 +57,10 @@ test("English web discovery, German search and negative local controls",()=>{
   assert.ok(!select("Write a report").includes("github_read_path"));
   assert.ok(select("Search the repository").includes("github_read_path"));
   assert.equal(m.mergeDiscoveredTools([],m.LUKAS_TOOLS,new Set(["web_search"])).some(t=>t.function.name==="web_search"),false);
+});
+test("In a chat the search is there whenever the answer may need it, also with typos",()=>{
+  for (const t of ["Wie teier isz eine superior vape","Was kpstet ein ipohne 18","Wer hat gestern gewonnen?","How mcuh is a Model Y","Welcher Laden hat noch offen"]) assert.ok(m.mayNeedWeb(t),t);
+  for (const t of ["Hallo","Danke!","Search my inbox","Zeig mir neue Anfragen","Wie viele E-Mails habe ich heute?","Erklär mir das ohne Internet","Bitte nicht googeln: was ist 2+2?"]) assert.ok(!m.mayNeedWeb(t),t);
 });
 test("Oversized single turn preserves the full prefix and system instruction order",()=>{
   const messages=[{role:"system",content:"s"},{role:"user",content:"x".repeat(250000)},{role:"system",content:"check"}];
@@ -182,4 +186,50 @@ test("Only explicit streaming rejections allow a single unmetered retry", async 
       }
     }
   } finally { globalThis.fetch=fetch; process.env=env; }
+});
+
+test("hidden output agrees across a hold, observer, daily meter and model result", async () => {
+  const raw = { ...usage, completion_tokens:5, total_tokens:125 };
+  let billed, observed, daily;
+  const route = {model:"test-hidden",provider:"local"};
+  m.setUsageTables(false);
+  m.setDailyBudgetHooks(async v => { daily = v; });
+  try {
+    const result = await m.withAttemptObserver(v => { observed = v; }, () => m.measureModelCall({
+      route, messages:[], settle:async v => { billed = v.usage; },
+    }, "test", async () => m.recordUsage(route.model, raw, route.provider)));
+    assert.deepEqual([billed.ausgabe, observed.output, daily.raus, result.raus], [25,25,25,25]);
+    assert.deepEqual([result.rein, daily.rein, observed.cacheRead, observed.cacheWrite], [100,70,25,5]);
+    assert.equal(raw.completion_tokens, 5);
+    await m.withAttemptObserver(v => { observed = v; }, () => m.measureModelCall({
+      route, messages:[], settle:async v => { billed = v.usage; },
+    }, "test", async () => {
+      m.recordCallUsage({eingabe:100,ausgabe:5,cacheLesen:null,cacheSchreiben:null});
+      m.recordProviderReceipt({usage:raw});
+    }));
+    assert.deepEqual([billed.ausgabe, observed.output], [25,25]);
+  } finally { m.setDailyBudgetHooks(undefined); m.setUsageTables(true); }
+});
+test("hidden output never doubles counted reasoning, invents cached input or reduces output", () => {
+  const native = {input_tokens:70, cache_read_input_tokens:25, cache_creation_input_tokens:5, output_tokens:5};
+  for (const total_tokens of [NaN, Infinity, -1, 100, 104, 125.5, "125", Number.MAX_SAFE_INTEGER+1])
+    assert.equal(m.normalizeUsage({...native,total_tokens}).receipt.ausgabe,5);
+  for (const output_tokens of [5,25])
+    assert.equal(m.normalizeUsage({...native,output_tokens,total_tokens:125}).receipt.ausgabe,25);
+});
+
+test("a measured search fee stays separate from a reported amount and a work hold", async () => {
+  const route = {model:"gpt-6-luna",provider:"openai"};
+  let settled;
+  m.setUsageTables(false);
+  try {
+    await m.measureModelCall({route, messages:[], settle:async v=>{settled=v;}}, "test", async () => {
+      m.recordCallUsage({eingabe:20000,ausgabe:400,cacheLesen:0,cacheSchreiben:0});
+      m.recordProviderReceipt({search:{count:1,feeMicros:10000,estimatedMicros:12200}});
+    });
+    assert.equal(settled.reportedUsd, undefined);
+    assert.deepEqual(m.chargeFor(route,settled,{}),{micros:12200,basis:"list"});
+    assert.equal(m.chargeFor(route, {...settled,reportedUsd:0.03},{}).micros,30000);
+    assert.equal(m.chargeFor(route, {...settled,searchFeeMicros:-1},{}),undefined);
+  } finally { m.setUsageTables(true); }
 });

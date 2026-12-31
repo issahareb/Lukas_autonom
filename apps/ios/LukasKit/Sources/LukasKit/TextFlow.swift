@@ -42,10 +42,13 @@ public struct TextFlow: Sendable {
     public private(set) var fresh = 0
     /// Without it every piece is shown as it comes, for example with reduced motion.
     @ObservationIgnored public var flows = false
+    /// Tests give every step the same length, so that a busy machine changes nothing.
+    @ObservationIgnored var beat: Double?
 
     @ObservationIgnored private var target = ""
     @ObservationIgnored private var isComplete = false
     @ObservationIgnored private var flow = TextFlow()
+    @ObservationIgnored private var waited = 0.0
     @ObservationIgnored private var work: Task<Void, Never>?
 
     func set(_ text: String, isComplete: Bool = false) {
@@ -61,8 +64,8 @@ public struct TextFlow: Sendable {
     /// Until everything is visible, but never long: the saved answer is already there.
     func finish() async {
         isComplete = true
-        let end = ContinuousClock.now + .milliseconds(900)
-        while work != nil, shown != target, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
+        waited = 0
+        while work != nil, shown != target, waited < 0.9 { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     func clear() {
@@ -78,7 +81,7 @@ public struct TextFlow: Sendable {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
                 let now = ContinuousClock.now
-                guard !Task.isCancelled, let self, self.step(seconds: (now - last) / .seconds(1)) else { return }
+                guard !Task.isCancelled, let self, self.step(seconds: self.beat ?? (now - last) / .seconds(1)) else { return }
                 last = now
             }
         }
@@ -86,6 +89,7 @@ public struct TextFlow: Sendable {
 
     /// false: everything stands still, nothing more to do.
     private func step(seconds: Double) -> Bool {
+        waited += seconds
         flow.advance(toward: target.count, seconds: seconds, isComplete: isComplete)
         let text = String(target.prefix(flow.shown))
         if text != shown { shown = text }

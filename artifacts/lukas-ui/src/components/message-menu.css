@@ -1,0 +1,17 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.nachricht-menue { width: min(320px, calc(100vw - 32px)); padding: 8px; border-radius: 18px; }
+.nachricht-menue p { display: grid; gap: 1px; margin: 0; padding: 8px 10px; }
+.nachricht-menue small, .nachricht-menue p span { font-size: 12.5px; line-height: 1.4; color: var(--hd-muted); }
+.nachricht-menue p span:empty { display: none; }
+.nachricht-menue h3 { margin: 4px 0 2px; padding: 8px 10px 2px; border-top: 1px solid var(--hd-line); font-size: 12.5px; font-weight: 600; color: var(--hd-muted); }
+.nachricht-menue ul { max-height: min(320px, 45dvh); overflow-y: auto; margin: 0; padding: 0; list-style: none; overscroll-behavior: contain; }
+.nachricht-menue li button { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 12px; background: none; color: var(--hd-ink); text-align: left; }
+.nachricht-menue li button:hover { background: var(--hd-hover); }
+.nachricht-menue li button:disabled { opacity: .5; }
+.nachricht-menue li svg { flex: none; margin-top: 3px; color: var(--hd-muted); }
+.nachricht-menue li span { display: grid; min-width: 0; font-size: 14px; }
+.nachricht-menue li small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.nachricht-an { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--hd-muted); }
+/* A long press opens the menu, not the selection of the browser. Copying has its button. */
+@media (hover: none) { .chat-bubble--own[data-menu] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }

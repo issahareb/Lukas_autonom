@@ -49,7 +49,7 @@ try {
   await build({ entryPoints: [entry], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
     external: ["pg", "pino", "pino-pretty", "undici"],
     plugins: [{ name: "stub", setup(b) {
-      b.onResolve({ filter: /(^|\/)logger(\.ts)?$|^@workspace\/db$|^drizzle-orm$|^@workspace\/integrations-openai-ai/ }, () => ({ path: stub }));
+      b.onResolve({ filter: /(^|\/)logger(\.ts)?$|^@workspace\/db$|^drizzle-orm$|^@workspace\/integrations-openai-ai$/ }, () => ({ path: stub }));
     } }] });
   m = await import(pathToFileURL(join(dir, "b.mjs")));
 } finally { rmSync(dir, { recursive: true, force: true }); }

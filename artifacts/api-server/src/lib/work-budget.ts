@@ -8,14 +8,15 @@
 import { pool } from "@workspace/db";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { PRICES_CHECKED, rateFor } from "@workspace/lukas-core/usage/prices";
-import { saveWorkBudget, workBudget, type WorkBudget } from "@workspace/lukas-core/usage/work-budget";
+import { ownModelsOnly, saveWorkBudget, workBudget, type WorkBudget } from "@workspace/lukas-core/usage/work-budget";
 import { workBudgetMessages as de } from "../locales/de";
 import { workBudgetMessages as en } from "../locales/en";
 import { logger } from "./logger";
-import { modelSlots } from "./model-catalog";
+import { connectedProvider, modelSlots } from "./model-catalog";
 
 /** A suggestion for the first amount. It has no effect until the operator saves it. */
 export const SUGGESTED_MONTHLY_USD = 20;
+export const SUGGESTED_MONTHLY_TOKENS = 20_000_000;
 const usd = (micros: number) => micros / 1_000_000;
 type Status = Awaited<ReturnType<typeof backgroundSpending>>;
 type Paused = Exclude<Status, "available" | "local">;
@@ -31,6 +32,13 @@ export async function workBudgetOverview() {
     status,
     /** A provisioned account takes precedence. The monthly amount is then unused. */
     separateAccount: process.env.LUKAS_SPEND_ACCOUNT !== undefined,
+    /** "none": no AI is connected, so there is nothing to budget. "tokens": only models on the own machine, which cost no money. */
+    counts: ownModelsOnly() ? "tokens" as const : connectedProvider().length || budget.monthlyMicros !== null ? "money" as const : "none" as const,
+    monthlyTokens: budget.monthlyTokens,
+    suggestedTokens: SUGGESTED_MONTHLY_TOKENS,
+    spentTokens: budget.monthTokens - budget.heldTokens,
+    heldTokens: budget.heldTokens,
+    todayTokens: budget.todayTokens,
     monthlyUsd: budget.monthlyMicros === null ? null : usd(budget.monthlyMicros),
     dailyUsd: budget.dailyMicros === null ? null : usd(budget.dailyMicros),
     suggestedUsd: SUGGESTED_MONTHLY_USD,
@@ -61,7 +69,7 @@ async function dueJobs(): Promise<string[]> {
   const { rows } = await pool.query<{ titel: string }>(
     `SELECT titel FROM (
        SELECT titel, naechster_lauf FROM lukas_dauerauftraege WHERE aktiv
-       UNION ALL SELECT title, naechster_lauf FROM lukas_goals WHERE status='active' AND plan IS NOT NULL
+       UNION ALL SELECT title, naechster_lauf FROM lukas_goals WHERE status='active'
      ) work WHERE naechster_lauf <= now() ORDER BY naechster_lauf LIMIT 20`,
   );
   return rows.map(row => row.titel);
@@ -77,14 +85,17 @@ function pauseKey(status: Paused, budget: WorkBudget): string {
 export async function reportPausedWork(status: Paused, kind: "schedule" | "goals"): Promise<boolean> {
   const jobs = kind === "schedule" ? await dueJobs() : [];
   if (kind === "schedule" && !jobs.length) return false;
+  // Without any AI nobody can work. A question about money would only confuse then.
+  if (status === "missing" && !connectedProvider().length) return false;
   const budget = await workBudget();
   const key = pauseKey(status, budget);
   const text = copy();
   const amount = (micros: number | null) => usd(micros ?? 0).toLocaleString(text.locale, { style: "currency", currency: "USD" });
-  const reason = status === "missing" ? text.missingReason
+  const inTokens = ownModelsOnly();
+  const reason = status === "missing" ? (inTokens ? text.missingTokensReason : text.missingReason)
     : status === "unavailable" ? text.unavailableReason
     : budget.limitedBy === "day" ? text.dayReason(amount(budget.dailyMicros))
-    : text.monthReason(amount(budget.monthlyMicros),
+    : text.monthReason(inTokens && budget.monthlyTokens ? text.tokens(budget.monthlyTokens.toLocaleString(text.locale)) : amount(budget.monthlyMicros),
         new Date(budget.resetsAt).toLocaleDateString(text.locale, { day: "numeric", month: "long", timeZone: "UTC" }));
   const waiting = kind === "goals" ? text.waitingGoals
     : text.waitingJobs(jobs.slice(0, 5).map(title => `- ${title}`).join("\n") + (jobs.length > 5 ? "\n- …" : ""));

@@ -50,6 +50,7 @@ private final class Shaky: LukasService, @unchecked Sendable {
     func save(goal: GoalDraft, as id: Int?) async throws -> Goal { try await demo.save(goal: goal, as: id) }
     func move(goal: Int, _ step: GoalStep) async throws -> Goal { try await demo.move(goal: goal, step) }
     func run(goal: Int) async throws -> Goal { try await demo.run(goal: goal) }
+    func answer(goal: Int, _ answers: [String]) async throws -> Goal { try await demo.answer(goal: goal, answers) }
     func delete(goal: Int) async throws { try await demo.delete(goal: goal) }
     func agents() async throws -> [Agent] { try await demo.agents() }
     func models() async throws -> [ModelProvider] { try await demo.models() }
@@ -99,6 +100,55 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.messages.map(\.role) == [.user, .assistant])
         #expect(chat.messages.last?.content.contains("18,420") == true)
         #expect(chat.title == "How much revenue?" && chat.problem == nil)
+    }
+
+    @Test func whoeverMayNotAskKeepsTheText() async {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
+        var asked = 0, may = false
+        chat.mayAsk = { asked += 1; return may }
+        chat.draft = "What shall I cook tomorrow?"
+        chat.send(); chat.send()
+        #expect(asked == 2 && chat.draft == "What shall I cook tomorrow?" && chat.messages.isEmpty && !chat.isBusy)
+        may = true
+        chat.send()
+        await until("the answer") { !chat.isBusy }
+        #expect(chat.draft.isEmpty && chat.messages.map(\.role) == [.user, .assistant])
+    }
+
+    @Test func aQuestionKnowsItsModelAndGoesToAnAgent() async throws {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
+        chat.draft = "Compare three ovens"
+        chat.send()
+        await until("the answer") { !chat.isBusy }
+        let first = try #require(chat.messages.first)
+        #expect(first.modell?.auto == true && first.modell?.modell == "demo:large")
+        await chat.readHelpers()
+        let helper = try #require(chat.helpers.first)
+        chat.pass(first, to: helper)
+        await until("the agent's answer") { !chat.isBusy }
+        let last = try #require(chat.messages.last { $0.role == .user })
+        #expect(last.content == "/agent \(helper.id) Compare three ovens" && AgentCall(last.content)?.task == "Compare three ovens")
+        #expect(AgentCall("/agent writer") == nil && AgentCall("/agent @Writer  two  words ")?.agent == "writer" && AgentCall("Say /agent x y") == nil)
+    }
+
+    @Test func onlyNewConfirmedRepliesCountAndNoTextLeavesTheTurn() async {
+        let service = Shaky(), chat = model(service)
+        let journal = LocalDiagnostics()
+        journal.enable(true)
+        chat.onFlow = { journal.record($0) }
+        chat.draft = "Private customer 12345"
+        chat.send()
+        await until("confirmed reply") { !chat.isBusy }
+        await chat.load()
+        #expect(chat.confirmedAnswers == 1)
+        #expect(journal.steps.map(\.event) == [.started, .answerSaved])
+        #expect(!journal.report.contains("Private"))
+        service.cut = .refused
+        chat.draft = "Private customer 54321"
+        chat.send()
+        await until("failure") { !chat.isBusy }
+        #expect(chat.confirmedAnswers == 1)
+        #expect(journal.steps.last?.event == .failed)
     }
 
     @Test func emptyMessagesAreNotSent() {
@@ -199,14 +249,14 @@ private final class Shaky: LukasService, @unchecked Sendable {
     @Test func theInboxCountsAndDecides() async {
         let inbox = InboxModel(service: DemoLukas(language: "de", pace: 0))
         await inbox.load()
-        #expect(inbox.count == 5 && inbox.openNotices.first?.dringend == true)
+        #expect(inbox.count == 4 && inbox.openNotices.first?.dringend == true)
         await inbox.decide(inbox.openApprovals[0], .deny)
         #expect(await inbox.answer(inbox.openNotices[0], "Mittwoch"))
-        #expect(inbox.count == 3 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
+        #expect(inbox.count == 2 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
     }
 }
 
-/// Daily reports are kept apart, and only a day with something to look at counts.
+/// Daily reports are kept apart, and only a day with an unclear result counts.
 @MainActor @Suite struct DailyReports {
     @Test(arguments: ["de", "en"]) func theyAreReadAtOnce(language: String) async {
         let inbox = InboxModel(service: DemoLukas(language: language, pace: 0))
@@ -219,7 +269,14 @@ private final class Shaky: LukasService, @unchecked Sendable {
         await inbox.markRead(inbox.reports[0])
         #expect(inbox.count == before && inbox.reports.count == 2)
         await inbox.markReportsRead()
-        #expect(inbox.reports.isEmpty && inbox.count == before - 1 && inbox.messages.count == 1 && !inbox.decisionFailed)
+        #expect(inbox.reports.isEmpty && inbox.count == before && inbox.messages.count == 1 && !inbox.decisionFailed)
+    }
+
+    @Test func onlyAnUnclearResultWaits() async throws {
+        var report = try #require(await DemoLukas(language: "en", pace: 0).notices().first { $0.report?.toCheck == 1 })
+        #expect(!report.isUnsettled)
+        report.report?.toSettle = 1
+        #expect(report.isUnsettled)
     }
 
     @Test func theServersNumbersAreUnderstood() throws {
@@ -255,7 +312,9 @@ private final class Shaky: LukasService, @unchecked Sendable {
         await until("the request") { !chat.openApprovals.isEmpty }
         let request = try #require(chat.openApprovals.first)
         #expect(request.tool == tool && chat.openApprovals.count == 1)
-        #expect(ApprovalPreview(tool: request.tool, text: request.argumentsPreview).fields.count >= 2)
+        // A browser plan says in one sentence what is going to happen. A call shows its details.
+        let preview = ApprovalPreview(tool: request.tool, text: request.argumentsPreview)
+        #expect(tool == "browser_do" ? preview.isBrowserPlan && preview.intent?.isEmpty == false && !preview.fields.isEmpty : preview.fields.count >= 2)
         await chat.decide(request, .once)
         let end = tool == "ruf_an" ? ["klingelt kein Telefon", "no phone rings"] : ["nichts wirklich online", "really goes online"]
         await until("the result") { !chat.isBusy && end.contains { chat.messages.last?.content.contains($0) == true } }

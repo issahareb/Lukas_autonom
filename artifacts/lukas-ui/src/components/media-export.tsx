@@ -13,6 +13,37 @@ type Selection = {
   direct: boolean;
 };
 
+// No external player or thumbnail is loaded while pasting. Only match
+// actual post URLs, not profiles, login pages or look-alike hostnames.
+function videoPost(page: URL) {
+  const host = page.hostname.replace(/^(?:www|mobile|m)\./, "");
+  const path = page.pathname;
+  if (host === "twitter.com" || host === "x.com") return /^\/(?:[\w]+|i\/web)\/status\/\d{1,24}(?:\/video\/1)?\/?$/.test(path);
+  if (host === "instagram.com" || host === "instagr.am") return /^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/[\w-]+\/?$/.test(path);
+  if (host === "youtu.be") return /^\/[\w-]{11}\/?$/.test(path);
+  if (host === "youtube.com" || host === "youtube-nocookie.com")
+    return (path === "/watch" && page.searchParams.getAll("v").length === 1 && /^[\w-]{11}$/.test(page.searchParams.get("v") ?? "")) || /^\/(?:shorts|embed|live)\/[\w-]{11}\/?$/.test(path);
+  if (host === "tiktok.com") return /^\/(?:@[^/]+\/video\/\d+|t\/[\w-]+)\/?$/.test(path);
+  if (host === "vm.tiktok.com" || host === "vt.tiktok.com") return /^\/[\w-]+\/?$/.test(path);
+  if (host === "vimeo.com") return /^\/\d+\/?$/.test(path);
+  return false;
+}
+
+const sites = ["twitter.com", "x.com", "instagram.com", "instagr.am", "youtu.be", "youtube.com", "youtube-nocookie.com", "tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "vimeo.com"]
+  .flatMap((name) => [name, "www." + name, "m." + name, "mobile." + name]);
+const part = (text: string) => encodeURIComponent(text).replaceAll("%40", "@");
+
+// The address of the link is put together again: the site comes from the list above, everything
+// after it is encoded. So nothing typed can become another kind of address.
+export function sourceLink(link: string): string | undefined {
+  const page = new URL(link);
+  const site = sites.find((name) => name === page.hostname);
+  if (!site || !videoPost(page)) return undefined;
+  const place = page.pathname.split("/").map((text) => part(text)).join("/");
+  const search = [...page.searchParams].map(([name, value]) => part(name) + "=" + part(value)).join("&");
+  return "https://" + site + place + (search && "?" + search);
+}
+
 // Only the visible owner composer can start an export. Never scan messages,
 // replies, tool output or an automatically resumed approval for executable URLs.
 export function mediaSelection(
@@ -70,15 +101,16 @@ export function mediaSelection(
   try {
     const raw = links[0]!.replace(/[,.!)\]]+$/, "");
     const page = new URL(raw);
-    if (page.username || page.password) return null;
+    if (page.username || page.password || page.protocol !== "https:" || page.port || raw.length > 8192) return null;
+    const post = videoPost(page);
     if (
       !match &&
-      !/(^|\.)(?:instagram\.com|instagr\.am|tiktok\.com|youtube\.com|youtu\.be)$/i.test(page.hostname) &&
+      !post &&
       !/\.(mp3|mp4|m4a|webm|mov|avi|mkv|wav|flac|ogg)$/i.test(page.pathname) &&
       !/\b(?:reels?|videos?|audio|clips?|media|medien|tonspur|filme?)\b/i.test(words)
     )
       return null;
-    return { source: { url: raw }, label: page.hostname, format, direct };
+    return { source: { url: raw }, label: page.hostname, format: post && !words ? "mp4" : format, direct };
   } catch {
     return null;
   }
@@ -120,6 +152,7 @@ export function MediaExport({
   onDone,
   onLocked,
   onVideo,
+  onReview,
 }: {
   selection: Selection;
   headers: () => Record<string, string>;
@@ -127,6 +160,7 @@ export function MediaExport({
   onChat: () => void;
   onDone: () => void;
   onLocked: (value: boolean) => void;
+  onReview: (file: File) => void;
   onVideo: (files: FileList, format: Target) => void;
 }) {
   const t = useT();
@@ -233,6 +267,8 @@ export function MediaExport({
     }
   }
 
+  const link = "url" in selection.source ? selection.source.url : undefined;
+  const source = link ? sourceLink(link) : undefined;
   const size =
     result &&
     (result.file.size < 1048576
@@ -256,6 +292,10 @@ export function MediaExport({
           </button>
         )}
       </div>
+      {result?.file.type === "video/mp4" && (
+        <video playsInline controls preload="metadata" className="media-export-preview" src={result.href} aria-label={t("Video preview")} />
+      )}
+      {result?.file.type.startsWith("audio/") && <audio controls preload="metadata" className="media-export-preview" src={result.href} />}
       {busy ? (
         <p role="status">
           <Loader2 size={16} className="animate-spin" />
@@ -263,6 +303,9 @@ export function MediaExport({
         </p>
       ) : result ? (
         <div className="media-export-row">
+          {link && result.file.type === "video/mp4" && (
+            <button type="button" onClick={() => onReview(result.file)}>{t("Attach for Lukas to review")}</button>
+          )}
           <a href={result.href} download={result.file.name}>
             <ArrowDownToLine size={17} />
             {t("Save file")} · {size}
@@ -297,6 +340,10 @@ export function MediaExport({
             </button>
           </div>
           <p>{t("Only media you own or may download. No model call.")}</p>
+          {link && <div className="media-export-source">
+            {format === "mp4" && <span>{t("Preview and attach after export.")}</span>}
+            {source && <a target="_blank" rel="noopener noreferrer" href={source}>{t("Watch at source")}</a>}
+          </div>}
         </>
       )}
       {error && <p role="alert">{t(error)}</p>}

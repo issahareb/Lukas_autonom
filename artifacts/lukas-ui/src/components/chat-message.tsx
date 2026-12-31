@@ -3,6 +3,7 @@
 import { Children, useState, useRef, useEffect } from "react";
 import { Check, Copy, ThumbsUp, ThumbsDown, Loader2 } from "lucide-react";
 import { repliedAnswers } from "@/components/clarification";
+import { agentCall, useLongPress } from "@/components/message-menu";
 import { useT } from "@/lib/i18n";
 
 function webLink(part: string) {
@@ -27,8 +28,12 @@ function renderWithLinks(text: string) {
 }
 
 /** An answer to a card shows only what was answered. */
-export function OwnText({ text }: { text: string }) {
-  const answers = repliedAnswers(text);
+export function OwnText({ text, agents }: { text: string; agents?: Array<{ id: string; name: string }> }) {
+  const t = useT();
+  const answers = repliedAnswers(text), call = agentCall(text);
+  if (call) return <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
+    <span className="nachricht-an">{t("An {v1}", { v1: agents?.find(agent => agent.id === call.agent)?.name ?? call.agent })}</span>{renderWithLinks(call.task)}
+  </div>;
   return <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
     {answers && answers.length > 1 ? <ol className="frage-erwidert">{answers.map((answer, i) => <li key={i}>{renderWithLinks(answer)}</li>)}</ol> : renderWithLinks(answers?.[0] ?? text)}
   </div>;
@@ -41,6 +46,7 @@ export function Bubble({
   copyText,
   onEvaluate,
   files,
+  menu,
   children,
 }: {
   own: boolean;
@@ -50,6 +56,8 @@ export function Bubble({
   onEvaluate?: (positive: boolean, note: string) => Promise<boolean>;
   /** Pictures and files stand above the words, without a bubble around them. */
   files?: React.ReactNode;
+  /** Opens with its button, and with a long press on the bubble. */
+  menu?: (open: boolean, onOpen: (open: boolean) => void) => React.ReactNode;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -75,6 +83,8 @@ export function Bubble({
       setSavingRating(false);
     }
   }
+  const [menuOpen, setMenuOpen] = useState(false);
+  const press = useLongPress(menu && (() => setMenuOpen(true)));
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   useEffect(() => {
@@ -99,6 +109,7 @@ export function Bubble({
             ? "chat-bubble--own"
             : "chat-bubble--assistant"
         }`}
+        data-menu={menu ? "" : undefined} {...press}
       >
         {children}
       </div>}
@@ -106,6 +117,7 @@ export function Bubble({
         <div className="chat-message-meta" data-pending={pendingValue || undefined}>
           {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}
           {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={15} /> : <Copy size={15} />}</button>}
+          {menu?.(menuOpen, setMenuOpen)}
           {onEvaluate && (
             <span className="chat-feedback">
               <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "positive"} aria-label={t("Good reply")}><ThumbsUp size={15} /></button>

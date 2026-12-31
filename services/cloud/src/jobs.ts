@@ -99,6 +99,9 @@ export class Jobs {
       WHERE j.id=$1 AND j.account_id=$2 AND n.id=j.id AND j.state='paused' AND n.at>now()`, [id, account])).rowCount;
   }
 
+  /** A result lies ready. */
+  onKept?: (job: Job) => void;
+
   /** Starts what is due. Several instances can do this at once, each job goes to one of them. */
   tick(work: (job: Job) => Promise<Result | Outcome>): Promise<void> {
     // One look after the other, so that the end of the service never misses one that is on its way.
@@ -126,7 +129,7 @@ export class Jobs {
         logger.warn({ err: String(error) }, "A planned job failed");
         return "failed";
       });
-      const run: Promise<void> = done.then((end) => this.finish(job, end)).then(() => undefined, (error) => { logger.error({ err: String(error) }, "A planned job could not be put away"); })
+      const run: Promise<void> = done.then((end) => this.finish(job, end)).then((how) => { if (how === "kept") this.onKept?.(job); }, (error) => { logger.error({ err: String(error) }, "A planned job could not be put away"); })
         .finally(() => this.running.delete(run));
       this.running.add(run);
     }

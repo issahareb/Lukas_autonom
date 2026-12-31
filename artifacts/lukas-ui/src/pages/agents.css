@@ -3,6 +3,10 @@
 .agent-gesicht { display: inline-grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--robot-accent, var(--hd-glow)) 30%, var(--hd-card)); }
 .agent-gesicht:empty { height: 0; }
 .agent-gesicht > * { width: 86%; height: 86%; }
+.agent-augen { transform-box: fill-box; transform-origin: center; animation: agent-blinzeln 6.5s infinite; }
+:nth-child(3n + 2) > * .agent-augen { animation-delay: -2.3s; }
+:nth-child(3n) > * .agent-augen { animation-delay: -4.6s; }
+@keyframes agent-blinzeln { 0%, 95.5%, 100% { transform: none; } 97.5% { transform: scaleY(.12); } }
 
 .agenten-teil { max-width: 980px; margin-bottom: 34px; }
 .agenten-titel { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 10px; }
@@ -86,4 +90,4 @@
 .gruppe-namen { display: flex; gap: 6px; overflow-x: auto; }
 .app-shell .gruppe-namen button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 15px 4px 5px; border: 0; border-radius: 999px; background: var(--hd-raised); box-shadow: inset 0 0 0 1px var(--hd-line); color: var(--hd-ink); font-size: 13.5px; font-weight: 550; white-space: nowrap; }
 .gruppe-namen .agent-gesicht { width: 32px; height: 32px; }
-@media (prefers-reduced-motion: reduce) { .gruppe-verlauf article { animation: none; } .agent:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .agent-augen { animation: none; } .gruppe-verlauf article { animation: none; } .agent:hover { transform: none; } }

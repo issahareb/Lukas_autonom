@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import { db, conversations, messages } from "@workspace/db";
-import { eq, desc, asc, sql } from "drizzle-orm";
+import { eq, asc, sql } from "drizzle-orm";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runningTurns } from "../lib/chat-work-state";
@@ -20,19 +21,17 @@ const idOf = (value: unknown) => typeof value === "number" && Number.isSafeInteg
 /** The chats, the one with the newest message first. It also says where Lukas works and where an answer waits. */
 router.get("/anthropic/conversations", async (_req, res) => {
   try {
-    const [rows, first, last] = await Promise.all([
-      db.select().from(conversations),
-      db.selectDistinctOn([messages.conversationId], { id: messages.conversationId, content: sql<string>`left(${messages.content}, 400)` })
-        .from(messages).where(eq(messages.role, "user")).orderBy(messages.conversationId, asc(messages.id)),
-      db.selectDistinctOn([messages.conversationId], { id: messages.conversationId, message: messages.id, role: messages.role, at: messages.createdAt })
-        .from(messages).orderBy(messages.conversationId, desc(messages.id)),
-    ]);
-    const opening = new Map(first.map((m) => [m.id, m.content])), newest = new Map(last.map((m) => [m.id, m]));
-    res.json(rows.map(({ seen, ...c }) => {
-      const end = newest.get(c.id), running = runningTurns.has(c.id);
+    // Two looks into the index for each chat. Nothing else of a long history is read.
+    const { rows } = await db.execute<{ id: number; title: string; createdAt: Date; seen: number | null; opening: string | null; lastId: number | null; lastRole: string | null; lastAt: Date | null }>(sql`
+      SELECT c.id, c.title, c.created_at AS "createdAt", c.seen_message_id AS seen, first.content AS opening, last.id AS "lastId", last.role AS "lastRole", last.created_at AS "lastAt"
+        FROM lukas_conversations c
+        LEFT JOIN LATERAL (SELECT left(content, 400) AS content FROM lukas_messages WHERE conversation_id = c.id AND role = 'user' ORDER BY id LIMIT 1) first ON true
+        LEFT JOIN LATERAL (SELECT id, role, created_at FROM lukas_messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) last ON true`);
+    res.json(rows.map((c) => {
+      const running = runningTurns.has(c.id), createdAt = new Date(c.createdAt).toISOString();
       return {
-        ...c, title: conversationTitle(c.title, opening.get(c.id)), createdAt: c.createdAt.toISOString(), updatedAt: (end?.at ?? c.createdAt).toISOString(),
-        running, unread: !running && seen !== null && end?.role === "assistant" && end.message > seen,
+        id: c.id, title: conversationTitle(c.title, c.opening ?? undefined), createdAt, updatedAt: c.lastAt ? new Date(c.lastAt).toISOString() : createdAt,
+        running, unread: !running && c.seen !== null && c.lastRole === "assistant" && c.lastId! > c.seen,
       };
     }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id));
   } catch {
@@ -73,12 +72,18 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
     const id = parseInt(req.params.id);
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
+    const since = runningTurns.get(id);
+    // An open chat asks every few seconds. Every change of a row gives it a new xmin, so no text is read to see that nothing is new.
+    const { rows: [state] } = await db.execute<{ state: string }>(sql`
+      SELECT concat_ws('-', count(*), max(id), sum(xmin::text::bigint)) AS state FROM lukas_messages WHERE conversation_id = ${id}`);
+    const mark = `"${createHash("sha256").update(JSON.stringify([conv.title, since ?? 0, state.state])).digest("base64url").slice(0, 22)}"`;
+    res.setHeader("ETag", mark);
+    if (req.headers["if-none-match"] === mark) return void res.status(304).end();
     const msgs = await db
       .select()
       .from(messages)
       .where(eq(messages.conversationId, id))
       .orderBy(asc(messages.createdAt));
-    const since = runningTurns.get(id);
     const subjects = await noticeSubjects([...new Set(msgs.flatMap((m) => m.noticeId ?? []))]);
     const { seen: _seen, ...rest } = conv;
     res.json({

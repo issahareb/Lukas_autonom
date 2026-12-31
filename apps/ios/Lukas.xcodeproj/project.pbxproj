@@ -30,6 +30,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				PrivacyInfo.xcprivacy,
 			);
 			target = 4C554B415300000000000009 /* Lukas */;
 		};
@@ -98,6 +99,7 @@
 				4C554B41530000000000000B /* Sources */,
 				4C554B41530000000000000C /* Frameworks */,
 				4C554B41530000000000000D /* Resources */,
+				4C554B4153000000000000A1 /* Select privacy manifest */,
 			);
 			buildRules = (
 			);
@@ -195,6 +197,21 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		4C554B4153000000000000A1 /* Select privacy manifest */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ("$(SRCROOT)/Lukas/PrivacyInfo.xcprivacy", "$(SRCROOT)/store/self-hosted/PrivacyInfo.xcprivacy", "$(SRCROOT)/scripts/privacy.sh");
+			name = "Select privacy manifest";
+			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/PrivacyInfo.xcprivacy");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/bin/bash \"$SCRIPT_INPUT_FILE_2\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		4C554B41530000000000000B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -234,7 +251,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
-				LUKAS_CLOUD = "";
+				LUKAS_CLOUD = "lukas-cloud-production.up.railway.app";
 				MARKETING_VERSION = 1.0.0;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -261,7 +278,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
-				LUKAS_CLOUD = "";
+				LUKAS_CLOUD = "lukas-cloud-production.up.railway.app";
 				MARKETING_VERSION = 1.0.0;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 6.0;
@@ -289,7 +306,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone lets you talk to Lukas. The sound goes straight to the voice service your server uses.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -321,7 +338,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone lets you talk to Lukas. The sound goes straight to the voice service your server uses.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

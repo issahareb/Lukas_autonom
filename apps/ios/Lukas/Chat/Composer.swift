@@ -14,12 +14,16 @@ struct Composer: View {
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
+    @State private var media: MediaLink?
     @State private var searches = false
+    @State private var showsWorkbench = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
+    @State private var asksForVoice = false
+    @State private var photoFailed = false
     @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
     @State private var lightStart: ContinuousClock.Instant?
@@ -31,6 +35,13 @@ struct Composer: View {
             if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }
             if let notice = chat.about { NoticeQuote(subject: notice.betreff) { chat.about = nil } }
             if !chat.pending.isEmpty || chat.isUploading { files }
+            if !app.isDemo, !chat.isBusy, !chat.isUploading, chat.pending.isEmpty,
+               chat.service is HTTPLukas, let link = MediaLink(chat.draft) {
+                Button { hasFocus = false; media = link } label: {
+                    Label(t("Watch this video", "Video ansehen"), systemImage: "play.rectangle")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityIdentifier("media-link")
+            }
             OpeningRow(openness: isWriting ? 1 : 0) {
                 add
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
@@ -59,16 +70,32 @@ struct Composer: View {
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
-        .sheet(isPresented: $searches) {
-            GoogleSheet(service: chat.service, text: chat.draft.isEmpty ? chat.messages.last { $0.role == .user }?.content ?? "" : chat.draft)
+        .sheet(item: $media) { link in
+            if let service = chat.service as? HTTPLukas {
+                MediaLinkSheet(link: link, service: service, chat: chat, hosted: app.isHosted)
+            }
         }
+        .sheet(isPresented: $searches) {
+            GoogleSheet(service: chat.service, text: searchText)
+        }
+        .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
+        .alert(t("Photo omitted. Could not remove metadata.", "Foto ausgelassen. Metadaten konnten nicht entfernt werden."), isPresented: $photoFailed) {}
+        .alert(t("Share audio with OpenAI?", "Audio an OpenAI senden?"), isPresented: $asksForVoice) {
+            Button(t("Agree and talk", "Zustimmen und sprechen")) { app.agreedToVoice = true; app.voice = CGPoint(x: button.midX, y: button.midY) }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: { Text(t("Your voice and IP address go directly to OpenAI during this conversation.", "Deine Stimme und IP-Adresse gehen für dieses Gespräch direkt an OpenAI.")) }
         .alert(t("This file is too large.", "Diese Datei ist zu groß."), isPresented: $tooLarge) {} message: {
-            Text(t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
+            Text(app.isHosted ? t("Choose up to five photos, PDFs or text files within your plan limit.", "Wähle bis zu fünf Fotos, PDFs oder Textdateien innerhalb deines Tariflimits.") : t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
         }
+    }
+
+    private var searchText: String {
+        if !chat.draft.isEmpty { return chat.draft }
+        return chat.messages.last(where: { $0.role == .user })?.content ?? ""
     }
 
     private var commands: [SlashCommand] {
@@ -98,11 +125,12 @@ struct Composer: View {
             Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
             Divider()
             Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
+            Button { showsWorkbench = true } label: { Label(t("Workspace", "Arbeitsplatz"), systemImage: "laptopcomputer") }.accessibilityIdentifier("workspace")
         } label: {
             Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
         }
         .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
-        .accessibilityLabel(t("Add a file or search with Google", "Datei anhängen oder mit Google suchen")).accessibilityIdentifier("add")
+        .accessibilityLabel(t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen")).accessibilityIdentifier("add")
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
@@ -115,7 +143,12 @@ struct Composer: View {
         if chat.canWait { return chat.wait() }
         if chat.isBusy { return chat.stop() }
         hasFocus = false
-        if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+        if chat.pending.isEmpty, chat.about == nil, !chat.isUploading, EditorIntent.opens(chat.draft) {
+            chat.draft = ""
+            showsWorkbench = true
+            return
+        }
+        if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
     }
 
     private var send: some View {
@@ -192,13 +225,14 @@ struct Composer: View {
             for (index, item) in items.enumerated() {
                 guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
                 let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
-                if Photo.isStill(type), let picture = await Task.detached(operation: { Photo.jpeg(data) }).value {
+                if Photo.isStill(type) || app.isHosted {
+                    guard let picture = await Task.detached(operation: { Photo.jpeg(data) }).value else { photoFailed = true; continue }
                     found.append(FileToSend(name: "\(t("Photo", "Foto")) \(index + 1).jpg", mimeType: "image/jpeg", data: picture))
                     continue
                 }
                 found.append(FileToSend(name: "\(type.conforms(to: .movie) ? "Video" : t("Photo", "Foto")) \(index + 1).\(type.preferredFilenameExtension ?? "jpg")", mimeType: type.preferredMIMEType ?? "image/jpeg", data: data))
             }
-            await upload(found)
+            if !found.isEmpty { await upload(found) }
         }
     }
 
@@ -219,7 +253,7 @@ struct Composer: View {
                 guard size <= 128 * 1024 * 1024, let data = await Task.detached(operation: { try? Data(contentsOf: url) }).value else { tooLarge = true; continue }
                 found.append(FileToSend(name: url.lastPathComponent, mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream", data: data))
             }
-            await upload(found)
+            if !found.isEmpty { await upload(found) }
         }
     }
 }

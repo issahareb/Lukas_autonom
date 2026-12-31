@@ -435,6 +435,15 @@ export interface Approval {
   verbleibend: number;
   /** Computed by the server to keep a single source of truth */
   expired: boolean;
+  /** The card may offer to always allow this in the current conversation */
+  sitzung?: boolean;
+  /** Money, contracts, access data or deleting. The app asks for Face ID as well */
+  heikel?: boolean;
+  /**
+     * Website a browser plan works on
+     * @nullable
+     */
+  seite?: string | null;
   createdAt: string;
   /** @nullable */
   decidedAt?: string | null;
@@ -449,6 +458,8 @@ export interface ReportFacts {
   day: string;
   /** How many points a person should look at. 0 for a quiet day */
   toCheck: number;
+  /** How many actions ended without a clear result. Only these count as waiting */
+  toSettle: number;
   /** These points, word for word */
   notes: string[];
   actions: number;
@@ -699,6 +710,41 @@ export interface GoalPlan {
   minuten?: number;
 }
 
+export type GoalStepStatus = typeof GoalStepStatus[keyof typeof GoalStepStatus];
+
+
+export const GoalStepStatus = {
+  open: 'open',
+  working: 'working',
+  done: 'done',
+  failed: 'failed',
+} as const;
+
+export interface GoalStep {
+  title: string;
+  /** @nullable */
+  agent: string | null;
+  status: GoalStepStatus;
+}
+
+export interface GoalQuestion {
+  question: string;
+  options: string[];
+  answer: string;
+}
+
+/**
+ * Who wanted the goal. null for old goals nobody can tell it for.
+ * @nullable
+ */
+export type GoalOrigin = typeof GoalOrigin[keyof typeof GoalOrigin] | null;
+
+
+export const GoalOrigin = {
+  operator: 'operator',
+  lukas: 'lukas',
+} as const;
+
 export interface Goal {
   id: number;
   title: string;
@@ -708,6 +754,11 @@ export interface Goal {
   progress: string;
   doneWhen: string;
   evidence: string;
+  /**
+     * Who wanted the goal. null for old goals nobody can tell it for.
+     * @nullable
+     */
+  origin: GoalOrigin;
   /** @nullable */
   agent: string | null;
   plan: GoalPlan | null;
@@ -717,6 +768,10 @@ export interface Goal {
   nextRun: string | null;
   /** @nullable */
   lastRun: string | null;
+  /** The sections of the goal in their order. Empty until somebody has divided it. */
+  steps: GoalStep[];
+  /** What Lukas wants to know. An empty answer is still open. */
+  questions: GoalQuestion[];
   running: boolean;
   createdAt: string;
   updatedAt: string;
@@ -730,6 +785,8 @@ export interface GoalInput {
   /** @nullable */
   agent?: string | null;
   plan?: GoalPlan | null;
+  /** Begin at once. A goal with a rhythm begins at its time. */
+  start?: boolean;
   timezone?: string;
 }
 
@@ -758,6 +815,11 @@ export interface GoalReport {
   text: string;
   /** @nullable */
   reached: string | null;
+  /**
+     * The section it belongs to, counted from 1. null for the goal as a whole.
+     * @nullable
+     */
+  step: number | null;
   createdAt: string;
 }
 
@@ -1186,6 +1248,18 @@ export interface AnthropicConversation {
   unread?: boolean;
 }
 
+/**
+ * The model behind the answer to this question. Missing for answers and older questions.
+ */
+export type AnthropicMessageModell = {
+  /** Provider and model. */
+  modell: string;
+  denktiefe: string | null;
+  /** Lukas chose it himself. */
+  auto: boolean;
+  eigenerServer?: boolean;
+} | null;
+
 export interface AnthropicMessage {
   id: number;
   conversationId: number;
@@ -1196,6 +1270,8 @@ export interface AnthropicMessage {
   noticeId?: number | null;
   /** Subject of that notice. Null when the notice no longer exists. */
   noticeSubject?: string | null;
+  /** The model behind the answer to this question. Missing for answers and older questions. */
+  modell?: AnthropicMessageModell;
 }
 
 export interface AnthropicConversationInput {
@@ -1540,6 +1616,13 @@ export type UpdateWorkBudgetBody = {
      * @nullable
      */
   dailyUsd?: number | null;
+  /**
+     * Allowance for models on the own machine. Omit to keep it.
+     * @minimum 0
+     * @maximum 100000000000
+     * @nullable
+     */
+  monthlyTokens?: number | null;
   /** Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them. */
   rates?: UpdateWorkBudgetBodyRates;
 };
@@ -1574,6 +1657,8 @@ export type GetPromptSuggestions200SuggestionsItem = {
   kind: GetPromptSuggestions200SuggestionsItemKind;
   /** Name of the repository, connection, goal or conversation. Empty for mail and calls. */
   subject: string;
+  /** Title of the newest pull request, or what the goal is about. */
+  detail?: string;
   count?: number;
   conversationId?: number;
   purpose?: GetPromptSuggestions200SuggestionsItemPurpose;
@@ -1636,6 +1721,34 @@ export type ResearchWithGoogleBody = {
      */
   frage: string;
   sprache?: ResearchWithGoogleBodySprache;
+};
+
+export type RingPhoneBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+};
+
+export type StopRingingPhoneBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+};
+
+export type RingWhenAnsweredBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+  conversation: number;
 };
 
 export type WatchBrowserBody = {
@@ -2249,6 +2362,12 @@ export type GetTelnyxStatus502 = {
   error: string;
 };
 
+export type ComfortLukas200 = {
+  mood: string;
+  energy: string;
+  note: string;
+};
+
 export type ListReplyCorrections200 = {
   /** @maxItems 96 */
   corrections: ReplyCorrection[];
@@ -2282,6 +2401,10 @@ limit?: number | null;
  * @nullable
  */
 exclude?: string | null;
+};
+
+export type AnswerGoalBody = {
+  answers: string[];
 };
 
 export type GetGroupParams = {

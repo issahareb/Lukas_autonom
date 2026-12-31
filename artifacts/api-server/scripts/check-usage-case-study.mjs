@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import "./check-solution-cost.mjs";
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -44,6 +45,30 @@ try {
  calls.push({...calls.find(c=>c.rootId==='new0'),id:'child-call',auftragId:'child',eingabe:400,ausgabe:0,cacheLesen:0,status:'fehler',phase:'fallback'});
  assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'schlechter');
  const newGroup=report('2026-11-07','2026-11-13').gruppen.find(g=>g.kanal==='chat');assert.equal(newGroup.tokens,610);assert.equal(newGroup.auftraege,3);
+ // One failed parent, its failed fallback and two accepted results. A replay is free of double-counting.
+ {
+  const priced = calls.map(c=>({...c,model:"gpt-6.1-terra",nachweis:{version:2,usage:{cost:0.01}}}));
+  const reviews = accept.map(a=>a.rootId==='new0'?{...a,ergebnis:'fehlgeschlagen'}:a);
+  const group = (rows,checks=reviews) => m.werteVerbrauchAus(jobs,rows,checks,'2026-11-07','2026-11-13',now).gruppen.find(g=>g.kanal==='chat');
+  const g = group([...priced,priced.at(-1)]);
+  assert.equal(g.bestaetigt,2);
+  assert.equal(g.anbieterUsdJeErfolg,0.02);
+  // 3 x (50 fresh + 10 cached at 0.05 + 10 output at 5), rounded per call, plus 400 fresh.
+  assert.equal(g.tokenUsdJeErfolg,0.0003515);
+  assert.equal(g.suchUsdJeErfolg,null);
+  const fees = group(priced.map(c => c.id === "child-call" ?
+    {...c,nachweis:{version:2,search:{feeMicros:20000}}} : c));
+  assert.equal(fees.suchUsdJeErfolg,0.01);
+  assert.equal(fees.anbieterUsdJeErfolg,null,"an estimated search cannot count as a provider report");
+  assert.equal(group(calls).anbieterUsdJeErfolg,null);
+  assert.equal(group(calls).tokenUsdJeErfolg,null);
+  assert.equal(group(priced,reviews.filter(r=>r.rootId!=='new0')).anbieterUsdJeErfolg,null);
+  assert.equal(group(priced,reviews.map(r=>({...r,ergebnis:'fehlgeschlagen'}))).tokenUsdJeErfolg,null);
+  assert.equal(group(priced.map(c=>({...c,nachweis:{version:2,usage:{cost:0}}}))).anbieterUsdJeErfolg,0);
+  assert.equal(group([...priced,{...priced.at(-1),eingabe:3}]).anbieterUsdJeErfolg,null);
+  assert.equal(group(priced.map(c=>({...c,auftragId:'missing'}))).tokenUsdJeErfolg,null);
+  assert.equal(group(priced.map(c=>({...c,nachweis:{version:2,usage:{cost:0.1,cost_usd:0.2}}}))).anbieterUsdJeErfolg,null);
+ }
  const childCall=calls.at(-1);childCall.eingabe=null;assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'nicht_belastbar');childCall.eingabe=400;
  accept=accept.filter(a=>a.rootId!=='new0');assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'nicht_belastbar');
  accept.push({id:'latest',rootId:'new0',ergebnis:'fehlgeschlagen',beleg:'assertion failed',pruefer:'tester',erstelltAt:now});assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'schlechter');

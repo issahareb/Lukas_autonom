@@ -21,8 +21,12 @@ export const CATEGORIES = ["personal", "beruf", "projekte", "vorlieben", "kontak
 
 export type MemoryProposal = { inhalt: string; kategorie: string; wichtigkeit: number };
 
+/** What the text is. Only "erinnerungen" says something about the person. */
+export const KINDS = ["erinnerungen", "anweisung", "gespraech", "code", "dokument"] as const;
+export type Kind = (typeof KINDS)[number];
+
 const MAX_TEXT = 120_000;
-const MAX_ENTRIES = 400;
+const MAX_ENTRIES = 500;
 
 function alsProvider(a: unknown): Provider {
   return PROVIDER.includes(a as Provider) ? (a as Provider) : "sonstige";
@@ -50,7 +54,7 @@ export function splitSimple(text: string): MemoryProposal[] {
 
 const INSTRUCTION = localizedCopy.instructionBreakDownExportedReminderText;
 
-export async function splitMemories(text: string, provider: unknown): Promise<{ anbieter: Provider; vorschlaege: MemoryProposal[]; methode: "modell" | "zeilen" }> {
+export async function splitMemories(text: string, provider: unknown): Promise<{ anbieter: Provider; vorschlaege: MemoryProposal[]; art: Kind; methode: "modell" | "zeilen" }> {
   if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const raw = String(text ?? "").slice(0, MAX_TEXT).trim();
@@ -67,37 +71,32 @@ export async function splitMemories(text: string, provider: unknown): Promise<{ 
       ],
     });
     const json = r.content.slice(r.content.indexOf("{"), r.content.lastIndexOf("}") + 1);
-    const data = JSON.parse(json) as { erinnerungen?: Array<Partial<MemoryProposal>> };
+    const data = JSON.parse(json) as { art?: unknown; erinnerungen?: Array<Partial<MemoryProposal>> };
     const proposals = (data.erinnerungen ?? []).map(clean).filter((e): e is MemoryProposal => !!e).slice(0, MAX_ENTRIES);
-    if (proposals.length) return { anbieter: a, vorschlaege: proposals, methode: "modell" };
+    const kind = KINDS.find((k) => k === data.art) ?? "erinnerungen";
+    // An instruction for an AI has many lines and still no memory in it. The model's "nothing" counts.
+    if (proposals.length || Array.isArray(data.erinnerungen)) return { anbieter: a, vorschlaege: proposals, art: proposals.length ? "erinnerungen" : kind, methode: "modell" };
   } catch (err) {
     logger.warn({ err }, "Import of Memories: Model disassembly failed, disassembled according to lines");
   }
-  return { anbieter: a, vorschlaege: splitSimple(raw), methode: "zeilen" };
+  return { anbieter: a, vorschlaege: splitSimple(raw), art: "erinnerungen", methode: "zeilen" };
 }
 
+/** Nothing twice: a long list arrives in parts, and a part whose answer got lost is sent again. The number of new ones comes back. */
 export async function saveMemories(entries: unknown, provider: unknown): Promise<number> {
   if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const list = (Array.isArray(entries) ? entries : []).map((e) => clean(e as Partial<MemoryProposal>)).filter((e): e is MemoryProposal => !!e).slice(0, MAX_ENTRIES);
   if (!list.length) return 0;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    for (const e of list) {
-      await client.query(
-        "INSERT INTO lukas_memories (content, category, importance, tags) VALUES ($1, $2, $3, $4)",
-        [e.inhalt, "external", e.wichtigkeit, JSON.stringify(["import", `import:${a}`, `category:${e.kategorie}`])],
-      );
-    }
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
-  return list.length;
+  const { rowCount } = await pool.query(
+    `INSERT INTO lukas_memories (content, category, importance, tags)
+     SELECT n.content, 'external', n.importance, n.tags::jsonb
+     FROM (SELECT DISTINCT ON (lower(content)) * FROM unnest($1::text[], $2::int[], $3::text[]) WITH ORDINALITY AS u(content, importance, tags, place) ORDER BY lower(content), place) n
+     WHERE NOT EXISTS (SELECT 1 FROM lukas_memories m WHERE m.gueltig_bis IS NULL AND m.ersetzt_durch IS NULL AND lower(m.content) = lower(n.content))
+     ORDER BY n.place`,
+    [list.map((e) => e.inhalt), list.map((e) => e.wichtigkeit), list.map((e) => JSON.stringify(["import", `import:${a}`, `category:${e.kategorie}`]))],
+  );
+  return rowCount ?? 0;
 }
 
 // Preserve the existing module API for consumers.

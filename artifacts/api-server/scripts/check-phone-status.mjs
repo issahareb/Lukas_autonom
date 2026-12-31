@@ -70,6 +70,7 @@ try {
     await client.query(readFileSync("../../lib/db/migrations/0004_fixed_havok.sql", "utf8"));
     await client.query(readFileSync("../../lib/db/migrations/0005_glossy_alice.sql", "utf8"));
     await client.query(readFileSync("../../lib/db/migrations/0049_notice_questions_and_websites.sql", "utf8"));
+    await client.query(readFileSync("../../lib/db/migrations/0057_message_model.sql", "utf8"));
     const url = new URL(process.env.BENCH_DATABASE_URL); url.searchParams.set("options", `-c search_path=${schema}`);
     process.env.DATABASE_URL = url.href;
     const real = join(dir, "real.mjs");

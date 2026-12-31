@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { AI_PROVIDER, importPrompt, type AiProvider } from "@/lib/ai-providers";
 import { AiLogo } from "@/components/ai-logo";
+import { startChat } from "@/lib/chat-bridge";
+import { useLocation } from "wouter";
 import { api, readFile, type MemoryProposal } from "@/lib/lukas-api";
 
 /*
@@ -38,6 +40,15 @@ export function partsText(text: string, max = PART_CHARACTERS): string[] {
   return parts.filter((t) => t.trim());
 }
 
+/** What was pasted instead of memories, and what helps then. */
+type OtherKind = "anweisung" | "gespraech" | "code" | "dokument";
+const OTHER: Record<OtherKind, string> = {
+  anweisung: "These are instructions for an AI, not memories of you. In the chat Lukas can explain them, or work by them from now on.",
+  gespraech: "These are whole conversations, not a list of memories. Send the prompt above in the other app and paste its reply here.",
+  code: "This is code or data, not memories of you. In the chat Lukas can read it.",
+  dokument: "This is a document, not memories of you. In the chat Lukas can read and summarise it.",
+};
+
 type Progress = { was: "lesen" | "speichern"; fertig: number; gesamt: number; gefunden: number; seit: number };
 type ExportPreview = { daten: unknown; uebersicht: Record<string, number>; erstelltAm: string | null };
 
@@ -66,6 +77,8 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
   const [error, setError] = useState<string | null>(null);
   const [proposals, setProposals] = useState<MemoryProposal[] | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [other, setOther] = useState<OtherKind | null>(null);
+  const [, navigate] = useLocation();
   const [exportPreview, setExportPreview] = useState<ExportPreview | null>(null);
   const [parts, setParts] = useState<Record<string, boolean>>({ erinnerungen: true, ziele: true, tagebuch: true, skills: true, firmenwissen: true, profil: false });
   const [result, setResult] = useState<{ anbieter: AiProvider; text: string } | null>(null);
@@ -104,11 +117,13 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
     const pieces = partsText(text);
     const found: MemoryProposal[] = [];
     const seen = new Set<string>();
-    setError(null);
+    let kind: OtherKind | null = null;
+    setError(null); setOther(null);
     setProgress({ was: "lesen", fertig: 0, gesamt: pieces.length, gefunden: 0, seit: Date.now() });
     try {
       for (let i = 0; i < pieces.length; i++) {
-        const r = await api<{ vorschlaege: MemoryProposal[] }>("/lukas/erinnerungen/vorschau", { body: { text: pieces[i], anbieter: provider.id } });
+        const r = await api<{ vorschlaege: MemoryProposal[]; art?: string }>("/lukas/erinnerungen/vorschau", { body: { text: pieces[i], anbieter: provider.id } });
+        if (!r.vorschlaege.length && r.art && r.art in OTHER) kind ??= r.art as OtherKind;
         for (const v of r.vorschlaege) {
           const keyValue = v.inhalt.toLowerCase().replace(/\s+/g, " ").trim();
           if (seen.has(keyValue)) continue;
@@ -116,6 +131,7 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
         }
         setProgress((f) => f && { ...f, fertig: i + 1, gefunden: found.length });
       }
+      if (!found.length && kind) { setOther(kind); return; }
       setProposals(found);
       setSelected(new Set(found.map((_, i) => i)));
       if (!found.length) setError(t("I could not find any memories in that text."));
@@ -305,8 +321,15 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
             <pre>{importPrompt(provider, t)}</pre>
           </div>
           <label className="ki-label" htmlFor="ki-antwort">{t("2. Paste the reply here")}</label>
-          <Textarea id="ki-antwort" rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("- My name is …\n- I work as …")} />
+          <Textarea id="ki-antwort" rows={7} value={text} onChange={(e) => { setText(e.target.value); setOther(null); }} placeholder={t("- My name is …\n- I work as …")} />
           <p className="ki-hinweis">3. {controlled ? t("Continue") : t("Split into memories")}{t(". Lukas will split the text into separate memories. You can review the list and decide what to save.")}</p>
+          {other && <div role="status" className="ki-nochmal">
+            <p className="ki-titel">{t("No memories in it")}</p>
+            <p className="ki-hinweis">{t(OTHER[other])}</p>
+            {other !== "gespraech" && !controlled && <Button variant="outline" onClick={() => startChat((other === "anweisung"
+              ? t("Here are instructions I use for an AI. Tell me briefly what they say, and ask me whether you should work by them.")
+              : t("Read this and tell me briefly what is in it.")) + "\n\n" + text, "draft", navigate)}>{t("Give it to Lukas in the chat")}</Button>}
+          </div>}
           {!controlled && (
             <Button onClick={splitValue} disabled={loading || !text.trim()}>
               <Sparkles size={16} /> {t("Split into memories")}

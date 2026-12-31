@@ -7,14 +7,21 @@ import UserNotifications
 @main
 struct LukasApp: App {
     @Environment(\.scenePhase) private var phase
-    private let app = AppState.shared
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
+    private let app: AppState
 
-    init() { UNUserNotificationCenter.current().delegate = NotificationTaps.shared }
+    init() {
+        let probe = StartupProbe.shared
+        app = AppState.shared
+        probe.mark(.stateReady)
+        UNUserNotificationCenter.current().delegate = NotificationTaps.shared
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
+                .onAppear { StartupProbe.shared.start() }
                 .tint(.glowText)
                 .onOpenURL { app.open($0) }
         }
@@ -22,10 +29,13 @@ struct LukasApp: App {
             switch now {
             case .active:
                 app.chat?.resume()
+                Push.begin()
                 Task { await app.unlockOnReturn(); await app.refresh() }
             case .background:
+                StartupProbe.shared.stop()
                 app.lockIfNeeded()
                 Reminders.plan()
+                Push.leave()
             default: break
             }
         }
@@ -93,7 +103,7 @@ struct Pages: View {
                         .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats)
                 }
             }
-            .offset(x: app.showsChats && !still ? -width * 0.22 : 0)
+            .modifier(BesideChats(width: width))
         }
         .overlay {
             if app.showsTools {
@@ -109,6 +119,7 @@ struct Pages: View {
             .padding(.bottom, 2).accessibilityHidden(app.showsChats)
         }
         .overlay { ChatSidebar() }
+        .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }
         .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
         .onChange(of: app.tab) { _, tab in
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -141,6 +152,16 @@ struct Pages: View {
         case .settings: SettingsView()
         case .web: ServerPage()
         }
+    }
+}
+
+/// The page makes a little room for the conversations. Alone, because it moves with every step of the finger.
+private struct BesideChats: ViewModifier {
+    @Environment(AppState.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var still
+    let width: CGFloat
+    func body(content: Content) -> some View {
+        content.offset(x: still ? 0 : width * 0.22 * (app.showsChats ? 1 : app.chatsPull ?? 0))
     }
 }
 

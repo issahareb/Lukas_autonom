@@ -12,6 +12,8 @@ export const workBudgetTable = pgTable("lukas_work_budget", {
   id: integer("id").primaryKey().default(1),
   monthlyMicrousd: bigint("monthly_microusd", { mode: "number" }),
   dailyMicrousd: bigint("daily_microusd", { mode: "number" }),
+  /** For models on the own machine. They are never paid from the amounts above. */
+  monthlyTokens: bigint("monthly_tokens", { mode: "number" }),
   /** Operator-entered prices per "provider:model", micro-USD per million tokens. */
   rates: jsonb("rates").$type<Record<string, { input: number; output: number }>>().notNull().default({}),
   /** The last state that was reported, so that a pause produces one message. */
@@ -31,7 +33,10 @@ export const workChargesTable = pgTable("lukas_work_charges", {
   model: text("model").notNull(),
   heldMicrousd: bigint("held_microusd", { mode: "number" }).notNull(),
   chargedMicrousd: bigint("charged_microusd", { mode: "number" }),
-  /** "reported" | "operator" | "catalog" | "list" | "fallback" | "refused" */
+  /** Set for a model on the own machine. The amounts are 0 then. */
+  heldTokens: bigint("held_tokens", { mode: "number" }),
+  chargedTokens: bigint("charged_tokens", { mode: "number" }),
+  /** "own" | "reported" | "operator" | "catalog" | "list" | "fallback" | "refused" */
   basis: text("basis"),
   settledAt: timestamp("settled_at", { withTimezone: true }),
 }, (t) => [

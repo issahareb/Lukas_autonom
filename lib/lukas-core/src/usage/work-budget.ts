@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { randomUUID } from "node:crypto";
 import type { AttemptOutcome } from "./job.ts";
+import { onOwnMachine } from "./own-machine.ts";
 import { priceOf, rateFor, upperBound, type RateBasis, type RateOverrides } from "./prices.ts";
 
 /**
@@ -29,6 +30,12 @@ export type WorkBudget = {
   todayMicros: number;
   remainingMicros: number;
   limitedBy: "month" | "day" | null;
+  /** The allowance for models on the own machine, counted apart from any money. */
+  monthlyTokens: number | null;
+  monthTokens: number;
+  heldTokens: number;
+  todayTokens: number;
+  remainingTokens: number;
 };
 export type BudgetState = "missing" | "exhausted" | "available";
 type Queryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
@@ -38,7 +45,11 @@ const TOTALS = `SELECT
   coalesce(sum(coalesce(charged_microusd, held_microusd)), 0)::text AS month,
   coalesce(sum(held_microusd) FILTER (WHERE charged_microusd IS NULL), 0)::text AS held,
   coalesce(sum(coalesce(charged_microusd, held_microusd))
-    FILTER (WHERE created_at >= date_trunc('day', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), 0)::text AS today
+    FILTER (WHERE created_at >= date_trunc('day', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), 0)::text AS today,
+  coalesce(sum(coalesce(charged_tokens, held_tokens)), 0)::text AS month_tokens,
+  coalesce(sum(held_tokens) FILTER (WHERE charged_tokens IS NULL), 0)::text AS held_tokens,
+  coalesce(sum(coalesce(charged_tokens, held_tokens))
+    FILTER (WHERE created_at >= date_trunc('day', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), 0)::text AS today_tokens
   FROM lukas_work_charges
   WHERE created_at >= date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
 
@@ -60,7 +71,7 @@ function readRates(value: unknown): RateOverrides {
 
 async function readBudget(db: Queryable, lock = false): Promise<WorkBudget> {
   const row = (await db.query(
-    "SELECT monthly_microusd::text AS monthly, daily_microusd::text AS daily, rates FROM lukas_work_budget WHERE id=1" +
+    "SELECT monthly_microusd::text AS monthly, daily_microusd::text AS daily, monthly_tokens::text AS tokens, rates FROM lukas_work_budget WHERE id=1" +
       (lock ? " FOR UPDATE" : ""),
   )).rows[0];
   // A new statement after the row lock sees every charge committed before it.
@@ -70,6 +81,7 @@ async function readBudget(db: Queryable, lock = false): Promise<WorkBudget> {
   const monthMicros = amount(sums.month), todayMicros = amount(sums.today);
   const month = Math.max(0, (monthlyMicros ?? 0) - monthMicros);
   const day = dailyMicros === null ? month : Math.max(0, dailyMicros - todayMicros);
+  const monthlyTokens = row?.tokens == null ? null : amount(row.tokens), monthTokens = amount(sums.month_tokens);
   const now = new Date();
   return {
     monthlyMicros, dailyMicros, rates: readRates(row?.rates),
@@ -78,6 +90,8 @@ async function readBudget(db: Queryable, lock = false): Promise<WorkBudget> {
     monthMicros, todayMicros, heldMicros: amount(sums.held),
     remainingMicros: Math.min(month, day),
     limitedBy: monthlyMicros ? (day < month ? "day" : "month") : null,
+    monthlyTokens, monthTokens, heldTokens: amount(sums.held_tokens), todayTokens: amount(sums.today_tokens),
+    remainingTokens: Math.max(0, (monthlyTokens ?? 0) - monthTokens),
   };
 }
 
@@ -86,19 +100,30 @@ export async function workBudget(): Promise<WorkBudget> {
   return readBudget(pool);
 }
 
+/** Nothing is connected that could send an invoice. Only then does an allowance in tokens cover the work. */
+export function ownModelsOnly(): boolean {
+  const paid = ["AI_INTEGRATIONS_OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"];
+  return onOwnMachine(process.env.LUKAS_LOCAL_BASE_URL?.trim()) && !paid.some(name => process.env[name]?.trim());
+}
+
 /** Starting a run with a few cents left would only produce half an answer. */
-export function budgetState(budget: WorkBudget): BudgetState {
+export function budgetState(budget: WorkBudget, inTokens = ownModelsOnly()): BudgetState {
+  if (inTokens && budget.monthlyTokens)
+    return budget.remainingTokens >= Math.min(budget.monthlyTokens / 20, 50_000) ? "available" : "exhausted";
   if (!budget.monthlyMicros) return "missing";
   const cap = Math.min(budget.monthlyMicros, budget.dailyMicros ?? Infinity);
   return budget.remainingMicros >= Math.min(cap / 20, MICROS / 2) && budget.remainingMicros > 0 ? "available" : "exhausted";
 }
 
+export const MAXIMUM_MONTHLY_TOKENS = 100_000_000_000;
 export class BudgetInputError extends RangeError {}
 
 /** Only an authenticated operator route may call this. */
 export async function saveWorkBudget(input: {
   monthlyUsd: number | null;
   dailyUsd?: number | null;
+  /** For models on the own machine. Omit to keep the saved number. */
+  monthlyTokens?: number | null;
   rates?: Record<string, { inputUsd: number; outputUsd: number }>;
 }): Promise<WorkBudget> {
   const micros = (value: number | null | undefined) => {
@@ -107,6 +132,8 @@ export async function saveWorkBudget(input: {
     return Math.round(value * MICROS);
   };
   const monthly = micros(input.monthlyUsd), daily = micros(input.dailyUsd) || null;
+  const tokens = input.monthlyTokens ?? null;
+  if (tokens !== null && !(Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= MAXIMUM_MONTHLY_TOKENS)) throw new BudgetInputError("Invalid number of tokens");
   const rates: RateOverrides = {};
   for (const [key, entry] of Object.entries(input.rates ?? {})) {
     const values = [entry?.inputUsd, entry?.outputUsd];
@@ -116,10 +143,11 @@ export async function saveWorkBudget(input: {
   }
   const { pool } = await import("@workspace/db");
   await pool.query(
-    `INSERT INTO lukas_work_budget(id, monthly_microusd, daily_microusd, rates) VALUES (1,$1,$2,coalesce($3::jsonb,'{}'))
+    `INSERT INTO lukas_work_budget(id, monthly_microusd, daily_microusd, rates, monthly_tokens) VALUES (1,$1,$2,coalesce($3::jsonb,'{}'),$4)
      ON CONFLICT (id) DO UPDATE SET monthly_microusd=$1, daily_microusd=$2,
-       rates=coalesce($3::jsonb, lukas_work_budget.rates), updated_at=now()`,
-    [monthly, daily, input.rates ? JSON.stringify(rates) : null],
+       rates=coalesce($3::jsonb, lukas_work_budget.rates),
+       monthly_tokens=CASE WHEN $5::boolean THEN $4 ELSE lukas_work_budget.monthly_tokens END, updated_at=now()`,
+    [monthly, daily, input.rates ? JSON.stringify(rates) : null, tokens || null, input.monthlyTokens !== undefined],
   );
   return readBudget(pool);
 }
@@ -142,7 +170,9 @@ export function chargeFor(route: { provider: string; model: string }, outcome: A
       fresh: outcome.usage.eingabe, output: outcome.usage.ausgabe,
       read: outcome.usage.cacheLesen, write: outcome.usage.cacheSchreiben,
     }, rate);
-    return micros === null ? undefined : { micros, basis };
+    const fee = outcome.searchFeeMicros ?? 0;
+    if (micros === null || !Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(micros + fee)) return;
+    return { micros: micros + fee, basis };
   }
   return outcome.failed && (outcome.unreached || refused(outcome.status)) ? { micros: 0, basis: "refused" } : undefined;
 }
@@ -182,9 +212,45 @@ async function book(id: string, micros: number, basis: string): Promise<void> {
   );
 }
 
+/** The same promise in tokens: held before the request, counted afterwards. Undefined means that the allowance does not cover it. */
+async function reserveOwn(route: { provider: string; model: string }, tokens: number): Promise<WorkCharge | undefined> {
+  const { pool } = await import("@workspace/db");
+  const client = await pool.connect();
+  const id = randomUUID();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    const budget = await readBudget(client, true);
+    if (!budget.monthlyTokens || tokens > budget.remainingTokens) {
+      await client.query("ROLLBACK");
+      return;
+    }
+    await client.query(
+      "INSERT INTO lukas_work_charges(id, provider, model, held_microusd, charged_microusd, held_tokens, basis, created_at) VALUES ($1,$2,$3,0,0,$4,'own',clock_timestamp())",
+      [id, route.provider, route.model, tokens],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  return {
+    id, heldMicros: 0,
+    settle: async outcome => {
+      const u = outcome.usage;
+      const used = u && u.eingabe !== null && u.ausgabe !== null ? u.eingabe + u.ausgabe + (u.cacheLesen ?? 0) + (u.cacheSchreiben ?? 0)
+        : outcome.failed && (outcome.unreached || refused(outcome.status)) ? 0 : undefined;
+      if (used !== undefined) await pool.query(
+        "UPDATE lukas_work_charges SET charged_tokens=$2, settled_at=now() WHERE id=$1 AND charged_tokens IS NULL", [id, used]);
+    },
+  };
+}
+
 /** Hold the highest plausible price, `feesUsd` for provider tools included. Undefined means that the budget does not cover it. */
-export async function reserveWork(route: { provider: string; model: string }, inputTokens: number, outputTokens: number, feesUsd = 0): Promise<WorkCharge | undefined> {
+export async function reserveWork(route: { provider: string; model: string; base?: string }, inputTokens: number, outputTokens: number, feesUsd = 0): Promise<WorkCharge | undefined> {
   if (![inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+  if (route.provider === "local" && !feesUsd && onOwnMachine(route.base) && (await workBudget()).monthlyTokens) return reserveOwn(route, inputTokens + outputTokens);
   const held = await hold(route, rates => {
     const tokens = upperBound(inputTokens, outputTokens, rateFor(route, rates).rate);
     return tokens === null ? null : tokens + Math.ceil(feesUsd * MICROS);

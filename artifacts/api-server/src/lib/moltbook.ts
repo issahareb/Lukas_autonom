@@ -248,14 +248,6 @@ export async function searchFeed(query: string, limit = 100): Promise<MoltbookPo
   );
 }
 
-export async function getPostWithComments(postId: string): Promise<{ post: MoltbookPost | null; comments: MoltbookComment[] }> {
-  const data = await request(`/posts/${postId}`);
-  const obj = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const post = toPost(obj.post ?? obj);
-  const comments = extractList(obj.comments ?? obj, ["comments", "data"]).map(toComment).filter((c): c is MoltbookComment => !!c);
-  return { post, comments };
-}
-
 export async function createPost(submolt: string, title: string, content: string): Promise<MoltbookPost | null> {
   // Agent-spy-verified payload format: submolt_name (submolt also sent for tolerance)
   const data = await request(`/posts`, {
@@ -309,32 +301,6 @@ export async function getNotifications(): Promise<MoltbookNotification[]> {
 
 export async function upvotePost(postId: string): Promise<void> {
   await request(`/posts/${postId}/upvote`, { method: "POST" });
-}
-
-// Own profile / own contributions — Endpoints vary; try tolerantly.
-export async function getOwnProfile(): Promise<Record<string, unknown> | null> {
-  try {
-    const data = await request(`/agents/me`);
-    return (data && typeof data === "object") ? data as Record<string, unknown> : null;
-  } catch (err) {
-    logger.debug({ err }, "Moltbook /agents/me not available");
-    return null;
-  }
-}
-
-export async function registerAgent(name: string, description: string): Promise<Record<string, unknown>> {
-  // Registration does not need an API key
-  const res = await fetch(`${BASE}/agents/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, description }),
-    signal: AbortSignal.timeout(20000),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(`Moltbook-Registrierung fehlgeschlagen (${res.status}): ${JSON.stringify(data).slice(0, 300)}`);
-  }
-  return data as Record<string, unknown>;
 }
 
 // Preserve the existing module API for consumers.

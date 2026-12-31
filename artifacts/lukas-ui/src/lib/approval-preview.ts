@@ -15,6 +15,8 @@ export type ApprovalPreview = {
   /** Link or free text around the fields. */
   text?: string;
   felder: ApprovalField[];
+  /** What Lukas is about to do and why, in his own sentence. */
+  vorhaben?: string;
   /** A connected service names itself beside the arguments. */
   dienst?: string;
 };
@@ -30,7 +32,7 @@ export const FIELD_LABELS: Record<string, string> = {
   files: "Dateien", paths: "Dateien", command: "Befehl", timeoutSeconds: "Zeitlimit in Sekunden", url: "Adresse", query: "Suche",
   name: "Name", tool: "Werkzeug", server: "Dienst", args: "Angaben", arguments: "Angaben", prompt: "Anweisung",
   beschreibung: "Beschreibung", anleitung: "Anleitung", inhalt: "Inhalt", bereich: "Bereich", oeffentlich: "Öffentlich sichtbar",
-  auftrag: "Auftrag", plan: "Zeitplan", zeitzone: "Zeitzone", sitzung: "Browsersitzung", schritte: "Schritte im Browser", adresse: "Adresse aus der Wallet",
+  auftrag: "Auftrag", plan: "Zeitplan", zeitzone: "Zeitzone", sitzung: "Browsersitzung", schritte: "Das macht Lukas im Browser", vorhaben: "Vorhaben", adresse: "Adresse aus der Wallet",
 };
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -51,9 +53,22 @@ const STEPS: Record<string, [label: string, value: string, where?: string]> = {
   oeffne: ["Öffnet", "url"], klicke: ["Klickt auf", "wahl"], tippe: ["Schreibt", "text", "wahl"], taste: ["Drückt", "taste", "wahl"],
   waehle: ["Wählt", "wert", "wahl"], lade_hoch: ["Lädt hoch", "datei", "wahl"], scrolle: ["Scrollt", "anzahl"], warte: ["Wartet auf", "wahl"],
 };
+/** The words a person sees on the page instead of the way a program finds them. */
+export function plainTarget(selector: string): string {
+  const text = /^text=\s*(.+)$/s.exec(selector)?.[1] ?? /text\(\)\s*[=,]\s*("[^"]+"|'[^']+')/.exec(selector)?.[1] ?? /:(?:has-text|text|text-is)\(\s*(.+?)\s*\)/s.exec(selector)?.[1] ??
+    /\[(?:aria-label|placeholder|title|alt|value)[*^$~|]?=\s*(["'][^"']+["']|[^\]]+)\]/.exec(selector)?.[1];
+  if (text) return text.replace(/^["']|["']$/g, "");
+  if (!/#[a-z_]|[[\]=>]|^\.[a-z_]|^\/\/|:nth|^(?:button|input|a|select|textarea|div|span|label|form|li|h[1-6])(?:\.[a-z_]|$)/i.test(selector)) return selector;
+  const names = [...selector.matchAll(/[#.]([a-z_][\w-]*)|\[[\w-]+[*^$~|]?=\s*["']?([^"'\]]+)["']?\]/gi)].map(hit => hit[1] ?? hit[2]).join(" ").replace(/[-_]+/g, " ").trim();
+  return names || selector;
+}
+export function plainAddress(address: string): string {
+  try { const url = new URL(address); return /^https?:$/.test(url.protocol) && !url.username ? url.host.replace(/^www\./, "") + (url.pathname === "/" ? "" : decodeURI(url.pathname)) + (url.search ? " …" : "") : address; } catch { return address; }
+}
 /** A plan is shown in readable steps only when every part of it is understood. Otherwise all raw data stays visible. */
 function browserPlan(value: Record<string, unknown>): ApprovalField[] | null {
-  const { sitzung, schritte, zahlung, adresse, ...rest } = value;
+  const { sitzung, schritte, zahlung, adresse, vorhaben, einzelfreigabe, ...rest } = value;
+  if ((vorhaben !== undefined && typeof vorhaben !== "string") || (einzelfreigabe !== undefined && typeof einzelfreigabe !== "boolean")) return null;
   if (typeof sitzung !== "string" || !Array.isArray(schritte) || !schritte.length || Object.keys(rest).length) return null;
   const steps = [];
   for (const step of schritte) {
@@ -63,7 +78,11 @@ function browserPlan(value: Record<string, unknown>): ApprovalField[] | null {
     const [was, main, where] = known;
     const others = Object.keys(given).filter(name => name !== main && name !== where && name !== "ms");
     if (others.length) return null;
-    steps.push({ was, womit: String(given[main] ?? (step.art === "taste" ? "Enter" : given.ms !== undefined ? `${given.ms} ms` : "")), ...(where && given[where] ? { wo: String(given[where]) } : {}) });
+    // Waiting and scrolling change nothing. They stay in the original data.
+    if ((step.art === "warte" || step.art === "scrolle") && schritte.some(other => record(other) && other.art !== "warte" && other.art !== "scrolle")) continue;
+    const object = String(given[main] ?? (step.art === "taste" ? "Enter" : ""));
+    steps.push(step.art === "warte" ? { was: "Wartet, bis die Seite fertig ist", womit: "" } : step.art === "scrolle" ? { was: "Sieht sich die Seite weiter unten an", womit: "" }
+      : { was, womit: main === "wahl" ? plainTarget(object) : main === "url" ? plainAddress(object) : object, ...(where && given[where] ? { wo: plainTarget(String(given[where])) } : {}) });
   }
   const fields: ApprovalField[] = [];
   if (zahlung !== undefined) {
@@ -72,7 +91,7 @@ function browserPlan(value: Record<string, unknown>): ApprovalField[] | null {
   }
   fields.push({ art: "schritte", name: "schritte", wert: "", schritte: steps });
   if (adresse !== undefined) fields.push(...field("adresse", adresse));
-  return [...fields, { art: "zeile", name: "sitzung", wert: sitzung }];
+  return fields;
 }
 
 export function approvalPreview(tool: string, text: string): ApprovalPreview {
@@ -86,7 +105,7 @@ export function approvalPreview(tool: string, text: string): ApprovalPreview {
   try { value = JSON.parse(text); } catch { return { form: /https?:\/\//.test(text) ? "link" : "text", text, felder: [] }; }
   if (!record(value)) return { form: "text", text, felder: [] };
   const plan = tool === "browser_do" ? browserPlan(value) : null;
-  if (plan) return { form: "browser", felder: plan };
+  if (plan) return { form: "browser", felder: plan, ...(typeof value.vorhaben === "string" && value.vorhaben.trim() ? { vorhaben: value.vorhaben.trim() } : {}) };
   if (tool === "browser_do") {
     // Preserve all arguments, including unknown ones. Never infer that a
     // click or keypress is harmless from its label or position in the plan.

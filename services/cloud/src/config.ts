@@ -7,14 +7,22 @@
 import { isPlan, type PlanName } from "./plans";
 
 export type Config = {
+  store: boolean;
+  otherAI?: string;
   port: number;
   databaseUrl: string;
   /** Bundle ID of the iPhone app. Apple's sign-in tokens and purchases are only valid for it. */
   app: string;
   /** With this key, deleting an account also ends the sign-in at Apple. Apple requires that. */
   apple?: { team: string; keyId: string; key: string };
+  /** Apple's service for notifications, only if it is not the usual one. */
+  push?: string;
   /** The OAuth client of the iPhone app. It has no secret. */
   google?: { client: string };
+  /** The OAuth client at X, a "native app" without a secret or a "web app" with one. The browser returns over `address`. */
+  x?: { client: string; secret?: string; address: string };
+  /** Encrypts what accounts store here, for example their own API keys. Without it they cannot store any. */
+  secret?: Buffer;
   /** Over SMTP, or over HTTPS with a key of Resend. */
   mail?: { from: string; smtp?: string; resend?: string };
   /** News for people who want it: the sender, who stands behind it, and the public address of this service for the links. */
@@ -39,6 +47,7 @@ export type Config = {
   premiumModels: string[];
   braveKey?: string;
   /** Where the computers of the paying accounts run: a Railway environment for them alone, and a token that is only valid there. */
+  ide?: boolean;
   computers?: { token: string; environment: string; region: string };
 };
 
@@ -63,13 +72,18 @@ export function readConfig(env: Env = process.env): Config {
   const smtp = text("LUKAS_CLOUD_SMTP_URL"), resend = text("LUKAS_CLOUD_RESEND_KEY");
   if (smtp && resend) throw Error("Set LUKAS_CLOUD_SMTP_URL or LUKAS_CLOUD_RESEND_KEY, not both");
   const mail = group(resend ? "LUKAS_CLOUD_RESEND_KEY" : "LUKAS_CLOUD_SMTP_URL", "LUKAS_CLOUD_MAIL_FROM");
-  const news = group("LUKAS_CLOUD_NEWS_FROM", "LUKAS_CLOUD_NEWS_IMPRINT", "LUKAS_CLOUD_ADDRESS");
+  const news = group("LUKAS_CLOUD_NEWS_FROM", "LUKAS_CLOUD_NEWS_IMPRINT"), x = text("LUKAS_CLOUD_X_CLIENT");
   if (news && !mail) throw Error("LUKAS_CLOUD_NEWS_FROM needs LUKAS_CLOUD_MAIL_FROM and a way to send");
-  if (news && !/^https:\/\/[^/?#\s]+\/?$/.test(news[2])) throw Error("LUKAS_CLOUD_ADDRESS must look like https://lukas.example.com");
+  const address = news || x ? need("LUKAS_CLOUD_ADDRESS").replace(/\/$/, "") : "";
+  if (address && !/^https:\/\/[^/?#\s]+$/.test(address)) throw Error("LUKAS_CLOUD_ADDRESS must look like https://lukas.example.com");
+  if (!x && text("LUKAS_CLOUD_X_SECRET")) throw Error("LUKAS_CLOUD_X_SECRET needs LUKAS_CLOUD_X_CLIENT");
+  if (x && !/^[\w-]{10,200}$/.test(x)) throw Error("LUKAS_CLOUD_X_CLIENT is not a client ID of X");
+  const secret = text("LUKAS_CLOUD_SECRET"), sealing = secret ? Buffer.from(secret, "base64") : undefined;
+  if (sealing && sealing.length !== 32) throw Error("LUKAS_CLOUD_SECRET must be 32 random bytes in base64 (openssl rand -base64 32)");
   const computers = group("LUKAS_CLOUD_COMPUTER_TOKEN", "LUKAS_CLOUD_COMPUTER_ENVIRONMENT");
   const google = text("LUKAS_CLOUD_GOOGLE_CLIENT");
   if (google && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(google)) throw Error("LUKAS_CLOUD_GOOGLE_CLIENT is not a Google client ID");
-  if (!apple && !mail && !google) throw Error("Nobody could sign in. Configure Apple, Google or e-mail (see services/cloud/README.md)");
+  if (!apple && !mail && !google && !x) throw Error("Nobody could sign in. Configure Apple, Google, X or e-mail (see services/cloud/README.md)");
 
   const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 0.5);
   if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
@@ -92,19 +106,30 @@ export function readConfig(env: Env = process.env): Config {
   const list = (name: string, fallback = "") => (text(name) ?? fallback).split(",").map((part) => part.trim()).filter(Boolean);
   const owners = new Set(list("LUKAS_CLOUD_OWNERS").map((address) => address.toLowerCase()));
   if ([...owners].some((address) => !address.includes("@"))) throw Error("LUKAS_CLOUD_OWNERS must be a list of e-mail addresses");
+  const store = text("LUKAS_CLOUD_STORE") === "1";
+  if (text("LUKAS_CLOUD_STORE") && !store) throw Error("Expected LUKAS_CLOUD_STORE=1 or unset");
+  if (store && owners.size) throw Error("Store builds cannot redeem private invitations");
+  if (store && (google || x) && !apple) throw Error("Enable Apple alongside Google or X for the Store");
+  const otherAI = text("LUKAS_CLOUD_OTHER_AI");
+  if (otherAI && !/^[\p{L}\p{N} .,&()_-]{1,160}$/u.test(otherAI)) throw Error("Public AI names only");
   return {
+    store, ...(otherAI ? { otherAI } : {}),
     port: Number(text("PORT") ?? 8080), databaseUrl: need("DATABASE_URL"), app: need("LUKAS_CLOUD_APP"),
     // Hosting panels often store a multi-line key with "\n" written out.
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
     ...(questions ? { guests: { questions, address: (text("LUKAS_CLOUD_DEVICECHECK_URL") ?? "https://api.devicecheck.apple.com").replace(/\/$/, "") } } : {}),
+    ...(text("LUKAS_CLOUD_PUSH_URL") ? { push: text("LUKAS_CLOUD_PUSH_URL")!.replace(/\/$/, "") } : {}),
     ...(google ? { google: { client: google } } : {}),
+    ...(x ? { x: { client: x, address, ...(text("LUKAS_CLOUD_X_SECRET") ? { secret: text("LUKAS_CLOUD_X_SECRET") } : {}) } } : {}),
+    ...(sealing ? { secret: sealing } : {}),
     ...(mail ? { mail: { [resend ? "resend" : "smtp"]: mail[0], from: mail[1] } } : {}),
-    ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address: news[2].replace(/\/$/, "") } } : {}),
+    ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
+    ...(text("LUKAS_CLOUD_IDE") === "on" ? { ide: true } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),
   };
 }

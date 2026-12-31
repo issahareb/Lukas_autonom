@@ -4,6 +4,12 @@ name: iPhone app to TestFlight
 # the account holder submits a build for review in App Store Connect.
 on:
   workflow_dispatch:
+    inputs:
+      listing:
+        description: Confirm which listing matches this build
+        required: true
+        type: choice
+        options: [testers, cloud, self-hosted]
 
 permissions:
   contents: read
@@ -17,12 +23,20 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # The same image as in ios.yml, where the build is known to work.
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 75
     environment: app-store
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # App Store Connect knows which numbers are taken. The same build is never uploaded twice.
+      - name: Is this build number free?
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: node apps/ios/scripts/builds.mjs free "$BUILD_NUMBER"
       - name: Upload the app
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -30,5 +44,13 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUILD_NUMBER: ${{ github.run_number }}
+          LUKAS_LISTING: ${{ inputs.listing }}
           LUKAS_CLOUD: ${{ vars.LUKAS_CLOUD }}
         run: bash apps/ios/scripts/upload.sh
+      - name: Wait until Apple has processed it
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: node apps/ios/scripts/builds.mjs wait "$BUILD_NUMBER"

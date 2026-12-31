@@ -12,6 +12,10 @@ public enum MarkdownBlock: Equatable, Hashable, Sendable {
     case code(language: String, String)
     case table(header: [String], rows: [[String]])
     case rule
+    /// A chart or a calculator that Lukas drew.
+    case figure(ChatFigure)
+    /// One that is still being written.
+    case drawing
 
     public struct ListItem: Equatable, Hashable, Sendable {
         public var level: Int
@@ -44,7 +48,9 @@ public enum MarkdownBlock: Equatable, Hashable, Sendable {
                     content.append(lines[index])
                     index += 1
                 }
-                blocks.append(.code(language: bare.dropFirst(3).trimmingCharacters(in: .whitespaces), content.joined(separator: "\n")))
+                let language = bare.dropFirst(3).trimmingCharacters(in: .whitespaces), code = content.joined(separator: "\n")
+                if ChatFigure.languages.contains(language), index >= lines.count { blocks.append(ChatFigure(language: language, code).map(MarkdownBlock.figure) ?? .drawing) }
+                else { blocks.append(ChatFigure(language: language, code).map(MarkdownBlock.figure) ?? .code(language: language, code)) }
             } else if bare.isEmpty {
                 close()
             } else if let hit = bare.wholeMatch(of: #/(#{1,6})\s+(.+?)\s*#*/#) {

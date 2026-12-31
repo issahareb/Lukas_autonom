@@ -154,6 +154,7 @@ struct BrainCanvas: UIViewRepresentable {
     let ready: () -> Void
     let arrived: () -> Void
     let left: () -> Void
+    let zoomed: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
 
     func makeUIView(context: Context) -> BrainDive {
@@ -162,6 +163,7 @@ struct BrainCanvas: UIViewRepresentable {
         view.arrived = arrived
         view.left = left
         view.brain?.chose = { chosen = $0 }
+        view.brain?.zoomed = zoomed
         return view
     }
 

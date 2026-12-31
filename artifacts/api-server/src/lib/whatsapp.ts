@@ -112,9 +112,10 @@ export async function downloadWhatsAppMedia(
   mediaId: string,
 ): Promise<{ data: Buffer; mimeType: string } | null> {
   const token = process.env.WHATSAPP_TOKEN;
-  if (!token) return null;
+  // Meta's media numbers are digits. Anything else would name another address of its interface.
+  if (!token || !/^\d{1,40}$/.test(String(mediaId))) return null;
   try {
-    const metaRes = await fetch(`${GRAPH_BASE}/${mediaId}`, {
+    const metaRes = await fetch(`${GRAPH_BASE}/${encodeURIComponent(mediaId)}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(20000),
     });

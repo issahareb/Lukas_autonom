@@ -52,6 +52,12 @@ export type MemoryHit = {
   observedAt?: Date;
 };
 
+/**
+ * How long an answer waits for the meaning of the question. The search by words, graph and full
+ * text stands without it, so a slow provider must not hold back the first word.
+ */
+const ANSWER_PATIENCE_MS = 1_200;
+
 async function embed(texts: string[], background = false): Promise<number[][] | null> {
   const key = process.env.VOYAGE_API_KEY;
   if (!key || texts.length === 0 || process.env.LUKAS_MODEL_PRIVACY?.trim().toLowerCase() === "loopback") return null;
@@ -266,7 +272,7 @@ export function orQuery(query: string): string {
 const WIDE = { memories: 500, claims: 300, episodes: 150 };
 const ENG = { memories: 150, claims: 80, episodes: 50 };
 
-export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[]> {
+export async function searchMemory(query: string, limit = 8, patienceMs = 20_000): Promise<MemoryHit[]> {
   const q = query.trim();
   if (!q || !privateKnowledgeAllowed() || !Number.isSafeInteger(limit) || limit<=0) return [];
 
@@ -276,6 +282,12 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
    */
   const lookup = prepareMemoryQuery(q);
   const terms = lookup.words;
+  // Asked first and beside the database, because it is the slowest part.
+  let timer: NodeJS.Timeout | undefined;
+  const meaning = Promise.race([
+    embed([q]).then((vectors) => vectors?.[0] ?? null),
+    new Promise<null>((done) => { timer = setTimeout(done, patienceMs, null); }),
+  ]).finally(() => clearTimeout(timer));
   const graph = await graphHits(q, Math.max(3, Math.ceil(limit / 2)));
   const targeted = graph.einstieg.length > 0;
   const budget = targeted ? ENG : WIDE;
@@ -295,7 +307,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   let memories = [...latestMemories, ...keywordMemories.filter((m) => !seenValue.has(m.id))];
   for (const m of memories) seenValue.add(m.id);
   // Full text hits that are neither new nor by keyword (e.g. other word form).
-  const queryVec = (await embed([q]))?.[0] ?? null;
+  const queryVec = await meaning;
   const nearest = queryVec ? await semanticCandidates(queryVec).catch(() => {
     logger.warn("Semantic scan unavailable. Keeping lexical, graph and recent candidates.");
     return [];
@@ -531,8 +543,8 @@ async function renderRecall(query:string, hits:MemoryHit[], onExternal?:()=>Prom
   return projectMemory(query,hits);
 }
 
-export async function memoryContextFor(query: string, limit = 6, onExternal?:()=>Promise<void>): Promise<string> {
-  const hits = await searchMemory(query, limit);
+export async function memoryContextFor(query: string, limit = 6, onExternal?:()=>Promise<void>, patienceMs?: number): Promise<string> {
+  const hits = await searchMemory(query, limit, patienceMs);
   return renderRecall(query,hits,onExternal);
 }
 
@@ -566,13 +578,13 @@ export async function memoryContextWithout(
   except: Set<number>,
   onExternal?:()=>Promise<void>,
 ): Promise<string> {
-  if (except.size === 0) return memoryContextFor(query, limit, onExternal);
+  if (except.size === 0) return memoryContextFor(query, limit, onExternal, ANSWER_PATIENCE_MS);
 
   /*
    * BREET HOLEN, then select. If you just cut, you might leave five of eight hits — then the search
    * will punish you for any memory that was already important enough to stand on top.
    */
-  const hits = await searchMemory(query, limit + except.size);
+  const hits = await searchMemory(query, limit + except.size, ANSWER_PATIENCE_MS);
   const available = chooseWithoutDuplicate(hits, hits.length, except);
   const remaining = prioritizeReferences(query, available).slice(0, limit);
   return renderRecall(query,remaining,onExternal);

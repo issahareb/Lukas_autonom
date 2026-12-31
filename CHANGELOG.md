@@ -56,6 +56,17 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
   then your own browser opens. On your own server "Research with Google" can be switched on as well.
 - **Cheaper web search.** One service after the other, at most one better search when the hits do not
   fit, no second bill after silence. Lukas with an account takes the fee before a search is sent.
+- **Sign-in comes first in the iPhone app**, with Apple, Google, X or e-mail. An own server and own API keys stay
+  possible and are found in the settings.
+- **Charts and calculators in answers.** Lukas answers in a clear structure, draws a chart where it helps, and gives
+  sliders for questions such as price, customers and profit.
+- **Goals that work.** Lukas divides a goal into sections, hands them to his helpers, shows the progress and asks
+  back. Goals he set himself are listed separately. `/goal` without a rhythm makes one small model call for that.
+- **Allow a website for one conversation.** Buying, sending, deleting, signing in, uploads and buttons without a
+  readable label are still approved one by one.
+- **Hold your own message** to see which model answered, or to send it to one of the agents.
+- **Suggestions on the start page** come from what is waiting: open pull requests, mails, dates and goals.
+- **Stroke Lukas.** It comforts him, and a tap is answered in the mood he is in.
 
 ### Changed
 
@@ -68,10 +79,21 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
   head and face keep their shape. Buttons are ink, so the colour belongs to him alone.
   The dashboard's own icon now shows his face too.
-- **A new logo and app icon**: an L that is Lukas' face, with ice blue eyes, in the app and the dashboard.
+- **A new logo and app icon**: a folded black L that is Lukas' face, with blue eyes, in the app and the dashboard.
+  The dark home screen gets it in white.
 - While Lukas works, slow waves of light run behind the message bar.
 - **Long tasks cost less input.** Old results are shortened together instead of one per round, and tools
   found on the way no longer make the model read everything again.
+- **Approvals say in one sentence what will happen.** Looking and waiting in the browser no longer ask, once the
+  browser service is updated together with the server. The app asks for Face ID only for money, contracts,
+  credentials, deletion and server commands.
+- Lukas searches the web for prices and other current facts by himself, also with typing mistakes in the question.
+- The chat bar of the app is on the left and opens with a swipe. Holding a chat shows its last messages.
+- The helpers have names that fit and a face of their own.
+- Large memory imports are read in parts, and a file without memories is recognised as what it is.
+- The number at the inbox counts only what waits for a decision or an answer.
+- One failed tool no longer hurts Lukas, and his feelings settle with time.
+- Technical logs are deleted after 400 days by default (`LUKAS_LOG_RETENTION_DAYS`).
 
 ## 0.9.0 · 2026-12-29
 

@@ -12,7 +12,7 @@ struct MessageView: View {
 
     var body: some View {
         if message.role == .user {
-            QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open)
+            QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open, helpers: chat.helpers, menu: AnyView(menu))
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
@@ -22,6 +22,28 @@ struct MessageView: View {
                 actions
             }
         }
+    }
+
+    /// A long press on the own message: who answered it, and who else could.
+    @ViewBuilder private var menu: some View {
+        Section(answeredBy) {
+            Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
+            if !chat.helpers.isEmpty {
+                Menu(t("Send to …", "Senden an …"), systemImage: "paperplane") {
+                    ForEach(chat.helpers) { helper in
+                        Button { chat.pass(message, to: helper) } label: { Text(helper.name); Text(helper.purpose) }
+                    }
+                }
+                .disabled(chat.isBusy)
+            }
+        }
+    }
+
+    private var answeredBy: String {
+        guard let used = message.modell else { return t("The model of this message was not recorded", "Zu dieser Nachricht ist kein Modell gespeichert") }
+        let name = ModelChoice.shortName(used.modell), place: String? = used.eigenerServer == true ? t("on your own server", "auf deinem eigenen Server") : nil
+        let parts: [String?] = [used.auto ? t("Auto chose ", "Auto hat gewählt: ") + name : t("You chose ", "Von dir gewählt: ") + name, used.depth.map { t("Thinking: ", "Denktiefe: ") + $0.name }, place]
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     private var actions: some View {
@@ -36,6 +58,12 @@ struct MessageView: View {
             }
             action(chat.ratings[message.id] == false ? "hand.thumbsdown.fill" : "hand.thumbsdown", t("Report a bad answer", "Schlechte Antwort melden"), run: report)
             Spacer()
+            // Keep the reaction visible after fast answers, without a scene per history item.
+            if chat.turn == nil, chat.messages.last?.id == message.id, message.role == .assistant,
+               let previous = chat.messages.dropLast().last, previous.role == .user, previous.noticeId == nil,
+               let face = FaceExpression.reaction(to: previous.content) {
+                HeadView(follows: false).environment(\.chatReaction, face).frame(width: 36, height: 36).allowsHitTesting(false)
+            }
         }
         // The first sign stands exactly below the text.
         .foregroundStyle(.muted).padding(.leading, -10)
@@ -54,15 +82,26 @@ struct QuestionBubble: View {
     var notice: String??
     let service: any LukasService
     let open: (ChatFile) -> Void
+    var helpers: [Agent] = []
+    /// What a long press offers.
+    var menu: AnyView?
 
     var body: some View {
+        let call = AgentCall(text)
         VStack(alignment: .trailing, spacing: 8) {
             if let notice { NoticeQuote(subject: notice) }
             FilesView(files: files, service: service, open: open, alignment: .trailing)
             if !text.isEmpty {
-                Text(Clarification.answers(in: text)?.joined(separator: "\n") ?? text).textSelection(.enabled).foregroundStyle(.ink)
+                if let call {
+                    Label(t("To ", "An ") + (helpers.first { $0.id == call.agent }?.name ?? call.agent.capitalized), systemImage: "paperplane.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.glowText)
+                }
+                Text(call?.task ?? Clarification.answers(in: text)?.joined(separator: "\n") ?? text).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    .contentShape(.contextMenuPreview, .rect(cornerRadius: 22, style: .continuous))
+                    .contextMenu { if let menu { menu } else { Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text } } }
+                    .accessibilityIdentifier("own-message")
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -210,10 +249,11 @@ struct TurnView: View {
         VStack(alignment: .leading, spacing: 12) {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {
-                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true).frame(width: 44, height: 44)
+                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true, follows: false).frame(width: 44, height: 44)
                     Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
                 }
                 .accessibilityElement(children: .combine)
+                .environment(\.chatReaction, turn.phase == .starting || turn.phase == .thinking ? turn.reaction : nil)
                 .animation(.smooth, value: now)
             }
             if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
@@ -258,7 +298,7 @@ struct TipCard: View {
                 Text(text).font(.subheadline).foregroundStyle(.ink)
             }
             if app.account?.isFree == true {
-                Button(t("See Pro", "Pro ansehen")) { app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText)
+                Button(t("See Pro", "Pro ansehen")) { app.diagnostics.record(.plansTip); app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText)
                     .padding(.leading, 28).frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("see-pro")
             }
         }
@@ -319,7 +359,7 @@ struct ReportView: View {
                 Section {
                     TextField(t("What was wrong?", "Was war falsch?"), text: $note, axis: .vertical).lineLimit(4...10)
                 } footer: {
-                    Text(app.isHosted ? t("Hareb Digital receives your note together with this answer and uses it to make Lukas better.", "Hareb Digital bekommt deine Notiz zusammen mit dieser Antwort und macht Lukas damit besser.")
+                    Text(app.isHosted ? t("Hareb Digital stores the rating and note with this answer. For harmful content, use the email report below.", "Hareb Digital speichert die Bewertung und Notiz bei dieser Antwort. Melde schädliche Inhalte über die E-Mail-Funktion unten.")
                          : t("Stays on your server. Lukas uses it to do better.", "Bleibt auf deinem Server. Lukas nutzt es, um besser zu werden."))
                 }
                 Section {

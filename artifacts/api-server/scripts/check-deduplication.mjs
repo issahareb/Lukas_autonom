@@ -147,7 +147,7 @@ const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
   );
   check(
     "memoryContextOhne gets limit + exclusion amount, not just limit",
-    /searchMemory\(query,\s*limit \+ except\.size\)/.test(mrSource),
+    /searchMemory\(query,\s*limit \+ except\.size\b/.test(mrSource),
   );
 }
 

@@ -35,9 +35,34 @@ public final class ConversationsModel {
         if let place = rows.firstIndex(where: { $0.id == id }), rows[place].unread == true { rows[place].unread = false }
     }
 
+    /// The last messages of a conversation, for a short look without opening it. Looking this way does not mark it as read.
+    public func peek(_ row: Conversation, _ count: Int = 4) async -> [Message]? {
+        if let known = looks[row.id], known.date == row.lastDate, !row.isRunning { return known.messages }
+        guard let detail = try? await service.conversation(row.id) else { return nil }
+        let last = detail.messages.filter { $0.role != .system && !$0.content.isEmpty }.suffix(count).map { message in
+            var message = message
+            message.content = Self.end(of: message.content)
+            return message
+        }
+        if looks.count > 20 { looks = [:] }
+        looks[row.id] = (row.lastDate, last)
+        return last
+    }
+    @ObservationIgnored private var looks: [Int: (date: Date, messages: [Message])] = [:]
+
+    /// Only the end of a long text, from the beginning of a paragraph on.
+    static func end(of text: String, _ most: Int = 2_000) -> String {
+        guard text.count > most else { return text }
+        let end = text.suffix(most)
+        // Inside a block of code the first half would be missing, and the rest would look like text.
+        guard let start = end.range(of: "\n\n")?.upperBound, end[start...].components(separatedBy: "```").count % 2 == 1 else { return "…" + end.replacingOccurrences(of: "```", with: "") }
+        return String(end[start...])
+    }
+
     public func delete(_ id: Int) async -> Bool {
         do { try await service.deleteConversation(id) } catch { failed = true; return false }
         rows.removeAll { $0.id == id }
+        looks[id] = nil
         return true
     }
 

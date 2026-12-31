@@ -97,6 +97,26 @@ describe("Budget für selbstständige Arbeit", () => {
     expect(await screen.findByText(/The budget could not be saved/)).toBeInTheDocument();
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
+  it("stays away while no AI is connected or the model is free anyway", async () => {
+    for (const extra of [{ counts: "none" as const }, { counts: "tokens" as const, status: "local" as const }]) {
+      server(state(extra));
+      const { container, unmount } = show();
+      await waitFor(() => expect(container.querySelector(".work-budget-empty")).not.toBeNull());
+      expect(screen.queryByText("Budget für selbstständige Arbeit")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+  it("counts tokens instead of money for a model on the own machine", async () => {
+    const calls = server(state({ counts: "tokens", monthlyTokens: null, suggestedTokens: 20_000_000 }));
+    show();
+    expect(await screen.findByText(/kostet kein Geld/)).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: /20 Mio. Token.*Vorschlag/ }));
+    expect(puts(calls)).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: /20 Mio. Token im Monat erlauben/ }));
+    await waitFor(() => expect(puts(calls)).toEqual([{ monthlyUsd: null, dailyUsd: null, monthlyTokens: 20_000_000 }]));
+    expect(await screen.findByText(/von 20 Mio. Token/)).toBeInTheDocument();
+  });
   it("reads both decimal separators and nothing ambiguous", () => {
     expect(["20", "7,5", "7.50", " 3 "].map(readAmount)).toEqual([20, 7.5, 7.5, 3]);
     expect(["", "1.000", "1,234", "1 000", "$5", "٥", "1.2.3"].map(readAmount)).toEqual(Array(7).fill(null));

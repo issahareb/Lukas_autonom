@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesApprovalsMessages as localizedCopy } from "../locales/de";
 import { WALLET_TENANT } from "../lib/wallet-scope";
+import { approvalTraits } from "../lib/approval-traits";
 import { APPROVAL_REVISION } from "../lib/approval-revision";
 import { Router } from "express";
 import { db } from "@workspace/db";
@@ -13,6 +14,7 @@ const router = Router();
 
 const serialize = (r: typeof approvals.$inferSelect) => ({
   ...r,
+  ...approvalTraits(r),
   createdAt: r.createdAt.toISOString(),
   decidedAt: r.decidedAt?.toISOString() ?? null,
   expiresAt: r.expiresAt.toISOString(),
@@ -41,11 +43,11 @@ router.get("/lukas/approvals", async (req, res) => {
 });
 
 /*
- * How far a job release from the dashboard goes, the same values as the consent in the chat — it's
- * the same decision, just made in a different place.
+ * "Always allow in this session": this conversation, for a working day. The numbers are a net below
+ * it, so that a loop does not run on forever.
  */
-const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
-const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
+const SESSION_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 200);
+const SESSION_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 480);
 
 async function decide(
   id: number,
@@ -66,18 +68,16 @@ async function decide(
   const alsJob =
     forJob &&
     status === "allowed" &&
-    existing?.conversationId != null &&
-    existing.conversationId > 0 &&
-    !["mcp_call", "email_send", "send_sms", "ruf_an", "plane_rueckruf", "firmenwissen_speichern"].includes(existing.tool) &&
-    existing?.riskTier !== "R3";
+    !!existing &&
+    approvalTraits(existing).sitzung;
 
   const values = alsJob
     ? {
         status,
         decidedAt: now,
         geltung: "auftrag",
-        verbleibend: JOB_CALLS,
-        expiresAt: new Date(now.getTime() + JOB_MINUTES * 60 * 1000),
+        verbleibend: SESSION_CALLS,
+        expiresAt: new Date(now.getTime() + SESSION_MINUTES * 60 * 1000),
       }
     : { status, decidedAt: now };
 

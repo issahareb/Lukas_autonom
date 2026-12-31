@@ -17,6 +17,8 @@ import { and, eq, gt, desc, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import type { ConnectorReview } from "./mcp-contract";
 import { isIsolatedBackend } from "./code-sandbox";
+import { answersAge, fitsScope, onlyLooks, planScope, scopeFrom, scopeText, type BrowserGuard } from "./browser-plan";
+import { browserGuards } from "./browser-service";
 import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
 import { isLinkFromEmail } from "./email";
 import { purchaseEffect } from "@workspace/lukas-core/agent/action-ledger";
@@ -58,7 +60,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   motion_video: "R1",
 
   // Persistent sessions can submit forms, attach files or change an account.
-  // Approve one exact plan. Public read-only browsing uses browse_page.
+  // Approve one exact plan, or ordinary work on one website for this conversation. A plan that only
+  // opens, scrolls and waits is reading (see riskFor and browser-plan.ts).
   browser_do: "R3",
   web_search: "R0",
   get_trading_stats: "R0",
@@ -203,6 +206,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
   if (tool === "wallet" && input.aktion === "benutzername") return "R3";
   if (purchaseEffect(tool, input)) return "R3";
   if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";
+  if (tool === "browser_do" && onlyLooks(input)) return "R0";
   if (mcpDirect.size && directRead(tool, input)) return "R1";
   const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
@@ -367,6 +371,7 @@ export function escalate(
     logger.info({ tool }, "Link is from an email — approval required");
     return "R2";
   }
+  if (tool === "browser_do" && Array.isArray(input.schritte) && input.schritte.some(step => typeof step?.url === "string" && isLinkFromEmail(step.url))) return "R3";
   return tier;
 }
 
@@ -439,8 +444,20 @@ export function argumentsFromPreview(tool: string, text: string): Record<string,
   return same(record);
 }
 
+const linkedByMail = (input: Record<string, unknown>) => escalate("R0", "browser_do", input) !== "R0";
+/** Internal and reversible work. Calls, commands and public knowledge keep a card for each time. */
+const sourceGrant = (tool: string) => ["create_subagent", "schedule_goal", "skill_entwerfen", "propose_code_change"].includes(tool);
+/** May one yes hold for the rest of the conversation? R3 is excluded by its tier. */
+export const sessionGrantable = (tool: string) => !(EXTERNAL_CONTENT_GOALS.has(tool) && basisTier(tool) === "R1") || sourceGrant(tool);
+/** The sentence for the person is not executed. Said differently, it is still the same plan. */
+function executed(tool: string, input: Record<string, unknown>) {
+  if (tool !== "browser_do") return input;
+  const { vorhaben: _said, einzelfreigabe: _single, ...plan } = input;
+  return plan;
+}
+
 export type PolicyDecision =
-  | { allow: true; walletVersion?: string; authorization?: PurchaseAuthorization }
+  | { allow: true; walletVersion?: string; authorization?: PurchaseAuthorization; guard?: BrowserGuard }
   | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
@@ -510,7 +527,7 @@ export async function checkPolicy(
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: input, ...(walletVersion ? {walletVersion} : {}),
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: executed(tool, input), ...(walletVersion ? {walletVersion} : {}),
     ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
@@ -551,9 +568,30 @@ export async function checkPolicy(
     return claimed ? { allow: true } : staleCall;
   }
 
+  // Browser work without a card of its own: a plain age question the person has just answered, or a
+  // website allowed for this conversation. The browser service checks every single element again.
+  if (tool === "browser_do" && !financial && !walletVersion && conversationId !== undefined && conversationId > 0 && !linkedByMail(input)) {
+    const age = answersAge(input, rawUserMessage);
+    if (age !== null && await browserGuards()) return { allow: true, guard: { art: "alter", alter: age } };
+    const grants = await db.select().from(approvals).where(and(
+      eq(approvals.tool, tool), eq(approvals.conversationId, conversationId), eq(approvals.geltung, "auftrag"),
+      eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.status, "allowed"),
+      gt(approvals.verbleibend, 0), gt(approvals.expiresAt, now))).orderBy(desc(approvals.id)).limit(10);
+    for (const grant of grants) {
+      const site = scopeFrom(grant.connectorScope);
+      if (!site || !fitsScope(input, site) || !await browserGuards()) continue;
+      const [used] = await db.update(approvals).set({ verbleibend: sql`${approvals.verbleibend} - 1` })
+        .where(and(eq(approvals.id, grant.id), eq(approvals.status, "allowed"), gt(approvals.verbleibend, 0), gt(approvals.expiresAt, now)))
+        .returning({ id: approvals.id });
+      if (used) return { allow: true, guard: { art: "sitzung", hosts: site.hosts } };
+    }
+  }
+
   // Job grants are bounded by chat, tool, time and use count. They never
   // authorize R3 or replace review of an exact outbound draft.
-  if (!financial && !afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
+  // A tool that is only asked about because of foreign text was already shown with that text when the
+  // person allowed it for the whole conversation.
+  if (!financial && (!afterSource || sourceGrant(tool)) && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
     const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an" || tool === "plane_rueckruf";
@@ -671,6 +709,12 @@ export async function checkPolicy(
     }
   }
 
+  // The website is remembered with the request: the card names it, and "always allow" holds only there.
+  const site = tool === "browser_do" && !financial && !walletVersion ? planScope(input, conversationId) : null;
+  const siteScope = site && await browserGuards() ? scopeText(site) : null;
+  if (pending && tool === "browser_do" && pending.connectorScope !== siteScope)
+    await db.update(approvals).set({ connectorScope: siteScope }).where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending")));
+
   // A delayed sibling may arrive after redemption. An affirmative reply
   // to a used draft must never mint another pending copy for a later sibling.
   if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
@@ -701,7 +745,7 @@ export async function checkPolicy(
           riskTier: tier,
           argumentsHash: hash,
           policyRevision: APPROVAL_REVISION,
-          connectorScope: connector?.scope ?? null,
+          connectorScope: connector?.scope ?? siteScope,
           argumentsPreview,
           status: "pending",
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MINUTES * 60 * 1000),

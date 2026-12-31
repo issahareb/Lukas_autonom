@@ -89,6 +89,26 @@ export function isToolFreeTask(task: string): boolean {
   return /^(?:hallo|hi|hey|guten (?:morgen|tag|abend)|(?:vielen )?dank(?:e)?(?: dir)?)[.!\s]*$/i.test(task.trim());
 }
 
+const OWN_MATTERS = /anfrag|postfach|posteingang|\be-?mails?\b|tokenverbrauch|anrufstatus|\b(?:anrufe?|telefonat\w*|rückruf\w*)\b/i;
+const NO_WEB = /\boffline\b|\b(?:ohne|kein(?:e|en)?|nicht(?:\s+im)?|without|no|don['’]t\s+(?:use|search)|do not\s+(?:use|search))\s+(?:the\s+|das\s+)?(?:web\w*|internet\w*|online|recherch\w*|such\w*|search\w*)|\b(?:nicht|nichts)\s+(?:suchen|googeln|recherchieren|nachschlagen)\b|\b(?:do not|don['’]t)\s+(?:search|google|browse|look (?:it|this|that) up)\b/i;
+/**
+ * May the answer need the web? In a chat that is the rule and not something a list of words decides:
+ * "Wie teier isz das" names no price, and yet nobody can answer it from memory. The model still chooses.
+ */
+export function mayNeedWeb(task: string): boolean {
+  const text = task.trim();
+  if (isToolFreeTask(text) || inputOnlyDraft(text) || isAnswerDraft(text) || parseSmsStatusQuestion(text) || NO_WEB.test(text)) return false;
+  return !(INBOX.test(text) || INQUIRIES.test(text) || COMPANY.test(text) || OWN_MATTERS.test(text) || WEBSITE_METRICS.test(text));
+}
+
+/** Does a line name the first word and one of the others behind it? The time grows only with the length of the text. */
+function inOrder(text: string, first: string, ...then: string[]): boolean {
+  return text.toLowerCase().split(/[\n\r\u2028\u2029]/).some((line) => {
+    const start = line.indexOf(first);
+    return start >= 0 && then.some((word) => line.includes(word, start + first.length));
+  });
+}
+
 export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
@@ -135,12 +155,12 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   }
   if (/\b(?:do not|don['’]t|never|without)\s+cancel(?:ling|ing)?\b/i.test(text)) names.delete("storniere_rueckruf");
   if (/\b(?:do not|don['’]t|never|without)\s+(?:click|tap|type|fill|select|submit)\w*\b/i.test(text)) names.delete("browser_do");
-  if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
+  if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle/i.test(text) && !inOrder(text, "vergleich", "konkurrenz")) {
     names.delete("web_search"); names.delete("fetch_url");
   }
   if (/anfrag|postfach|posteingang|tokenverbrauch|anrufstatus/i.test(text) &&
       !/web|internet|recherch|quelle|öffnungszeit|wetter/i.test(text.replace(/websites?/gi, ""))) names.delete("web_search");
-  if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink|webseite.*(?:les|prüf|pruef)/i.test(text)) names.delete("fetch_url");
+  if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink/i.test(text) && !inOrder(text, "webseite", "les", "prüf", "pruef")) names.delete("fetch_url");
   if (omitSmsSend(text)) names.delete("send_sms");
   return tools.filter(t => t.type === "function" && commandAvailable(t.function.name) && names.has(t.function.name));
 }
@@ -164,6 +184,9 @@ function commandAvailable(name: string) {
   return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);
 }
 
+/** Every conversation has these. In this order they stand in front of the instructions. */
+export const SHARED_TOOLS: readonly string[] = ["frage_betreiber", "mcp_find_tool", "mcp_call"];
+
 const STABILE_SENTENCES = new Map<string, string[]>();
 const MAX_SENTENCES = 500;
 export function stableToolSet(key: string | undefined, selected: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
@@ -179,8 +202,32 @@ export function stableToolSet(key: string | undefined, selected: string[], max =
   return sentence;
 }
 
+// Only accept complete records from mcp_find_tool. A description, a schema
+// property or a list of alternatives must never act as a load instruction.
+function singleMatch(result: string): { mcp_match: string; args: unknown } | undefined {
+  if (!result.startsWith('{"mcp_match":') || result.length > 10000) return;
+  try {
+    const row = JSON.parse(result);
+    if (typeof row.mcp_match === "string" && /^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(row.mcp_match)
+        && row.via === "mcp_call" && row.args && typeof row.args === "object" && !Array.isArray(row.args)) return row;
+  } catch { /* An incomplete result stays visible, without loading anything. */ }
+  return undefined;
+}
+
+export function compactLoadedMatch(result: string, offered: OpenAI.Chat.Completions.ChatCompletionTool[], blocked: Set<string>): string {
+  const match = singleMatch(result);
+  if (!match || blocked.has(match.mcp_match)) return result;
+  const loaded = offered.some(t => t.type === "function" && t.function.name === match.mcp_match
+    && JSON.stringify(t.function.parameters) === JSON.stringify(match.args));
+  return loaded ? JSON.stringify({ loaded: match.mcp_match }) : result;
+}
+
 /** Names come only from the controlled discovery tool's output. */
 export function discoveredToolNames(result: string): string[] {
+  if (result.startsWith("{")) {
+    const match = singleMatch(result);
+    return match ? [match.mcp_match] : [];
+  }
   // A broad catalogue without schemas is for browsing, not an eager load.
   if (!result.includes("Schema:")) return [];
   return [...new Set([...result.matchAll(/■ ([a-zA-Z0-9_-]+)\s+\[/g)].map(match => match[1]))].slice(0, 8);

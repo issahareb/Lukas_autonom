@@ -5,6 +5,13 @@ import SwiftUI
 
 /// Today in one dark panel, like an instrument: the same in light and dark, as in the dashboard.
 struct TodayCard: View {
+    @Environment(AppState.self) private var app
+    private var currentUpgrade: (() -> Void)? {
+        guard app.isHosted, let user = app.account, !user.isLoose, usage.credits.isEmpty else { return nil }
+        if let upgrade { return { app.diagnostics.record(.plansUsage); upgrade() } }
+        guard user.plan == "pro" else { return nil }
+        return { app.diagnostics.record(.plansUsage); app.showsPlans = true }
+    }
     let usage: UsageToday
     /// When this answer arrived, to turn the clock of the server into the one of the phone.
     let arrived: Date
@@ -48,6 +55,9 @@ struct TodayCard: View {
     @ViewBuilder private var left: some View {
         tile("key", usage.plan == nil ? t("Balance", "Guthaben") : "Lukas", badge: usage.plan?.name) {
             if let plan = usage.plan {
+                if plan.month == nil && plan.session == nil && plan.week == nil {
+                    note(t("You pay your AI provider directly. There is no limit for answers here.", "Du zahlst deinen KI-Anbieter direkt. Für Antworten gibt es hier keine Grenze."))
+                }
                 if let session = plan.session { window(t("Today", "Heute"), session) }
                 if let week = plan.week { window(t("Week", "Woche"), week) }
                 if let month = plan.month {
@@ -60,8 +70,11 @@ struct TodayCard: View {
                     }
                     if let searches = plan.searches { note(t("\(searches.left) of \(searches.total) web searches left", "\(searches.left) von \(searches.total) Websuchen übrig")) }
                 }
-                if let upgrade {
-                    Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
+                if let upgrade = currentUpgrade, let choice = WorkflowEntry.next(for: plan) {
+                    if choice == .searches {
+                        note(t("You can continue without web search.", "Du kannst ohne Websuche weitermachen."))
+                    }
+                    Button(choice == .pro ? t("Compare Pro", "Pro vergleichen") : t("Compare Max", "Max vergleichen"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
                         .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("more-with-pro")
                 }
             } else if usage.credits.isEmpty {
@@ -106,6 +119,18 @@ struct TodayCard: View {
             if let cached = usage.today.cachedPercent { bar(cached, height: 5) }
             note([t("\(tokens(usage.today.tokens)) tokens", "\(tokens(usage.today.tokens)) Tokens"),
                   usage.today.cachedPercent.map { t("\(Int($0)) % from cache", "\(Int($0)) % aus dem Cache") }].compactMap(\.self).joined(separator: " · "))
+            if let costs = usage.today.breakdown {
+                DisclosureGroup(t("Cost breakdown", "Kosten aufschlüsseln")) {
+                    note(t("Token estimate", "Geschätzte Tokenkosten") + " · " + money(costs.tokenUsd))
+                    if costs.searches > 0 {
+                        note(t("Metered web searches (\(costs.searches))", "Erfasste Websuchen (\(costs.searches))") + " · " + money(costs.searchUsd))
+                    }
+                    if costs.otherUsd > 0 {
+                        note(t("Other amounts including older combined receipts", "Weitere Beträge inkl. älterer Sammelbelege") + " · " + money(costs.otherUsd))
+                    }
+                }
+                .font(.subheadline).tint(Self.glow)
+            }
             if usage.today.unpriced > 0 {
                 note(t("Calls without a known price, not included: \(usage.today.unpriced)", "Aufrufe ohne bekannten Preis, nicht enthalten: \(usage.today.unpriced)"))
             }

@@ -52,3 +52,6 @@
   .today-now { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .today-bar i { transition: none; } .today h3 > i { animation: none; } }
+
+.today-costs summary { cursor: pointer; font-size: .9rem; padding-block: .6rem; }
+.today-costs small { display: block; overflow-wrap: anywhere; margin-block: .2rem; }

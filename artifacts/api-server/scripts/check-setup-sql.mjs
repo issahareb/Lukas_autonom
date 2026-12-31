@@ -59,7 +59,9 @@ try {
   // ... WITH (FORCE) when cleaning up) must not end the process.
   m.pool.on("error", () => {});
   const app = m.express();
-  app.use(m.express.json());
+  // As in app.ts: the large uploads are read by the setup router itself.
+  const small = m.express.json();
+  app.use((req, res, next) => (/^(?:\/api)?\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/.test(req.path) ? next() : small(req, res, next)));
   app.use("/api", m.router);
   server = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
   const basis = `http://127.0.0.1:${server.address().port}/api`;
@@ -145,6 +147,10 @@ try {
   assert.equal((await calls("POST", "/lukas/erinnerungen/vorschau", { text: "" })).status, 400);
   r = await calls("POST", "/lukas/erinnerungen/import", { anbieter: "claude", eintraege: r.json.vorschlaege });
   assert.ok(r.json.gespeichert >= 2);
+  // A long list comes in parts, and a part that is sent again adds nothing.
+  const plenty = Array.from({ length: 450 }, (_, i) => ({ inhalt: `Projekt ${i} läuft noch` }));
+  assert.equal((await calls("POST", "/lukas/erinnerungen/import", { anbieter: "claude", eintraege: plenty })).json.gespeichert, 450);
+  assert.equal((await calls("POST", "/lukas/erinnerungen/import", { anbieter: "claude", eintraege: [...plenty, { inhalt: "PROJEKT 1 läuft noch" }, { inhalt: "Projekt neu" }] })).json.gespeichert, 1);
   const memories = await count("lukas_memories");
 
   // Operational data that must survive the resetting, and personal data.

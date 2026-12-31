@@ -38,6 +38,8 @@ public final class ChatModel {
     public var choice = ModelChoice()
     /// What the last answer really used.
     public private(set) var lastUsed: (model: String, depth: ThinkingDepth?, ownServer: Bool)?
+    /// Who else can take a message.
+    public private(set) var helpers: [Agent] = []
     /// What went out with the running question, until the saved message takes over.
     public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
 
@@ -54,6 +56,11 @@ public final class ChatModel {
     /// The words of the running answer, in an even flow.
     public let writing = WritingText()
 
+    @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
+    /// Asked right before a message goes out. false: it stays in the field.
+    @ObservationIgnored public var mayAsk: () -> Bool = { true }
+    @ObservationIgnored private var stopRequested = false
+    public private(set) var confirmedAnswers = 0
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -139,7 +146,7 @@ public final class ChatModel {
     }
 
     public func answer(_ question: Clarification, with answers: [String]) {
-        guard !isBusy, question.id == clarification?.id, answers.count == question.questions.count else { return }
+        guard !isBusy, question.id == clarification?.id, answers.count == question.questions.count, mayAsk() else { return }
         begin(Clarification.reply(answers, language: language), files: [], approval: nil, isDraft: false)
     }
 
@@ -213,16 +220,30 @@ public final class ChatModel {
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
+        guard canSend, mayAsk() else { return }
         // Files alone are allowed. The server needs a sentence with them.
         let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
         begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
+    }
+
+    /// Asked once. Without an answer the choice is simply not there.
+    public func readHelpers() async {
+        guard helpers.isEmpty, let found = try? await service.agents() else { return }
+        helpers = found
+    }
+
+    /// The same words once more, this time for one of the agents. The answer comes into this conversation.
+    public func pass(_ message: Message, to agent: Agent) {
+        guard !isBusy, message.role == .user, mayAsk() else { return }
+        begin(AgentCall(agent: agent.id, task: AgentCall(message.content)?.task ?? message.content).text, files: [], approval: nil, isDraft: false)
     }
 
     private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
+        stopRequested = false
+        onFlow?(.started)
         sent = (files, notice)
         let start = ChatTurn(question: text)
         live = start
@@ -253,6 +274,7 @@ public final class ChatModel {
 
         let result = live ?? ChatTurn(question: message.text)
         if let failure = result.failure {
+            onFlow?(.failed)
             finishTurn()
             problem = .failed(failure)
             if !result.isSaved { giveBack() } else { await load() }
@@ -268,6 +290,7 @@ public final class ChatModel {
             if case .server? = broken { certain = true } else { certain = broken == .unauthorized || conversationId == nil }
             if certain {
                 giveBack()
+                onFlow?(.failed)
                 problem = .notSent(broken ?? .offline)
             } else if let id = conversationId, let detail = try? await service.conversation(id),
                       let last = detail.messages.last(where: { $0.role == .user }), last.content == message.text, last.id > newestBefore {
@@ -276,6 +299,7 @@ public final class ChatModel {
                 catchUp(after: last.id)
             } else {
                 giveBack()
+                onFlow?(.unconfirmed)
                 problem = .notConfirmed
             }
         }
@@ -341,13 +365,19 @@ public final class ChatModel {
 
     private func finishSaved() async {
         guard let id = conversationId else { return finishTurn() }
+        let key = turnKey, saved = live?.savedMessageId
         if let detail = try? await service.conversation(id) {
             let sides = await sides(id)
             await writing.finish()
-            guard conversationId == id else { return }
+            guard conversationId == id, key == turnKey else { return }
             finishTurn()
             take(detail)
             take(sides)
+            if let saved, let last = messages.last, last.role == .assistant, last.id > saved,
+               !last.content.isEmpty, !stopRequested {
+                onFlow?(.answerSaved)
+                confirmedAnswers += 1
+            }
         } else {
             let answered = live
             finishTurn()
@@ -357,6 +387,8 @@ public final class ChatModel {
 
     public func stop() {
         guard let id = conversationId, isBusy else { return }
+        stopRequested = true
+        onFlow?(.stopRequested)
         let key = turnKey, service = service
         // After a stop nothing goes out by itself any more. What was handed over is looked up once more.
         waiting = waiting.map { var item = $0; if item.state != .sending { item.state = item.state == .adding ? .sending : .held }; return item }
@@ -366,6 +398,7 @@ public final class ChatModel {
 
     /// When the screen goes away. Lukas keeps working on the server.
     public func close() {
+        if isBusy { onFlow?(.leftWhileBusy) }
         finishTurn()
         isCatchingUp = false
         work?.cancel()
@@ -388,6 +421,7 @@ public final class ChatModel {
 
     private func catchUp(after saved: Int) {
         guard let id = conversationId else { return }
+        onFlow?(.reconnecting)
         isCatchingUp = true
         work = Task { [weak self] in
             var quiet = 0
@@ -404,6 +438,7 @@ public final class ChatModel {
                             await self.loadSides(id)
                             self.isCatchingUp = false
                             if !answered { self.problem = .noAnswer }
+                            self.onFlow?(answered ? .answerSaved : .unconfirmed)
                             self.continueWaiting()
                             return
                         }
@@ -434,6 +469,7 @@ public final class ChatModel {
             }
             continueWaiting()
         } catch {
+            onFlow?(.approvalFailed)
             problem = .decisionFailed
             if let id = conversationId { await refreshApprovals(id) }
         }
@@ -483,12 +519,17 @@ public final class ChatModel {
 
     public func attach(_ files: [FileToSend]) async {
         guard !files.isEmpty, !isUploading else { return }
+        onFlow?(.uploadStarted)
         isUploading = true
         defer { isUploading = false }
         do {
             let id = try await conversation()
             pending += try await service.upload(Array(files.prefix(5)), to: id)
-        } catch { problem = .notSent(Self.reason(error)) }
+            onFlow?(.uploaded)
+        } catch {
+            onFlow?(.uploadFailed)
+            problem = .notSent(Self.reason(error))
+        }
     }
 
     public func detach(_ attachment: ChatFile) async {
@@ -521,10 +562,12 @@ public final class InboxModel {
     public var decided: [Approval] { approvals.filter { !$0.isOpen } }
     /// What Lukas asks or tells, without the daily reports.
     public var messages: [Notice] { openNotices.filter { $0.report == nil } }
-    /// The unread daily reports, newest day first.
-    public var reports: [Notice] { openNotices.filter { $0.report != nil }.sorted { ($0.report?.day ?? "") > ($1.report?.day ?? "") } }
-    /// What waits for a person. A quiet daily report waits for nobody.
-    public var count: Int { openApprovals.count + messages.count + reports.count { ($0.report?.toCheck ?? 0) > 0 } }
+    /// The unread daily reports, newest day first. A day that counts as open stands on top.
+    public var reports: [Notice] {
+        openNotices.filter { $0.report != nil }.sorted { ($0.isUnsettled ? 1 : 0, $0.report?.day ?? "") > ($1.isUnsettled ? 1 : 0, $1.report?.day ?? "") }
+    }
+    /// What waits for a person. A daily report does so only if an action ended without a clear result.
+    public var count: Int { openApprovals.count + messages.count + reports.count(where: \.isUnsettled) }
 
     public func load() async {
         do {

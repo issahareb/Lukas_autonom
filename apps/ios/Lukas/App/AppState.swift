@@ -10,6 +10,8 @@ import SwiftUI
 @MainActor @Observable
 final class AppState {
     static let shared = AppState()
+    private(set) var diagnostics = LocalDiagnostics()
+    let reviewCadence = ReviewCadence()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -33,11 +35,22 @@ final class AppState {
     static let hosted: ServerAddress? = {
         var name = Bundle.main.object(forInfoDictionaryKey: "LukasCloud") as? String ?? ""
         #if DEBUG
+        // "off" tries the app out without accounts.
         name = UserDefaults.standard.string(forKey: "LukasCloud") ?? name
+        if name == "off" { return nil }
         #endif
+        #if !DEBUG
+        guard let address = try? ServerAddress(name), address.isEncrypted else { return nil }
+        return address
+        #else
         return try? ServerAddress(name)
+        #endif
     }()
 
+    /// Built for the public listing and not for testers (scripts/upload.sh).
+    static let isStoreBuild = Bundle.main.object(forInfoDictionaryKey: "LukasStore") as? String == "1"
+
+    private(set) var workbench = Workbench()
     private(set) var service: (any LukasService)?
     private(set) var address: ServerAddress?
     private(set) var inbox: InboxModel?
@@ -48,6 +61,8 @@ final class AppState {
     /// nil at the hosted Lukas, which has jobs instead.
     private(set) var goals: GoalsModel?
     private(set) var providers: [AIProvider] = []
+    /// For the start page.
+    private(set) var hints: [StartHint] = []
     /// AI providers that joined after the user agreed. No message leaves before a new yes.
     private(set) var newProviders: [AIProvider] = []
     private(set) var isLocked = false
@@ -63,8 +78,9 @@ final class AppState {
     private(set) var jobs: [LukasCloud.Job] = []
     /// Jobs with a result that was not opened yet.
     var news: Int { jobs.count { $0.news > 0 } }
-    /// How one can sign in there and which plans exist.
+    /// How one can sign in there and which plans exist. The last answer is kept, so that the start page is complete at once.
     private(set) var offer: LukasCloud.Offer?
+    @ObservationIgnored private var offerIsNew = false
     let shop = Shop()
     let brain = BrainModel()
     var showsPlans = false
@@ -77,6 +93,8 @@ final class AppState {
     private(set) var webTool = Tool.studio
     /// The side bar with every conversation.
     var showsChats = false
+    /// How far a finger has pulled it in, from 0 to 1. Nothing while no finger does.
+    var chatsPull: Double?
     var showsTools = false
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
@@ -90,6 +108,8 @@ final class AppState {
     /// The circle with his face in an empty chat, in the window. There he arrives after the welcome.
     var portraitFrame: CGRect?
     var isArriving = false
+    /// The card after the last question without an account was closed. The next question brings the sign-in again.
+    var closedGuestEnd = false
 
     /// Model and thinking depth for the next messages. They stay until the user changes them.
     var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
@@ -101,6 +121,10 @@ final class AppState {
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
+    /// The sound goes directly to OpenAI. The app asks once for each server.
+    var agreedToVoice = false { didSet { defaults.set(agreedToVoice, forKey: "voiceAgreed") } }
+    /// His Lukas rings the phone himself, instead of the app looking from time to time.
+    var ringsAtOnce = false { didSet { defaults.set(ringsAtOnce, forKey: "ringsAtOnce") } }
 
     /// The colour somebody chose for Lukas. His own server passes it on to the dashboard and to other phones.
     private(set) var colour = Accent.iceHex
@@ -118,6 +142,8 @@ final class AppState {
         locksWithFaceID = defaults.bool(forKey: "lock")
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
+        ringsAtOnce = defaults.bool(forKey: "ringsAtOnce")
+        agreedToVoice = defaults.bool(forKey: "voiceAgreed")
         if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
         newColour = defaults.bool(forKey: "colourIsNew") ? colour : nil
@@ -125,6 +151,7 @@ final class AppState {
 
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-LukasStartFresh") {
+            defaults.removeObject(forKey: "offer")
             forget()
         } else if arguments.contains("-LukasDemo") {
             startDemo()
@@ -135,6 +162,7 @@ final class AppState {
             start(service, at: address, cloud: defaults.bool(forKey: "hosted") ? LukasCloud(address: address, token: code, language: AppLanguage.code) : nil)
             isLocked = locksWithFaceID
         }
+        offer = defaults.data(forKey: "offer").flatMap { try? JSONDecoder().decode(LukasCloud.Offer.self, from: $0) }
     }
 
     var isDemo: Bool { service?.isDemo == true }
@@ -225,8 +253,13 @@ final class AppState {
     }
 
     func loadOffer() async throws {
-        guard offer == nil, let address = Self.hosted else { return }
-        offer = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        guard !offerIsNew, let address = Self.hosted else { return }
+        let now = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        // The build for the App Store talks only to a service that asks each account before anything goes to an AI.
+        guard !Self.isStoreBuild || now.storePolicy == 1 && now.signIn.invite != true && (now.signIn.apple || now.signIn.google == nil && now.signIn.x == nil) else { throw LukasError.notLukas }
+        offerIsNew = true
+        if now != offer { withAnimation(.smooth) { offer = now } }
+        defaults.set(try? JSONEncoder().encode(now), forKey: "offer")
     }
 
     /// The user has seen who receives the messages and agreed.
@@ -235,17 +268,22 @@ final class AppState {
         defaults.set(candidate.address.url.absoluteString, forKey: "server")
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
+        defaults.removeObject(forKey: "agreed")
+        agreedToVoice = false
         agree(to: candidate.providers)
         // Another server has other models.
         choice = ModelChoice()
         providers = candidate.providers
         // A guest came to ask something. They introduce themselves when they sign in.
-        let isNew = candidate.account?.met == false && candidate.account?.guest == nil, isOnStage = service == nil, before = cloud
+        let isNew = candidate.account?.met == false && candidate.account?.guest == nil && candidate.account?.aiAllowed != false, isOnStage = service == nil, before = cloud
         // Whoever signs in after their first questions goes on in the same conversation.
         let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
         guest = nil
         if isNew && isOnStage { isMeeting = true }
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
+        if let prior = UserDefaults.standard.string(forKey: SkillReturn.key), prior != candidate.account?.id.uuidString {
+            SkillReturn.cancel(forget: true)
+        }
         account = candidate.account
         if let talk { open(talk) }
         if !isOnStage { chat?.draft = draft }
@@ -253,8 +291,12 @@ final class AppState {
             // The sheet of the sign-in goes first.
             Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
         }
+        // The Lukas from before rings no longer, the new one may.
+        if !isOnStage { ringsAtOnce = false; Push.end() }
+        Push.begin()
         // Whoever came by invitation and signs in now gets a session of the new way in.
-        if let before, candidate.account != nil { Task { try? await before.signOut() } }
+        // And whoever moves to a server of their own leaves no open session behind.
+        if let before { Task { try? await before.signOut() } }
         return true
     }
 
@@ -272,6 +314,10 @@ final class AppState {
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         self.service = service
+        diagnostics.enable(false)
+        diagnostics = LocalDiagnostics()
+        reviewCadence.resetSession()
+        workbench = Workbench()
         self.address = address
         self.cloud = cloud
         account = nil
@@ -280,26 +326,42 @@ final class AppState {
         inbox = InboxModel(service: service)
         conversations = ConversationsModel(service: service)
         goals = cloud == nil ? GoalsModel(service: service) : nil
+        hints = []
         waitingRoom = WaitingRoom()
         chat = newModel(service)
         isSignedOut = false
         pairing = nil
         isConnecting = false
+        closedGuestEnd = false
         signIn = nil
         tab = .chat
         showsChats = false
+        chatsPull = nil
     }
 
     private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
         if choosesModel { model.choice = choice }
+        if !service.isDemo {
+            model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
+        }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
+        // Without questions left the text stays in the field, and the sign-in comes up. It can be closed each time.
+        model.mayAsk = { [weak self] in
+            guard let self, account?.guest == 0, !isSignedOut else { return true }
+            isConnecting = true
+            return false
+        }
         return model
     }
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        SkillReturn.cancel(forget: true)
         chat?.close()
+        diagnostics.enable(false)
+        reviewCadence.resetSession()
+        workbench = Workbench()
         brain.forget()
         Keychain.delete()
         shop.close()
@@ -307,6 +369,7 @@ final class AppState {
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
+        ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
         providers = []; newProviders = []
@@ -337,8 +400,18 @@ final class AppState {
 
     func readAccount() async {
         guard let cloud else { return }
-        do { account = try await cloud.account(); isSignedOut = false }
-        catch LukasError.unauthorized { isSignedOut = true }
+        do {
+            let active = try await cloud.account()
+            guard self.cloud === cloud else { return }
+            account = active
+            isSignedOut = false
+            if !active.isLoose { SkillReturn.schedule(cloud, account: active.id) }
+        }
+        catch LukasError.unauthorized {
+            guard self.cloud === cloud else { return }
+            SkillReturn.cancel(forget: true)
+            isSignedOut = true
+        }
         catch {}
     }
 
@@ -368,7 +441,15 @@ final class AppState {
         defaults.set(known.union(providers.filter { !$0.own }.map(\.id)).sorted(), forKey: "agreed")
         newProviders = []
     }
-    func agreeToNewProviders() { agree(to: newProviders) }
+    func agreeToNewProviders() async throws {
+        let current = providers
+        if let cloud {
+            try await cloud.allowAI(current)
+            guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+            await readAccount()
+        }
+        agree(to: current)
+    }
 
     /// Runs on every return to the app and before a new conversation.
     func refresh() async {
@@ -463,6 +544,31 @@ final class AppState {
         chat?.send()
     }
 
+    /// Asked whenever the start page opens. The hosted Lukas has nothing of this kind; the app knows enough there.
+    func readHints() async {
+        guard let service, !service.isDemo, !isHosted else { return }
+        for round in 0..<2 {
+            guard let found = try? await service.startHints(), !Task.isCancelled, service === self.service else { return }
+            withAnimation(.smooth) { hints = found.suggestions }
+            guard found.pending, round == 0 else { return }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
+    /// The file waits in a new conversation. The person sends it.
+    func give(_ file: FileToSend, saying text: String) {
+        open(nil)
+        chat?.draft = text
+        Task { [chat] in await chat?.attach([file]) }
+    }
+
+    func ask(about goal: Goal) {
+        open(nil)
+        chat?.draft = t("Explain your goal “\(goal.title)” (no. \(goal.id)) to me in simple words: where does it come from, what do I get out of it, what have you done so far, and do I still need it?",
+                        "Erkläre mir dein Ziel „\(goal.title)“ (Nr. \(goal.id)) in einfachen Worten: Woher kommt es, was habe ich davon, was hast du schon gemacht und brauche ich es noch?")
+        chat?.send()
+    }
+
     func open(_ url: URL) {
         switch url.host()?.lowercased() {
         // A link can come from anyone. It only fills in the fields, the user connects.
@@ -489,7 +595,7 @@ final class AppState {
         if await Self.isOwner(t("Open L.U.K.A.S.", "L.U.K.A.S. öffnen")) { isLocked = false }
     }
 
-    /// Money, messages to others and access data ask for the owner of the phone once more.
+    /// Money, contracts, access data and deleting ask for the owner of the phone once more. A tap is enough for the rest.
     func mayDecide(_ approval: Approval) async -> Bool {
         guard confirmsWithFaceID, approval.isSensitive, !isDemo else { return true }
         return await Self.isOwner(ToolLabels.label(approval.tool, .request, language: AppLanguage.code))

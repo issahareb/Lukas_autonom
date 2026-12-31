@@ -77,7 +77,7 @@ try {
   // An empty Lukas shows zero and no invented balance.
   let card = (await call("GET", "/lukas/limits")).json;
   assert.equal(card.plan, null);
-  assert.deepEqual({ ...card.today, since: 0 }, { usd: 0, tokens: 0, calls: 0, unpriced: 0, since: 0, cachedPercent: null });
+  assert.deepEqual({ ...card.today, since: 0 }, { usd: 0, tokens: 0, calls: 0, unpriced: 0, since: 0, cachedPercent: null, breakdown: {tokenUsd:0,searchUsd:0,searches:0,otherUsd:0} });
   assert.deepEqual(card.credits.map(c => [c.id, c.leftUsd, c.leftPercent, c.basis]), [["openai", null, null, null], ["openrouter", 5, 25, "provider"]], "only connected accounts");
 
   // Today and yesterday. gpt-6.1-terra costs 1 / 0.05 / 1.25 / 5 USD for a million tokens.
@@ -119,6 +119,18 @@ try {
   card = (await call("GET", "/lukas/limits")).json;
   assert.deepEqual(card.running.map(r => [r.id, r.model, r.outputTokens, r.conversationId]), [[live, "gpt-6.2-sol", 3000, 7]]);
   near(card.running[0].usd, 0.23, "the running task");
+
+  // Separately recorded estimates include the fee once. A legacy combined
+  // amount remains opaque. A provider total takes priority over an estimate.
+  const fee = {count: 2, feeMicros: 20000, estimatedMicros: 22200};
+  const start = minutes(-2);
+  await used(live, start, "gpt-6-luna", [20000, 400, 0, 0], "openai", {version:2,search:fee});
+  await used(live, start, "gpt-6-luna", [20000, 400, 0, 0], "openai", {version:2,usage:{cost:0.0122}});
+  await used(live, start, "gpt-6-luna", [20000, 400, 0, 0], "openai", {version:2,search:fee,usage:{cost:0.03}});
+  const recent = (await call("GET", "/lukas/limits?since=" + encodeURIComponent(start.toISOString()))).json;
+  assert.deepEqual(recent.today.breakdown, {tokenUsd:0.2322,searchUsd:0.02,searches:2,otherUsd:0.0422});
+  near(recent.today.usd, 0.2944, "search included once");
+  near(recent.running[0].usd, recent.today.usd, "same running cost");
 
   // Nonsense is refused and OpenRouter is not asked on every look.
   for (const bad of ["gestern", "2020-01-01T00:00:00Z", minutes(600).toISOString()]) assert.equal((await call("GET", `/lukas/limits?since=${encodeURIComponent(bad)}`)).status, 400, bad);

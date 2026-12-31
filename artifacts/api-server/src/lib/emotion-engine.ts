@@ -10,24 +10,23 @@ import {
   type CharacterRow,
   type CharacterTraits,
 } from "@workspace/db";
-import { desc, gte } from "drizzle-orm";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { logger } from "./logger";
 import { score, inferAuthor } from "./assessment";
 import { previousFailures } from "./learning";
+import { impact, moodFrom } from "./mood";
 
-// Half-life of feelings: after ~8h, an emotion weighs only half as much.
-const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → half-life ≈ 8.3h
 const AFFECT_WINDOW_HOURS = 72;
-const AROUSAL_WINDOW_HOURS = 6;
+/** Stroking comforts, but nobody strokes himself a record mood. */
+const COMFORT_PAUSE_MINUTES = 10;
 
 export type EmotionInput = {
   emotion: string;
   valence: number; // -1 … +1
   intensity: number; // 0 … 1
   cause: string;
-  source: "chat" | "goal" | "trading" | "media" | "tool" | "reflection" | "moltbook";
+  source: "chat" | "goal" | "trading" | "media" | "tool" | "reflection" | "moltbook" | "touch";
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -54,22 +53,6 @@ export async function recordEmotion(input: EmotionInput): Promise<EmotionRow> {
 
 type WeightedEmotion = EmotionRow & { weight: number };
 
-async function loadRecentWeighted(): Promise<WeightedEmotion[]> {
-  const since = new Date(Date.now() - AFFECT_WINDOW_HOURS * 3600 * 1000);
-  const rows = await db
-    .select()
-    .from(emotionsTable)
-    .where(gte(emotionsTable.createdAt, since))
-    .orderBy(desc(emotionsTable.createdAt))
-    .limit(200);
-
-  const now = Date.now();
-  return rows.map((r) => {
-    const ageHours = (now - r.createdAt.getTime()) / 3600 / 1000;
-    return { ...r, weight: r.intensity * Math.exp(-ageHours / DECAY_HOURS) };
-  });
-}
-
 export type Affect = {
   valence: number; // Weighted mood score -1...+1
   arousal: number; // Like "shaken up" (0...~)
@@ -77,48 +60,55 @@ export type Affect = {
   energy: string;
   dominant: WeightedEmotion | null;
   recent: WeightedEmotion[]; // The strongest recent emotions
+  /** What the mood comes from. null: nothing in particular. */
+  reason?: WeightedEmotion | null;
 };
 
 export async function computeAffect(): Promise<Affect> {
-  const weighted = await loadRecentWeighted();
+  const since = new Date(Date.now() - AFFECT_WINDOW_HOURS * 3600 * 1000);
+  const rows = await db
+    .select()
+    .from(emotionsTable)
+    .where(gte(emotionsTable.createdAt, since))
+    .orderBy(desc(emotionsTable.createdAt))
+    .limit(200);
+  return moodFrom(rows);
+}
 
-  const totalWeight = weighted.reduce((s, e) => s + e.weight, 0);
-  const valence = totalWeight > 0.05
-    ? clamp(weighted.reduce((s, e) => s + e.valence * e.weight, 0) / totalWeight, -1, 1)
-    : 0; // without (fresh) events: neutral baseline
-
-  const now = Date.now();
-  const arousal = weighted
-    .filter((e) => now - e.createdAt.getTime() < AROUSAL_WINDOW_HOURS * 3600 * 1000)
-    .reduce((s, e) => s + e.weight, 0);
-
-  const sorted = [...weighted].sort((a, b) => b.weight - a.weight);
-  const dominant = sorted[0] ?? null;
-
-  // Valenz+Arousal → mood label (baseline: curious how his temperament is)
-  let mood: string;
-  if (totalWeight <= 0.05) mood = "curious";
-  else if (valence >= 0.5) mood = arousal >= 0.8 ? "energized" : "inspired";
-  else if (valence >= 0.2)
-    mood = dominant && ["stolz", "pride"].includes(dominant.emotion) ? "proud" : "focused";
-  else if (valence > -0.2) mood = "curious";
-  else if (valence > -0.5) mood = arousal >= 0.8 ? "frustrated" : "scattered";
-  else mood = arousal >= 0.6 ? "hurt" : "cold";
-
-  const energy = arousal >= 1.2 ? "high" : arousal >= 0.3 ? "normal" : "low";
-
-  return { valence, arousal, mood, energy, dominant, recent: sorted.slice(0, 3) };
+/** One plain sentence for the person who looks at him. The exact cause of a failure stays in his own notes. */
+export function moodNote(affect: Affect): string {
+  const reason = affect.reason;
+  if (!reason) return "";
+  if (reason.source === "touch") return localizedCopy.moodNoteTouch;
+  if (reason.source !== "tool") return reason.cause;
+  const tool = reason.cause.split(/[\s:]/, 1)[0];
+  return reason.valence < 0 ? localizedCopy.moodNoteToolFailed(tool) : localizedCopy.moodNoteToolWorks(tool);
 }
 
 // Persist mood/energy in the status line (dashboard, prompts).
 export async function refreshAffect(): Promise<Affect> {
   const affect = await computeAffect();
-  await setLukasStatus({
-    mood: affect.mood,
-    energy: affect.energy,
-    note: affect.dominant ? affect.dominant.cause : "",
-  });
+  await setLukasStatus({ mood: affect.mood, energy: affect.energy, note: moodNote(affect) });
   return affect;
+}
+
+/** How he feels at this moment. The stored line is from the last event, and feelings fade in between. */
+export async function moodNow(stored: { mood: string; energy: string; note: string; updatedAt: Date } | null): Promise<{ mood: string; energy: string; note: string }> {
+  const affect = await computeAffect();
+  if (affect.dominant) return { mood: affect.mood, energy: affect.energy, note: moodNote(affect) };
+  // Nothing felt for days. What he set himself lately still holds.
+  if (stored && Date.now() - stored.updatedAt.getTime() < 12 * 3600 * 1000) return stored;
+  return { mood: "curious", energy: "normal", note: "" };
+}
+
+/** Somebody strokes him. It does him good, most of all when he is down. */
+export async function comfort(): Promise<void> {
+  if (!privateKnowledgeAllowed()) return;
+  const since = new Date(Date.now() - COMFORT_PAUSE_MINUTES * 60 * 1000);
+  const [lately] = await db.select({ id: emotionsTable.id }).from(emotionsTable).where(and(eq(emotionsTable.source, "touch"), gte(emotionsTable.createdAt, since))).limit(1);
+  if (lately) return;
+  const { valence } = await computeAffect();
+  await recordEmotion({ emotion: "geborgenheit", valence: 0.8, intensity: valence < -0.1 ? 0.6 : 0.3, cause: localizedCopy.causeComfort, source: "touch" });
 }
 
 function ago(d: Date): string {
@@ -222,7 +212,7 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
     .limit(500);
 
   const sum = (pred: (e: EmotionRow) => boolean) =>
-    rows.filter(pred).reduce((s, e) => s + e.intensity, 0);
+    rows.filter(pred).reduce((s, e) => s + impact(e), 0);
 
   const pos = sum((e) => e.valence > 0.3);
   const neg = sum((e) => e.valence < -0.3);
@@ -236,7 +226,7 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
    */
   const heard = (e: EmotionRow, names: string[]) => names.includes(e.emotion.toLowerCase());
   const prideJoy = sum((e) =>
-    heard(e, ["stolz", "zufriedenheit", "erleichterung", "freude", "dankbarkeit", "pride", "joy", "excitement"]),
+    heard(e, ["stolz", "zufriedenheit", "erleichterung", "freude", "dankbarkeit", "geborgenheit", "pride", "joy", "excitement"]),
   );
   const hurtLike = sum((e) =>
     heard(e, [

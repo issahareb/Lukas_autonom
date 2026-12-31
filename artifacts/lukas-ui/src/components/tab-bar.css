@@ -116,8 +116,16 @@
   .app-tabbar-glas, .app-tabbar-pille { border: 1px solid; }
 }
 /* Inside the iPhone app the bar, the head and the conversations belong to the app. */
-.in-app .app-shell { --leiste: 96px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.in-app { --leiste: 96px; }
+.in-app .app-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .in-app :is(.app-tabbar, .app-mobile-header, .app-sidebar) { display: none; }
+/* Its bar floats above everything the page can show. Every window ends above it, so that the last button can be tapped. */
+.in-app [data-fenster="mitte"] { top: calc((100dvh - 78px) / 2); max-height: calc(100dvh - 102px); overflow-y: auto; }
+.in-app :is([data-fenster="bottom"], [data-fenster="left"], [data-fenster="right"], .plugin-window, .browser-buehne) { padding-bottom: var(--leiste); }
+.in-app .gehirn-reader .gehirn-reader-body { padding-bottom: calc(18px + var(--leiste)); }
+@media (max-width: 639px) {
+  .in-app [data-fenster]:is(.ziel-fenster, .agent-fenster) { top: auto; max-height: min(92dvh, 860px); padding-bottom: var(--leiste); }
+}
 
 /* The bar stays where it is while the page behind it changes; only the drop moves. */
 ::view-transition-old(leiste) { display: none; }

@@ -58,12 +58,13 @@ final class BrainKit: @unchecked Sendable {
                 let plan = MTLRenderPipelineDescriptor()
                 plan.vertexFunction = library.makeFunction(name: name)
                 plan.fragmentFunction = library.makeFunction(name: light)
-                plan.rasterSampleCount = 4
                 let color = plan.colorAttachments[0]!
                 color.pixelFormat = .bgra8Unorm
                 color.isBlendingEnabled = true
                 color.sourceRGBBlendFactor = .one
-                color.destinationRGBBlendFactor = .one
+                // From far away every light adds to the others. From close by it only fills what is still dark: many of them
+                // over each other come close to white and stop there. The shaders say how much of that applies.
+                color.destinationRGBBlendFactor = .oneMinusSourceAlpha
                 color.sourceAlphaBlendFactor = .zero
                 color.destinationAlphaBlendFactor = .one
                 made[name] = try device.makeRenderPipelineState(descriptor: plan)
@@ -83,6 +84,9 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     /// 0: far in front of the face, dark. 1: arrived. The stage moves it.
     var arrival: Float = 0
     var chose: (Int?) -> Void = { _ in }
+    /// Fingers came closer (true), or the whole brain is in the picture again (false).
+    var zoomed: (Bool) -> Void = { _ in }
+    private var isClose = false
     /// How much of the lower end lies behind a card. The chosen cell moves up by half of it.
     var covered: CGFloat = 0
     var rests: Bool { get { canvas.isPaused } set { canvas.isPaused = newValue } }
@@ -94,6 +98,11 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     private let kit: BrainKit
     private var cells: (any MTLBuffer)?, links: (any MTLBuffer)?, arms: (any MTLBuffer)?
     private var drawing: BrainDrawing?
+    /// What of it is in the picture, and where the numbers of that stand for the graphics chip: one place per picture on its way.
+    private var sight: BrainSight?
+    private var seen: [any MTLBuffer] = [], turnOfSeen = 0
+    private var exposure: Float = 1
+    private var pictures = PictureLoad()
     /// The cell the camera comes closer to, and how many steps it is already deeper than numbers can say.
     private var target: Int?
     private var depth = BrainDepth()
@@ -126,7 +135,9 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         super.init(frame: .zero)
 
         canvas.colorPixelFormat = .bgra8Unorm
-        canvas.sampleCount = 4
+        // Every edge is calculated for its pixel already. Smoothing them once more only cost time.
+        canvas.autoResizeDrawable = false
+        canvas.framebufferOnly = true
         canvas.clearColor = MTLClearColor(red: 10 / 255, green: 11 / 255, blue: 9 / 255, alpha: 1)
         canvas.delegate = self
         #if targetEnvironment(simulator)
@@ -163,6 +174,9 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         links = kit.buffer(drawing.links)
         arms = kit.buffer(drawing.arms)
         self.drawing = drawing
+        sight = BrainSight(space, drawing)
+        let room = 4 * (space.nodes.count + space.links.count * 2 + drawing.armOwners.count) + 4 * 256
+        seen = (0..<4).compactMap { _ in kit.device.makeBuffer(length: room, options: .storageModeShared) }
         activity = BrainActivity(space)
         // They light up one after another, from the middle outwards.
         shown = space.places.map { -1.4 * ($0 * $0).sum().squareRoot() }
@@ -189,6 +203,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
             goal.center = .zero
             goal.far = overview
             goal.rise = 0.22
+            isClose = false
         }
         rethink()
     }
@@ -240,7 +255,32 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        sharpen()
         if selection == nil && lastTouch == 0 { goal = BrainPose(center: .zero, turn: 0.72, rise: 0.22, far: overview); pose = goal }
+    }
+
+    /// As sharp as the screen, or a little less while the phone would otherwise not keep up.
+    private func sharpen() {
+        let scale = max(1, window?.screen.nativeScale ?? traitCollection.displayScale) * pictures.share
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if size.width > 0, size.height > 0, size != canvas.drawableSize { canvas.drawableSize = size }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        sharpen()
+    }
+
+    /// How long the graphics chip took for a picture.
+    private func weigh(_ seconds: Double) {
+        #if !targetEnvironment(simulator)
+        guard !isSmall else { return }
+        // While nobody touches it, half as many pictures are enough for the slow turning, and there is time for sharp ones.
+        let now = CACurrentMediaTime(), isCalm = now - lastTouch > 1.5 && arrival > 0.98 && selection == nil
+        let wish = isCalm ? 30 : 60
+        if canvas.preferredFramesPerSecond != wish { canvas.preferredFramesPerSecond = wish }
+        if pictures.add(seconds, at: now, budget: isCalm ? 0.024 : 0.0115) { sharpen() }
+        #endif
     }
 
     private func move(_ seconds: Float) {
@@ -292,10 +332,14 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         world = Self.projection(focal, aspect: size.x / max(size.y, 1), lift: lift * arrival, near: 0.02 * min(1, here.far)) * Self.look(from: here.eye - here.center, to: .zero)
         origin = here.center
         nearness = min(1, here.far * 2)
-        // From close by a link needs more pieces to stay round.
-        let light = min(1, arrival * 3), pieces = isSmall ? 24 : here.far > 0.5 ? 48 : 144
-        var frame = Frame(world: world, eye: SIMD4(here.eye - here.center, light), view: SIMD4(size.x, size.y, size.y * focal / 2, time),
-                          tone: SIMD4(selection == nil ? 1 : 0.55, nearness, Float(pieces), fills(here.far, focal: focal)), origin: SIMD4(here.center, Float(depth.steps)))
+        let light = min(1, arrival * 3), unit = size.y * focal / 2
+        sight?.look(.init(world: (world.columns.0, world.columns.1, world.columns.2, world.columns.3), origin: here.center, width: size.x, height: size.y, unit: unit, far: here.far, overview: overview),
+                    shown: shown, target: self.target)
+        // Eyes need a moment too.
+        exposure += ((sight?.exposure ?? 1) - exposure) * (still ? 1 : 1 - exp(-6 * seconds))
+        var frame = Frame(world: world, eye: SIMD4(here.eye - here.center, light), view: SIMD4(size.x, size.y, unit, time),
+                          tone: SIMD4(selection == nil ? 1 : 0.55, nearness, 0, fills(here.far, focal: focal)), origin: SIMD4(here.center, Float(depth.steps)), calm: SIMD4(exposure, BrainSight.glow(here.far, overview: overview), BrainSight.focus(here.far, overview: overview), 0))
+        pen.setFragmentBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
         pen.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
         func draw(_ name: String, _ data: (any MTLBuffer)?, _ kind: MTLPrimitiveType, _ corners: Int, _ copies: Int = 1) {
             guard let data, let pipeline = kit.pipelines[name], copies > 0 else { return }
@@ -305,16 +349,36 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         }
         draw("dust", kit.dust, .point, BrainKit.dustCount)
         draw("outline", kit.outline, .point, isSmall ? kit.outlineCount * 2 / 5 : kit.outlineCount)
-        draw("link", links, .triangleStrip, 2 * pieces + 2, space?.links.count ?? 0)
-        draw("arm", arms, .triangleStrip, 42, drawing?.armOwners.count ?? 0)
-        draw("cell", cells, .triangleStrip, 4, space?.nodes.count ?? 0)
+        if let sight, !seen.isEmpty {
+            turnOfSeen = (turnOfSeen + 1) % seen.count
+            var used = 0
+            /// Draws only what is in the picture. `pieces`: how many a curve is made of, 0 for cells.
+            func drawSeen(_ name: String, _ data: (any MTLBuffer)?, _ these: [UInt32], pieces: Int) {
+                let numbers = seen[turnOfSeen]
+                guard !these.isEmpty, used + these.count * 4 <= numbers.length else { return }
+                numbers.contents().advanced(by: used).copyMemory(from: these, byteCount: these.count * 4)
+                pen.setVertexBuffer(numbers, offset: used, index: 2)
+                var count = Float(pieces)
+                pen.setVertexBytes(&count, length: MemoryLayout<Float>.stride, index: 3)
+                draw(name, data, .triangleStrip, pieces == 0 ? 4 : 2 * pieces + 2, these.count)
+                used = (used + these.count * 4 + 255) & ~255
+            }
+            drawSeen("link", links, sight.links, pieces: isSmall ? 12 : 24)
+            drawSeen("link", links, sight.longLinks, pieces: isSmall ? 24 : here.far > 0.5 ? 48 : 144)
+            drawSeen("arm", arms, sight.arms, pieces: isSmall ? 8 : 20)
+            drawSeen("cell", cells, sight.cells, pieces: 0)
+        }
         pen.endEncoding()
         commands.present(target)
+        commands.addCompletedHandler { @Sendable [weak self] done in
+            let spent = done.gpuEndTime - done.gpuStartTime
+            Task { @MainActor in self?.weigh(spent) }
+        }
         commands.commit()
         if !isSmall { placeNames(seconds) }
     }
 
-    private struct Frame { var world: simd_float4x4, eye: SIMD4<Float>, view: SIMD4<Float>, tone: SIMD4<Float>, origin: SIMD4<Float> }
+    private struct Frame { var world: simd_float4x4, eye: SIMD4<Float>, view: SIMD4<Float>, tone: SIMD4<Float>, origin: SIMD4<Float>, calm: SIMD4<Float> }
 
     /// Thoughts and the fading between bright and dim.
     private func glow(_ seconds: Float) {
@@ -392,6 +456,9 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         label.layer.shadowOpacity = 0.9
         label.layer.shadowRadius = 3
         label.layer.shadowOffset = .zero
+        // Drawn once and then only moved.
+        label.layer.shouldRasterize = true
+        label.layer.rasterizationScale = traitCollection.displayScale
         label.sizeToFit()
         label.bounds.size.width = min(label.bounds.width, 150)
         // What is chosen is read out by the card and the list.
@@ -424,6 +491,8 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         if pinch.state == .began, selection == nil, before > 0.1 { target = cell(at: pinch.location(in: self), within: 90) ?? target }
         // There is no end to coming closer: `move` counts the steps.
         goal.far = min(overview * 1.3, before / closer)
+        if !isClose, goal.far < overview * 0.88 { isClose = true; zoomed(true) }
+        else if isClose, goal.far > overview * 0.97 { isClose = false; zoomed(false) }
         guard let space else { return }
         if closer > 1, selection == nil {
             // What lies between the fingers comes to the middle.
@@ -456,4 +525,23 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+/// Measures how long the pictures take, and says when they should have fewer or more pixels.
+struct PictureLoad {
+    /// Part of the full sharpness, in each direction.
+    private(set) var share: CGFloat = 1
+    private var load = 0.0, changed = 0.0
+
+    /// true: `share` is another one now.
+    mutating func add(_ seconds: Double, at now: Double, budget: Double) -> Bool {
+        guard seconds > 0, seconds < 1 else { return false }
+        load = load == 0 ? seconds : load * 0.8 + seconds * 0.2
+        // One step has two thirds of the pixels. Half the budget must be free before the step back, or it would go to and fro.
+        if load > budget, share > 0.52, now - changed > 0.25 { share *= 0.8 }
+        else if load < budget * 0.5, share < 1, now - changed > 0.8 { share = min(1, share / 0.8) }
+        else { return false }
+        (load, changed) = (0, now)
+        return true
+    }
 }

@@ -11,6 +11,7 @@ final class Gaze: NSObject {
     static let shared = Gaze()
     private let heads = NSHashTable<HeadPlayer>.weakObjects()
     private var keyboard = CGRect.zero
+    private var typing = TypingGaze()
 
     private override init() {
         super.init()
@@ -20,18 +21,19 @@ final class Gaze: NSObject {
     func add(_ head: HeadPlayer) { heads.add(head) }
 
     /// A place in the window.
-    func look(at place: CGPoint, quickly: Bool = false) { for head in heads.allObjects { head.follow(place, quickly: quickly) } }
+    func look(at place: CGPoint, calmly: Bool = false) { for head in heads.allObjects { head.follow(place, calmly: calmly) } }
 
     /// The keyboard keeps its touches to itself, but the new letter tells which key it was. Nothing of it is kept.
     func typed(_ old: String, _ new: String) {
-        guard keyboard.height > 120, let key = KeyPlace.after(old, new, keyboard: Self.language) else { return }
-        look(at: CGPoint(x: keyboard.minX + key.x * keyboard.width, y: keyboard.minY + key.y * keyboard.height), quickly: true)
+        guard keyboard.height > 120, let key = KeyPlace.after(old, new, keyboard: Self.language),
+              let key = typing.typed(key, at: ProcessInfo.processInfo.systemUptime) else { return }
+        look(at: CGPoint(x: keyboard.minX + key.x * keyboard.width, y: keyboard.minY + key.y * keyboard.height), calmly: true)
     }
 
     @objc private func keyboardMoved(_ note: Notification) {
         keyboard = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
         // He sees it coming.
-        if keyboard.height > 120, keyboard.minY < UIScreen.main.bounds.maxY { look(at: CGPoint(x: keyboard.midX, y: keyboard.minY + keyboard.height * 0.4)) }
+        if keyboard.height > 120, keyboard.minY < UIScreen.main.bounds.maxY { look(at: CGPoint(x: keyboard.midX, y: keyboard.minY + keyboard.height * 0.4), calmly: true) }
     }
 
     private static var language: String {

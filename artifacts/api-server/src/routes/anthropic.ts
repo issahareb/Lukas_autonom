@@ -5,7 +5,7 @@ import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe, goalCommandMessages as goalDe, motionVideoMessages as motionDe } from "../locales/de";
 import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn, goalCommandMessages as goalEn, motionVideoMessages as motionEn } from "../locales/en";
 import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
-import { agentGuidance, parseGoalCommand, setGoalFromChat } from "../lib/goal-command";
+import { agentGuidance, parseGoalCommand, prepareGoal } from "../lib/goal-command";
 import { saveLocalReply } from "../lib/owner-local-reply";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
@@ -21,7 +21,7 @@ import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
-import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, SHARED_TOOLS, compactLoadedMatch } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
 import { Router } from "express";
 import type OpenAI from "openai";
@@ -59,7 +59,7 @@ import type { StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
 import { selfImage } from "../lib/self-image";
 import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
-import type { ToolStep } from "@workspace/db";
+import type { MessageModel, ToolStep } from "@workspace/db";
 import type { Response } from "express";
 import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
@@ -306,7 +306,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         return void res.status(400).json({ error: copy.invalid });
       }
     }
-    // "/ziel …" sets a goal here and now. No model reads it, and nothing else in the message is carried out.
+    // "/ziel …" sets a goal here and now. Nothing else in the message is carried out.
     const goal = day ? null : parseGoalCommand(content);
     if (goal) {
       const copy = goal.language === "en" ? goalEn : goalDe;
@@ -335,7 +335,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       runningTurns.set(convId, Date.now());
       const reply = await (day
         ? saveDayReply(convId, content, { language, timeZone: day.timeZone! })
-        : goal ? saveLocalReply(convId, content, () => setGoalFromChat(goal))
+        : goal ? prepareGoal(goal).then(set => saveLocalReply(convId, content, set))
         : saveSmsStatusReply(convId, content, question!, language)).catch(() => undefined);
       if (!reply) {
         jobStatus(reply === null ? "abgebrochen" : "fehler");
@@ -455,7 +455,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const guided = privateTurn && researchMode(content);
     const sources = privateTurn ? new ResearchSources() : null;
     const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
-      routingTask, conversationId: convId,
+      routingTask, conversationId: convId, figures: req.body.grafiken === true,
     }) + workProgressContext()
       + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "");
 
@@ -696,6 +696,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         logger.info({ conversationId: convId }, "Added message reached the running turn");
       }
     };
+    // The question remembers which model answered it. Written once per change, never in the way of the answer.
+    let notedModel = "";
+    const noteModel = (model: MessageModel) => {
+      const mark = current.id + JSON.stringify(model);
+      if (mark === notedModel) return;
+      notedModel = mark;
+      void Promise.resolve(db.update(messages).set({ modell: model }).where(eq(messages.id, current.id)))
+        .catch(err => logger.debug({ err }, "Model of the message not saved"));
+    };
     const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
     while (loop.canContinue() && !stoppedValue()) {
       if (req.body.freigabe != null && !approved) {
@@ -742,6 +751,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         tools: receiptChecked ? correction.tools : offeredTools,
         // Known but not callable: the beginning stays identical and is read from the cache.
         idleTools: receiptChecked ? offeredTools : undefined,
+        sharedTools: SHARED_TOOLS,
         messages: convo,
         onDelta: receiptChecked ? undefined : onDelta,
       }), loop.remainingMs()).catch(error=>{
@@ -762,6 +772,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const used = result.route ?? roundsRoute;
       if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
       if (result.sentImage) sentImage = true;
+      if (!replay) noteModel({ modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null, auto: !chosenModel, ...(used.base ? { eigenerServer: true } : {}) });
       if (!replay) send({
         modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
         auto: { modell: !chosenModel, denktiefe: !fixedEffort },
@@ -995,6 +1006,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           for (const name of discoveredToolNames(String(message.content))) if (discoveredNames.size < 8) discoveredNames.add(name);
         }
         if (discoveredNames.size) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [...discoveredNames]), blockedTools);
+        for (const message of toolMessages) {
+          if (message.role === "tool" && ids.has(message.tool_call_id) && typeof message.content === "string") {
+            message.content = compactLoadedMatch(message.content, offeredTools, blockedTools);
+          }
+        }
       }
 
       /*

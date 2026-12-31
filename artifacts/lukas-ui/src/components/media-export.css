@@ -104,3 +104,7 @@
   opacity: 0;
   cursor: pointer;
 }
+.media-export { max-height: 46dvh; overflow-y: auto; }
+.media-export-preview { display: block; width: 100%; max-height: 24dvh; margin-bottom: 8px; border-radius: 12px; }
+.media-export-source { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; margin-top: 6px; }
+.media-export-source a { text-decoration: underline; font-weight: 600; min-height: 32px; }

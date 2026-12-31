@@ -59,7 +59,7 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ];
 /** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
-const COMPUTER_MINUTE = 4_000;
+export const COMPUTER_MINUTE = 4_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;
@@ -68,7 +68,8 @@ export type Desk = { computers: Computers; conversation: number; storage: number
 
 const PLANNING = /auftr[aä]g|erinner|jede[nrs]?\s|t[aä]glich|w[oö]chentlich|werktag|wochenend|morgen|abends|mittags|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|\buhr\b|l[oö]sch|every|daily|weekly|weekday|remind|schedul|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\bjobs?\b|delete|\bo'?clock\b|\d\s?[ap]m\b/i;
 
-export const MAX_FACTS = 500;
+/** Room for years of projects. The model only ever sees the ones that fit (inView). */
+export const MAX_FACTS = 10_000;
 const PAGE_BYTES = 2_000_000, PAGE_CHARS = 14_000;
 const ADDRESS = /https?:\/\/[^\s<>"'`)\]}]+/gi;
 const REMEMBER = /\b(?:merk\w*|remember\w*|speicher\w*|notier\w*|vergiss nicht|don'?t forget|save (?:this|that|it))\b/i;

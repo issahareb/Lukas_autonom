@@ -20,7 +20,7 @@ import {
 import { eq, desc, ilike, and, ne } from "drizzle-orm";
 import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { runtimeNow } from "../lib/runtime-settings";
-import { getCharacter } from "../lib/emotion-engine";
+import { comfort, getCharacter, moodNow } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
 import { listNotifications, answerNotice, confirmNotice } from "../lib/notify";
@@ -50,7 +50,8 @@ router.get("/lukas/status", async (req, res) => {
       .from(goalsTable)
       .where(eq(goalsTable.status, "active"));
 
-    const status = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
+    const stored = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
+    const status = { ...stored, ...(await moodNow(statusRow)), updatedAt: stored.updatedAt };
 
     res.json({
       mood: status.mood,
@@ -64,6 +65,18 @@ router.get("/lukas/status", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to get status" });
+  }
+});
+
+// Somebody strokes his head, in the app or in the dashboard.
+router.post("/lukas/comfort", async (_req, res) => {
+  try {
+    await comfort();
+    const { mood, energy, note } = await moodNow(await getLukasStatus());
+    res.json({ mood, energy, note });
+  } catch (err) {
+    logger.warn({ err }, "Comfort not recorded");
+    res.status(500).json({ error: "Failed to record comfort" });
   }
 });
 
@@ -106,7 +119,8 @@ router.get("/lukas/dashboard", async (req, res) => {
 
     const character = await getCharacter();
 
-    const status = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
+    const stored = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
+    const status = { ...stored, ...(await moodNow(statusRow)), updatedAt: stored.updatedAt };
 
     res.json({
       status: {

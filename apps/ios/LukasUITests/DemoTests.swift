@@ -13,7 +13,7 @@ final class DemoTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", german ? "(de)" : "(en)", "-AppleLocale", german ? "de_DE" : "en_US"]
+        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", "off", "-AppleLanguages", german ? "(de)" : "(en)", "-AppleLocale", german ? "de_DE" : "en_US"]
         app.launch()
     }
 
@@ -76,6 +76,17 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
+    /// A card of the start page. Its middle must lie above the text field, which floats over the page and takes the tap.
+    private func openCard(_ title: String) {
+        let card = find(app.buttons[title]), field = find(app.descendants(matching: .any)["message"].firstMatch)
+        for _ in 0..<8 {
+            if card.isHittableAtRest, card.frame.midY < field.frame.minY - 20 { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertLessThan(card.frame.midY, field.frame.minY - 20, "\(title) stays behind the text field")
+        card.tap()
+    }
+
     func testComposerRetapKeepsEditing() {
         enterDemo()
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
@@ -90,10 +101,25 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(find(app.buttons["send"]).isHittable)
     }
 
+    /// The measurement is available without an account, before entering the demo.
+    func testStartupReport() {
+        _ = find(app.buttons["demo"])
+        let title = find(app.descendants(matching: .any)["startup-title"].firstMatch)
+        title.press(forDuration: 1.2)
+        _ = find(app.descendants(matching: .any)["startup-gap"].firstMatch)
+        find(app.buttons[t("Done", "Fertig")].firstMatch).tap()
+        _ = find(app.buttons["demo"])
+    }
+
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")
-        find(app.buttons["connect"]).tap()
+        let connect = find(app.buttons["connect"])
+        // The welcome page exposes the button before its slide-in accepts taps.
+        let latest = Date(timeIntervalSinceNow: 60)
+        while !connect.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(connect.isHittableAtRest)
+        connect.tap()
         let address = find(app.textFields["address"])
         address.enter("lukas.example.com")
         keep("41-he-watches")
@@ -121,7 +147,18 @@ final class DemoTests: XCTestCase {
         XCTAssertFalse(open.isEnabled, "a password does not go to Google")
         keep("45b-google-refused")
         app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
+        find(app.buttons["add"]).tap()
+        find(app.buttons["workspace"]).tap()
+        _ = find(app.descendants(matching: .any)["workspace-editor"].firstMatch)
+        find(app.buttons["close-workspace"]).tap()
         XCTAssertEqual(find(app.descendants(matching: .any)["message"].firstMatch).value as? String, "Ha")
+    }
+
+    func testLocalEditor() {
+        enterDemo()
+        ask("teste mal die computer use funktion und öffne das notepad")
+        _ = find(app.descendants(matching: .any)["workspace-editor"].firstMatch)
+        XCTAssertFalse(app.buttons["google-open"].exists)
     }
 
     /// Through his face into his brain, to one thought, and back out.
@@ -132,14 +169,20 @@ final class DemoTests: XCTestCase {
         keep("46-lukas-with-brain")
         brain.tap()
         let search = find(app.buttons["search-brain"], 60)
-        // Below the brain lies what he knows, by categories. Scrolling brings the list up over it.
-        let row = find(app.buttons["thought"].firstMatch)
+        // Below the brain only the search is to be seen. Pulled up, it shows what he knows, by categories.
         let field = find(app.textFields["brain-search"])
+        XCTAssertTrue(field.isHittableAtRest)
         keep("47-brain")
         let low = field.frame.minY
-        row.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
+        XCTAssertGreaterThan(low, app.frame.height * 0.8, "the brain has the page")
+        let grip = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: -14))
+        let target = grip.withOffset(CGVector(dx: 0, dy: -app.frame.height * 0.4))
+        grip.press(forDuration: 0.1, thenDragTo: target, withVelocity: .default, thenHoldForDuration: 0.1)
+        let deadline = Date().addingTimeInterval(10)
+        while field.frame.minY >= low - 100, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertLessThan(field.frame.minY, low - 100, "the list moves up")
+        _ = find(app.buttons["thought"].firstMatch)
         keep("47a-memories")
         for _ in 0..<3 {
             let high = field.frame.minY
@@ -155,7 +198,8 @@ final class DemoTests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
             keep(step)
         }
-        // On the way out one finger starts on the list and takes it along, so nothing after this needs the list at the bottom.
+        // The list made room for that by itself.
+        XCTAssertTrue(app.buttons["brain-list-up"].exists, "the list steps aside")
         for _ in 0..<2 { app.pinch(withScale: 0.15, velocity: -5) }
         Thread.sleep(forTimeInterval: 1)
         if search.isHittable { search.tap() }
@@ -222,7 +266,7 @@ final class DemoTests: XCTestCase {
     /// A large order from the start page: help is brought in, something is learned, and the post waits.
     func testBigOrder() {
         enterDemo()
-        find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")]).tap()
+        openCard(t("Build up our social media", "Bau unser Social Media auf"))
         let allow = find(app.buttons["allow"].firstMatch, 60)
         keep("20-post")
         let steps = find(app.buttons[t("6 steps", "6 Schritte")].firstMatch)
@@ -240,7 +284,7 @@ final class DemoTests: XCTestCase {
 
     func testPhoneCallAndWebsite() {
         enterDemo()
-        find(app.buttons[t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag")]).tap()
+        openCard(t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag"))
         let allow = find(app.buttons["allow"].firstMatch, 30)
         keep("22-call")
         scrollTo(allow)
@@ -365,7 +409,10 @@ final class DemoTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         app.buttons["tab-home"].tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout: 15), "home leads to the start")
-        app.buttons["conversations"].tap()
+        // A finger to the right brings the side bar as well, from the middle of the chat.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.62))
+        middle.press(forDuration: 0.02, thenDragTo: middle.withOffset(CGVector(dx: app.frame.width * 0.55, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.buttons["close-conversations"].waitForExistence(timeout: 15), "a swipe opens the side bar")
         find(app.buttons["open-settings"]).tap()
         _ = find(app.descendants(matching: .any)["colour"].firstMatch)
         keep("15a-settings")

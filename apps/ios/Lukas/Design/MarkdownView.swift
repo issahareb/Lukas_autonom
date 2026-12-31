@@ -61,6 +61,8 @@ private struct BlockView: View, Equatable {
             .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
         case .table(let header, let rows): table(header, rows)
         case .rule: Divider()
+        case .figure(let figure): FigureView(figure: figure)
+        case .drawing: FigureComing()
         }
     }
 

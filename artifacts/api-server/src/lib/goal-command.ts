@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * "/ziel Beobachte das Marketing der Konkurrenz jeden Montag um 9 @konkurrenz" sets a goal without
- * asking a model. "/agent texter Schreib mir eine Einladung" hands a task to an agent. Only a
+ * "/ziel Beobachte das Marketing der Konkurrenz jeden Montag um 9 @konkurrenz" sets a goal with a
+ * rhythm without asking a model. Without a rhythm the goal is divided into sections and begins at once. "/agent texter Schreib mir eine Einladung" hands a task to an agent. Only a
  * message that starts with the command counts, ordinary sentences go the ordinary way.
  */
 import { goalCommandMessages as de } from "../locales/de";
 import { goalCommandMessages as en } from "../locales/en";
 import type { Plan } from "./schedule-calculation";
 import { planText } from "./schedule-calculation";
+import { agentName } from "./subagent-profiles";
 
 type Language = "de" | "en";
+/** `title` is the whole wish. createGoal() makes a short name of it. */
 export type GoalCommand = { language: Language; title: string; agent: string | null; plan: Plan | null };
 
 const DAYS: Record<string, number> = {
@@ -77,21 +79,35 @@ export function parseGoalCommand(input: unknown): GoalCommand | null {
   const { rest, plan } = readRhythm(text);
   return {
     language: head[1].toLowerCase() === "goal" ? "en" : "de", agent, plan,
-    title: trimmed(blanks(rest).replace(/ ([.,!?])/g, "$1")).slice(0, 200),
+    title: trimmed(blanks(rest).replace(/ ([.,!?])/g, "$1")).slice(0, 4000),
   };
 }
 
-export async function setGoalFromChat(command: GoalCommand): Promise<string> {
+/** Everything that takes time happens here. What comes back sets the goal and says what happens now. */
+export async function prepareGoal(command: GoalCommand): Promise<() => Promise<string>> {
   const say = command.language === "en" ? en : de;
-  const [{ createGoal }, { findAgent }] = await Promise.all([import("./goal-runs"), import("./subagents")]);
-  const agent = command.agent && command.agent !== "lukas" ? command.agent : null;
-  const known = agent ? await findAgent(agent) : undefined;
-  if (agent && !known) return say.unknownAgent(agent);
-  const goal = await createGoal({ title: command.title, agent, plan: command.plan });
-  const who = known?.agent.name ?? "Lukas";
-  return goal.plan
-    ? say.planned(goal.title, who, planText(goal.plan, goal.zeitzone), goal.naechster_lauf!.toLocaleString(say.locale, { timeZone: goal.zeitzone, dateStyle: "full", timeStyle: "short" }))
-    : agent ? say.waiting(goal.title, who) : say.set(goal.title);
+  const [{ createGoal, startGoal }, { findAgent }, { divideGoal, openQuestions }, { emergencyStopActive }] = await Promise.all([
+    import("./goal-runs"), import("./subagents"), import("./goal-steps"), import("./emergency-stop-state"),
+  ]);
+  const wanted = command.agent && command.agent !== "lukas" ? command.agent : null;
+  const known = wanted ? await findAgent(wanted) : undefined;
+  if (wanted && !known) return async () => say.unknownAgent(wanted);
+  const agent = known?.id ?? null;
+  const division = command.plan ? undefined : await divideGoal(command.title, agent, command.language);
+  return async () => {
+    const goal = await createGoal({ title: command.title, agent, plan: command.plan }, "betreiber", division);
+    const nameOf = async (id: string | null) => {
+      const found = id ? await findAgent(id) : undefined;
+      return found ? agentName(found.id, found.agent.name, command.language) : "Lukas";
+    };
+    if (goal.plan) return say.planned(goal.title, await nameOf(agent), planText(goal.plan, goal.zeitzone), goal.naechster_lauf!.toLocaleString(say.locale, { timeZone: goal.zeitzone, dateStyle: "full", timeStyle: "short" }));
+    const steps = (await Promise.all(goal.schritte!.map(async (step, i) => `${i + 1}. ${step.title} (${await nameOf(step.agent)})`))).join("\n");
+    const questions = openQuestions(goal.fragen);
+    if (questions.length) return say.asked(goal.title, String(goal.id), steps, questions.map(q => "- " + q.question + (q.options.length ? ` (${q.options.join(", ")})` : "")).join("\n"));
+    if (emergencyStopActive()) return say.halted(goal.title, steps);
+    startGoal(goal.id);
+    return say.started(goal.title, steps);
+  };
 }
 
 /** "/agent name task": the task goes to that agent, the answer comes back into this chat. */
@@ -100,6 +116,6 @@ export function parseAgentCommand(input: unknown): { agent: string; task: string
   return m && { agent: m[1].toLowerCase(), task: m[2] };
 }
 export function agentGuidance(input: unknown): string {
-  const command = parseAgentCommand(input);
-  return command ? "\n\n" + de.agentTurn(command.agent) : "";
+  // The name stays in his message. The system prompt holds only our own words.
+  return parseAgentCommand(input) ? "\n\n" + de.agentTurn : "";
 }

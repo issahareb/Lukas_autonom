@@ -1,7 +1,7 @@
 # Lukas with an account
 
 The personal Lukas is a server of its own: one person, one address, one access code. This service is
-the other way in. A person signs in with Apple, Google or an e-mail address in the
+the other way in. A person signs in with Apple, Google, X or an e-mail address in the
 [iPhone app](../../apps/ios/README.md) and starts. The operator runs one server for everybody.
 
 It is a separate, much smaller program. It shares the model layer, the safety rules for reading web
@@ -30,8 +30,20 @@ Lukas reads the website and takes the other answer apart into single sentences, 
 kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
 key or a card number are left out.
 
-Lukas keeps up to 500 memories. The model sees the newest and those that fit the question, and looks up
+Lukas keeps up to 10,000 memories. The model sees the newest and those that fit the question, and looks up
 the others with a tool.
+
+## Own API keys
+
+Whoever has a key of OpenAI or Anthropic can enter it in the settings of the app. From then on Lukas answers
+over it: the person pays the provider, and the plan no longer limits what the models cost. How
+many answers and jobs run at the same time, web searches, files and the computer stay with the plan, because the
+operator pays for those. The key saved last is the one in use, and Lukas chooses a small, a usual or a strong
+model of that provider for each task.
+
+The service asks the provider for its list of models before it keeps a key, which is free. The key is encrypted
+with AES-256-GCM and never sent back; the app shows its last four characters. It goes only to its own provider,
+never into logs or the export, and is deleted with the account.
 
 ## Work at fixed times
 
@@ -54,8 +66,8 @@ app shows all jobs above the memories, with new results, and deletes them with o
 - After a failure Lukas tries twice more. A job whose last 14 results nobody opened pauses until somebody looks.
 - The emergency stop holds jobs too, in every instance, up to the moment before a result is kept. A web page cannot plan or delete one.
 
-The app asks the server now and then whether a result is there, and iOS decides when. The notification can
-therefore come later than the result.
+With [notifications](#notifications) the phone hears of a result at once. Without them the app asks now and then,
+and iOS decides when, so it can come later than the result.
 
 ## A computer for every account
 
@@ -81,6 +93,51 @@ To switch it on, create a **separate** Railway project with an empty environment
 reach of its token. Create a project token for that environment and set `LUKAS_CLOUD_COMPUTER_TOKEN` and
 `LUKAS_CLOUD_COMPUTER_ENVIRONMENT`. Railway bills the machines by use; its Pro plan allows 100 at the same time.
 
+### iPhone workspace
+
+Open **+ → Workspace** or type `/ide`. The editor, static preview and Files import/export work on the phone.
+Drafts stay in memory during the session. A change of account clears them. Choosing a standalone editor
+request opens that local workspace. It does not confirm a Windows app launch.
+
+The optional cloud console requires `LUKAS_CLOUD_IDE=on` **and** both computer variables. Use a project
+token limited to the empty computer environment. Keep it out of the app, GitHub, logs and chat. If Apple
+DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a sign-in method first.
+
+#### Railway service settings
+
+Configure the hosted service directly in [Railway service settings](https://docs.railway.com/deployments/monorepo#deploying-a-shared-monorepo)
+before connecting the repository. New services cannot use the [legacy Config as Code](https://docs.railway.com/config-as-code/) option.
+The root railway.json targets Personal and runs its database migrations. Keep it out of Cloud.
+
+| Service setting | Value |
+| --- | --- |
+| Root directory | Repository root |
+| Builder and Dockerfile path | Dockerfile, `services/cloud/Dockerfile` |
+| Custom build and pre-deploy commands | Both unset |
+| Custom start command | `node services/cloud/dist/server.mjs` |
+| Health check | `/api/healthz` |
+
+Confirm the project, environment, service and dedicated Cloud database separately. To check a redacted
+Railway MCP get-service-config result, pass its structured JSON to
+`node services/cloud/check-railway.mjs` on standard input. It checks startup settings only.
+It does not authorize or apply pending variables. Check the entire deployment preview for unrelated
+changes. After deployment verify both `/api/healthz` and the service name `lukas-cloud` at
+`/api/cloud`. The health check alone cannot distinguish the two servers.
+
+#### Account isolation
+
+After sign-in the server derives the account from the session and checks eligibility and budget before each
+operation. A Pro or Max invitation follows the same checks. No machine is created at sign-in. A confirmed
+operation starts or resumes the account's Linux machine. The console lists the work folder and runs Python or
+JavaScript with no external network for up to 30 seconds. Runs can change files on this machine. A save creates
+a new file in the work folder, never overwriting an existing name. Reads accept regular UTF-8 files up to
+64 KiB. No arbitrary host shell, GUI or Windows desktop is provided. If a response is lost, check the files
+before resubmitting. Request IDs are retained for at least 24 hours to reject replay.
+
+Run `LUKAS_CLOUD=your.host node apps/ios/scripts/check-computers.mjs` before the hosted iPhone release.
+This reads health and plan information only. Separately verify actual provisioning, stop, account isolation
+and recovery with approved test accounts before rollout. These operations incur Railway usage.
+
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
@@ -91,6 +148,18 @@ limited, and every wrong code gets the same answer. The owner can end an invitat
 Whoever came by invitation can add Apple, Google or an e-mail address later and keeps everything. Without
 that, the account exists only on that phone.
 
+## Notifications
+
+A phone that wants notifications registers here and gets a ticket. The service tells it when a job is done or when
+an answer is there that somebody closed the app on. It also rings for every Lukas that runs somewhere else, because
+Apple takes notifications only from whoever holds the key of the app.
+
+- Whoever holds a ticket can ring this one phone, at most 60 times an hour. The service keeps only its digest.
+- The words come from this service: "Something is waiting for your decision." A server cannot send its own.
+- It uses the Apple key above, with *Apple Push Notifications service* switched on for it. At the start it asks Apple whether the
+  key is good for that. If not, it says so in the log, offers no notifications, and the app keeps looking from time to time.
+- A phone that has not come by for 90 days is forgotten, and at once when Apple says that the app is gone.
+
 ## Without an account
 
 With `LUKAS_CLOUD_GUEST_QUESTIONS` people can ask a few questions before they sign in. Apple's
@@ -98,6 +167,20 @@ With `LUKAS_CLOUD_GUEST_QUESTIONS` people can ask a few questions before they si
 questions". It survives a deleted app and says nothing about the person. Whoever signs in afterwards goes on in
 the same conversation. All guests together use at most half of the daily amount of the Free plan. An account
 without a sign-in and without a session is deleted, because nobody can come back to it.
+
+## Learning from a finished task
+
+An identified account can request a private skill preview for the most recent answer. The model judges success and novelty from the meaning of the conversation, corrections and tool outcomes, without a task catalogue, praise list or retry threshold. It must identify evidence in this task and describe the new lesson. Missing or invalid references, an unresolved negative rating on the target, stale previews and malformed decisions fail closed. These checks cannot prove the model interpreted the evidence correctly.
+
+The caller chooses automatic or manual review. Both use a separate metered model request without tools. Identical concurrent requests share a reservation for two minutes. Negative results are cached for a day with a manual retry option. A changed history or rating invalidates the cache. Drafts are valid for 30 minutes. Expired records are swept hourly. The context includes the conversation up to the accepted answer, corrections, ordered tool outcomes, selected settings and redacted excerpts of errors. No raw tool calls, attachments or authorizations are replayed. Filtering cannot guarantee anonymity. Over 500 messages or 64,000 serialized characters the server refuses the task. The workflow output is limited to 2,000 tokens.
+
+For interactive requests a tool-free selector compares a bounded private catalogue with the current and previous request. It can abstain. A valid index is resolved back to the same account and checked for deletion and import permissions before use. The selector has an 80-token output budget and a 3.5-second model timeout. Above 100 candidates or 48,000 serialized characters, use an explicit first line of `/skill Title`. The selectors also assist revisions. Use `ohne Skill` or `without skill` to skip. Scheduled jobs and saving mode omit these hints. Model calls use the existing allowance in production. No weights or tool permissions change.
+
+Saving needs an authenticated confirmation tied to that preview. A revision checks the previous version and revokes existing links. Link and public sharing each need their own confirmation after checking the projected title and steps. Public discovery lists up to 100 templates. Imported copies are independent, private and manual by default. An owner can opt a single copy into automatic matching or withdraw that permission. Deleting a conversation removes linked use records. Saved skills survive independently. Account deletion removes the owner's records. Positive feedback counts are private, deduplicated per reply and reversible. They show correlation with a supplied hint, not proof of causal impact. Add abuse reporting and moderation before enabling public distribution in a release.
+
+## Hosting
+
+For the open self-hosted application, see the [installation guide](../../README.md). To request managed hosting, contact [Hareb Digital](https://hareb.digital/). Existing licenses and notices stay in place. This service exposes an HTTP API and does not require the commercial client's source or signing material.
 
 ## News by e-mail
 
@@ -139,10 +222,10 @@ imprint has to be yours.
 
 An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, whether they want news by e-mail, and what each model
 call cost. In the paid plans also the disk of its computer, which lies at Railway. Sessions and codes are stored as digests only. In the app a person can read and delete the
-memories, export everything as one file and delete the account. The export does not contain the computer; files
-from it are listed there once Lukas has handed them over. Deleting removes everything at once, and the disk at
+memories, export account data as JSON and delete the account. The export does not contain the computer; files
+from it are listed there once Lukas has handed them over. Deleting removes active account content, and the disk at
 Railway follows within a minute, or as soon as Railway answers again.
-What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
+Records left without a direct account link include the cost of past calls and Apple's purchase number, so that a running
 subscription can be restored.
 
 ## Run it
@@ -164,8 +247,11 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_APP` | yes | Bundle ID of the app, for example `digital.hareb.lukas`. Sign-ins and purchases of other apps are refused |
 | `LUKAS_CLOUD_APPLE_TEAM`, `LUKAS_CLOUD_APPLE_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
 | `LUKAS_CLOUD_GOOGLE_CLIENT` | one way to sign in | OAuth client of the type "iOS" |
+| `LUKAS_CLOUD_X_CLIENT`, `LUKAS_CLOUD_X_SECRET` | one way to sign in | OAuth 2.0 client at X. A "native app" has no secret. Needs `LUKAS_CLOUD_ADDRESS`; at X, enter `<address>/api/cloud/x/callback` as the callback |
+| `LUKAS_CLOUD_SECRET` | no | 32 random bytes in base64 (`openssl rand -base64 32`). With it, accounts can bring [their own API keys](#own-api-keys). Losing it makes the stored keys unreadable |
+| `LUKAS_CLOUD_ADDRESS` | for X and news | The public HTTPS address of this service |
 | `LUKAS_CLOUD_MAIL_FROM` and `LUKAS_CLOUD_RESEND_KEY` or `LUKAS_CLOUD_SMTP_URL` | one way to sign in | Sends the six-digit codes, with a key of [Resend](https://resend.com) or over SMTP: `smtps://user:password@host` or `smtp://` with STARTTLS |
-| `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT`, `LUKAS_CLOUD_ADDRESS` | no | [News by e-mail](#news-by-e-mail): the sender, who is responsible (`\n` starts a new line), and the public HTTPS address of this service. All three or none. Needs the mail settings above |
+| `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT` | no | [News by e-mail](#news-by-e-mail): the sender, and who is responsible (`\n` starts a new line). Both or none. Needs the address and the mail settings above |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
@@ -177,6 +263,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_INVITES_USD` | no | What all invitations of 31 days may cost together, for example `100`. A code that would go over it is refused |
 | `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
 | `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |
+| `LUKAS_CLOUD_PUSH_URL` | no | For builds straight from Xcode: `https://api.sandbox.push.apple.com`. TestFlight and the App Store use the default |
 | `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
@@ -220,3 +307,18 @@ commands and tries to get out of it. The third lets the core of the iPhone app s
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
 the app itself. None of them proves that the real Apple, Google, mail provider and
 Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.
+
+## Public iPhone build
+
+For the patched public iPhone client set `LUKAS_CLOUD_STORE=1`. Keep owners unset, and do not
+reuse a private trial database. Google requires Apple in this mode. For custom, fast or routed
+endpoints, set `LUKAS_CLOUD_OTHER_AI` to a reviewed list of actual public recipient names.
+Include downstream providers and constrain routing to this list. Never put keys or URLs there.
+Change the disclosure revision in permission.ts for material changes, before routing any traffic.
+All replicas must agree. Rolling mixed-policy instances are not suitable for this switch.
+The app confirms the current recipients via PUT /api/cloud/permission. DELETE withdraws it.
+Both require an authenticated account. Jobs, chats and website analysis check this permission.
+Withdrawal cannot recall work already sent to processors. Logging out alone leaves jobs enabled.
+Independently verify service agreements, subprocessors, retention and deletion before launch.
+The JSON account export lists attachment metadata, not attachment bytes or a computer image.
+Do not start a store deployment with the environment of the internal invitation tests.

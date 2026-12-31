@@ -243,7 +243,7 @@ it.each([{}, { ok: false }, { ok: "true" }])("leaves an SMS alert visible after 
 });
 
 describe("daily reports", () => {
-  const facts = { toCheck: 0, notes: [] as string[], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 };
+  const facts = { toCheck: 0, toSettle: 0, notes: [] as string[], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 };
   const report = (id: number, day: string, own = {}) => ({ ...pending, id, betreff: `Tagesbericht ${day.split("-").reverse().join(".")}`, text: `Langer Text ${id}`, report: { ...facts, day, ...own } });
 
   it("shows a line per day instead of the texts and never folds away a day with something to look at", async () => {
@@ -256,11 +256,18 @@ describe("daily reports", () => {
     const lines = () => screen.getAllByRole("button", { expanded: false }).map(button => button.textContent);
     expect(lines()).toEqual(["Di., 29. Dezember6 Website-Antworten · 2 Anrufe", "Mo., 28. Dezember1 Website-Antwort · 1 Aktion", "So., 27. Dezember1 Anruf", "So., 20. Dezember2 Punkte zum Ansehen"]);
     expect(screen.queryByText(/Langer Text/)).toBeNull();
-    // Only the day with something to look at waits.
-    expect(screen.getByText("1 offen")).toBeInTheDocument();
+    // Points to read again wait for nobody.
+    expect(screen.queryByText("1 offen")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "2 weitere anzeigen" }));
     expect(lines()).toHaveLength(6);
     expect(lines()[4]).toBe("Fr., 25. DezemberRuhiger Tag");
+  });
+
+  it("counts only a day with an unclear result and puts it on top", async () => {
+    withNotifications([report(1, "2026-12-29"), report(2, "2026-12-28", { toCheck: 1, notes: ["Gesagt"] }), report(3, "2026-12-20", { toCheck: 1, toSettle: 1, notes: ["1 mit unklarem Ausgang"] })]);
+    render(<Notifications />);
+    expect(await screen.findByText("1 offen")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { expanded: false })[0]).toHaveTextContent("20. Dezember");
   });
 
   it("opens one day and marks it as read", async () => {

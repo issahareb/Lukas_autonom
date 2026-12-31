@@ -98,6 +98,28 @@ try {
 
   for (const [path, body, status] of [["/0/seen", {}, 400], ["/abc/seen", {}, 400], ["/999999/seen", {}, 404], [`/${old.id}/seen`, { messageId: "1" }, 400], [`/${old.id}/seen`, { messageId: 0 }, 400], [`/${old.id}/seen`, { messageId: 2147483648 }, 400]])
     assert.equal((await call("POST", path, body)).status, status, path + JSON.stringify(body));
+  // An open chat asks again and again. Only a change costs the whole chat.
+  const open = mark => fetch(`${base}/${first.id}`, { headers: mark ? { "if-none-match": mark } : {} });
+  let mark = (await open()).headers.get("etag");
+  assert.ok(mark);
+  const same = await open(mark);
+  assert.deepEqual([same.status, await same.text()], [304, ""]);
+  const changes = [
+    ["a new message", () => say(first.id, "user", "Noch etwas.")],
+    ["another text of the same length", () => db.query("UPDATE lukas_messages SET content='Noch anders' WHERE conversation_id=$1 AND content='Noch etwas.'", [first.id])],
+    ["the start of work", () => m.runningTurns.set(first.id, Date.now())],
+    ["the end of work", () => m.runningTurns.delete(first.id)],
+    ["a removed message", () => db.query("DELETE FROM lukas_messages WHERE id=$1", [next])],
+  ];
+  for (const [what, change] of changes) {
+    await change();
+    const r = await open(mark), body = await r.json();
+    assert.equal(r.status, 200, what); assert.ok(body.messages.length);
+    assert.notEqual(r.headers.get("etag"), mark, what); mark = r.headers.get("etag");
+  }
+  await say(second.id, "user", "Woanders.");
+  assert.equal((await open(mark)).status, 304, "another chat changes nothing here");
+  assert.equal((await db.query("SELECT 1 FROM pg_indexes WHERE indexname='lukas_messages_conversation_idx'")).rowCount, 1);
   console.log("PASS list of chats against PostgreSQL.");
 } finally {
   server?.close(); server?.closeAllConnections?.();

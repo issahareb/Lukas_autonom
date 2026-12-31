@@ -38,6 +38,9 @@ type PendingApproval = {
   riskTier: string;
   argumentsPreview: string;
   expiresAt: string;
+  sitzung?: boolean;
+  heikel?: boolean;
+  seite?: string | null;
 };
 
 type Pending = {
@@ -183,7 +186,7 @@ export function NeedsAttention({ kompakt: compact = false, onCount }: {
           className="card-soft wartet-eintrag wartet-eintrag--freigabe space-y-3 rounded-3xl p-5"
           data-testid={`wartet-freigabe-${f.id}`}
         >
-          <ApprovalTitle tool={f.tool} riskTier={f.riskTier} preview={f.argumentsPreview} expiresAt={f.expiresAt} />
+          <ApprovalTitle tool={f.tool} riskTier={f.riskTier} preview={f.argumentsPreview} expiresAt={f.expiresAt} site={f.seite} grave={f.heikel} />
           <ApprovalDetails tool={f.tool} preview={f.argumentsPreview} />
           <ApprovalButtons approval={f} feed busy={busy === `f${f.id}`} disabled={busy !== null || stale} onDecide={(action) => void decide(f.id, action)} />
         </motion.div>

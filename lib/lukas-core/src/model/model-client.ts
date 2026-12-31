@@ -4,12 +4,14 @@ import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
 import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
 import { filterCall } from "../prompt-filter";
+import { createHmac, randomBytes } from "node:crypto";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
 import { observeRequestFrame, recordHttpStatus, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
+import { stoppableFetch } from "@workspace/integrations-openai-ai/fetch";
 import { logger } from "../logger";
 import { trackUsageWrite, type UsageSource } from "../usage/source";
 import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-window";
@@ -17,10 +19,10 @@ import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
-import { prefixChange, withLaterTools, withoutLaterTools } from "./request-prefix";
+import { prefixChange, withLaterEffort, withLaterTools, withoutLaterEffort, withoutLaterTools } from "./request-prefix";
 import { COMPACTION_BATCH, compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
-import { restrictedView } from "./result-store.ts";
+import { jobStorage, restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
 import { supportsCacheBoundaries, withCacheBoundaries, withoutCacheBoundaries } from "./openai-cache";
 import { checkRoute } from "./route-policy";
@@ -99,6 +101,12 @@ type CallInput = {
    * models never receive them). Never set together with `tools`.
    */
   idleTools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  /**
+   * Names of the tools every conversation of this channel has. They stand in front of the
+   * instructions, the others behind them, so that all conversations read the same beginning from the
+   * cache (GPT-5.6 and later).
+   */
+  sharedTools?: readonly string[];
   maxTokens?: number;
   /*
    * Directs similar requests to the same machine so that the cache can reach at all. per
@@ -589,13 +597,49 @@ export function requestEffort(input: Pick<CallInput, "route" | "effort" | "fixed
 const deep = (input: CallInput) => ["high", "xhigh", "max"].includes(input.fixedEffort ?? "");
 const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.max(normal, 600_000) : normal;
 
-/** Set once a gateway in front of OpenAI has refused the cache fields; later calls leave them out. */
-let boundariesRefused = false;
-let laterToolsRefused = false;
-const cacheBoundaries = (model: string) => !boundariesRefused && supportsCacheBoundaries(model);
+// A 400 for an optional field applies only to this provider, model and
+// credential. Bound memory and periodically retry after gateway upgrades.
+type OptionalField = "boundaries" | "later" | "effort";
+const refusedFields = new Map<string, number>();
+// The credential is a MAC key. Only the tag is used for lookup, and the
+// random challenge expires along with this process and its in-memory map.
+const cacheChallenge = randomBytes(32);
+function fieldKey(input: CallInput, field: OptionalField): string {
+  const credential = input.providerKey || process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  const account = credential ? createHmac("sha256", credential).update(cacheChallenge).digest("hex") : "platform";
+  return JSON.stringify([input.route.provider, input.route.model, account, field]);
+}
+function available(input: CallInput, field: OptionalField): boolean {
+  return (refusedFields.get(fieldKey(input, field)) ?? 0) <= Date.now();
+}
+function rememberRefusal(input: CallInput, field: OptionalField): void {
+  const key = fieldKey(input, field);
+  refusedFields.delete(key);
+  if (refusedFields.size >= 256) refusedFields.delete(refusedFields.keys().next().value!);
+  refusedFields.set(key, Date.now() + 60 * 60 * 1000);
+}
+// Only consecutive expensive misses in this job count. Keep reusable system
+// boundaries, skip two speculative tail writes, then probe on a normal call.
+// No extra provider requests, transcript memory or cross-job learning.
+const cacheFeedback = jobStorage(() => new Map<string, { misses: number; skip: number }>());
+function cacheWindow(input: CallInput, key: string) {
+  const state = cacheFeedback();
+  if (!state) return;
+  const id = JSON.stringify([fieldKey(input, "boundaries"), key]);
+  let window = state.get(id);
+  if (!window) {
+    if (state.size >= 32) state.delete(state.keys().next().value!);
+    window = { misses: 0, skip: 0 };
+    state.set(id, window);
+  }
+  return window;
+}
+const cacheBoundaries = (input: CallInput) => supportsCacheBoundaries(input.route.model) && available(input, "boundaries");
+/** The level can be changed inside the history since GPT-6. */
+const effortCanFollow = (input: CallInput) => /^gpt-[6-9]/.test(input.route.model) && available(input, "effort");
 
 function usesIdleTools(input: CallInput): boolean {
-  return !!input.idleTools?.length && input.route.provider === "openai" && cacheBoundaries(input.route.model);
+  return !!input.idleTools?.length && input.route.provider === "openai" && cacheBoundaries(input);
 }
 
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
@@ -625,7 +669,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * that every new conversation paid again for the same instructions. There the channel is enough.
    * Customers (Enterprise) keep their own key and with it their own cache.
    */
-  const boundaries = cacheBoundaries(input.route.model);
+  const boundaries = cacheBoundaries(input);
   const customer = !!input.providerKey || !!input.dataCategory?.startsWith("enterprise");
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
   if (boundaries && !customer) request.prompt_cache_key = `lukas-${input.quelle ?? "sonstige"}`;
@@ -639,10 +683,19 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
   recordToolSchema(tools);
-  if (boundaries && !laterToolsRefused) ({ tools, input: request.input } = withLaterTools(`${request.model}|${request.prompt_cache_key}`, tools, request.input));
+  const space = `${request.model}|${request.prompt_cache_key}`;
+  if (boundaries && available(input, "later")) ({ tools, input: request.input } = withLaterTools(space, tools, request.input, input.sharedTools));
+  if (boundaries && effort && tools.length && effortCanFollow(input)) {
+    const kept = withLaterEffort(space, effort, request.input);
+    request.reasoning = { effort: kept.effort };
+    request.input = kept.input;
+  }
   if (tools.length) request.tools = tools;
+  const feedback = boundaries && tools.length && !idle && !input.webSearch && !input.growingText
+    ? cacheWindow(input, request.prompt_cache_key) : undefined;
+  const pauseTail = !!feedback && feedback.skip > 0;
   if (boundaries) {
-    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle, input.growingText);
+    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle && !pauseTail, input.growingText);
     request.input = cached.input;
     request.prompt_cache_options = { mode: cached.mode };
   }
@@ -657,7 +710,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
   const client = input.providerKey ? new (await import("openai")).default({
     apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
-    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+    fetch: (url, init) => stoppableFetch(url, { ...init, redirect: "error" }),
   }) : openai;
   const options = {
     signal: input.signal,
@@ -683,12 +736,15 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     // Refused for its form: nothing was computed or billed, so the same request may be sent plainly.
     if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400) throw err;
     const refused = String((err as Error)?.message ?? "");
-    const marks = /prompt_cache_(options|breakpoint)/.test(refused), later = /additional_tools/.test(refused);
-    if (!marks && !later) throw err;
-    if (marks) boundariesRefused = true; else laterToolsRefused = true;
-    logger.warn({ model: request.model, field: marks ? "boundaries" : "later tools" }, "Newer cache field refused, continuing without it");
+    const marks = /prompt_cache_(options|breakpoint)/.test(refused), later = /additional_tools/.test(refused), level = /configuration_update/.test(refused);
+    if (!marks && !later && !level) throw err;
+    if (marks) rememberRefusal(input, "boundaries");
+    if (later) rememberRefusal(input, "later");
+    if (level) rememberRefusal(input, "effort");
+    logger.warn({ model: request.model, field: marks ? "boundaries" : later ? "later tools" : "later effort" }, "Newer cache field refused, continuing without it");
     if (input.attemptLimit) throw err;
-    return send(marks ? withoutLaterTools(withoutCacheBoundaries(request)) : withoutLaterTools(request));
+    // Sent once more in the plainest form, so that a second refusal cannot follow.
+    return send(withoutLaterEffort(withoutLaterTools(marks ? withoutCacheBoundaries(request) : request)));
   });
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
@@ -709,6 +765,18 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   const consumed = recordUsage(input.route.model, response.usage, input.route.provider, input.quelle);
   // A miss in the middle of a turn costs the most. The log names what caused it, never the text.
   const cached = consumed.cacheRead ?? 0, sent = consumed.rein;
+  if (feedback && consumed.measured) {
+    if (pauseTail) feedback.skip = Math.max(0, feedback.skip - 1);
+    else {
+      const miss = changed && changed !== "first" && changed !== "model" &&
+        sent >= 2_000 && cached * 5 < sent && (consumed.cacheWrite ?? 0) > sent / 2;
+      feedback.misses = miss ? feedback.misses + 1 : 0;
+      if (feedback.misses >= 2) {
+        feedback.skip = 2;
+        feedback.misses = 0;
+      }
+    }
+  }
   if (changed && changed !== "first" && sent >= 2_000 && cached < sent / 2) {
     logger.info({ model: input.route.model, quelle: input.quelle, changed, input: sent, cached }, "Little read from the cache");
   }
@@ -792,9 +860,14 @@ export function readClaudeSearch(data: { content?: unknown; usage?: any } | unde
 /** Tokens alone would leave out the larger part of what a search costs. */
 function recordWebSearchFee(route: ModelRoute, usage: any, searches: number): void {
   const receipt = normalizeUsage(usage)?.receipt;
-  if (!receipt) return;
-  const tokens = priceOf({ fresh: receipt.eingabe, output: receipt.ausgabe, read: receipt.cacheLesen, write: receipt.cacheSchreiben }, rateFor(route).rate) ?? 0;
-  recordProviderReceipt({ usage: { ...usageReceipt(usage), cost: tokens / 1e6 + searches * WEB_SEARCH_USD } });
+  if (!receipt || !Number.isSafeInteger(searches) || searches <= 0) return;
+  const tokens = priceOf({ fresh: receipt.eingabe, output: receipt.ausgabe, read: receipt.cacheLesen, write: receipt.cacheSchreiben }, rateFor(route).rate);
+  const feeMicros = searches * Math.round(WEB_SEARCH_USD * 1e6);
+  if (tokens === null || !Number.isSafeInteger(tokens + feeMicros)) return;
+  // Preserve the actual usage receipt. A local estimate must never appear as
+  // a price explicitly reported by a provider in comparisons or exports.
+  recordProviderReceipt({ search: { count: searches, feeMicros, estimatedMicros: tokens + feeMicros } });
+  logger.info({ model: route.model, searches, feeMicros }, "Metered web searches");
 }
 
 /*
@@ -927,7 +1000,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.thinking = { type: "adaptive", display: "summarized" };
   }
 
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await stoppableFetch("https://api.anthropic.com/v1/messages", {
     redirect: "error",
     method: "POST",
     headers: {
@@ -1011,7 +1084,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const late = own && input.hurry ? new AbortController() : undefined;
   const timer = late && setTimeout(() => late.abort(new Error(localizedCopy.fastServerTooSlow)), fastServerPatience(Boolean(input.onDelta)));
   timer?.unref();
-  const response = await fetch(url, {
+  const response = await stoppableFetch(url, {
     redirect: "error",
     method: "POST",
     headers: {
@@ -1084,7 +1157,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   const effort = requestEffort(input);
   if (effort) body.reasoning_effort = effort;
 
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+  const response = await stoppableFetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
     redirect:"error",
     method: "POST",
     headers: {
@@ -1226,7 +1299,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     // budget on its own. The hold uses the exact messages of this route.
     const fund = async (limit: number) => {
       if (!fromWorkBudget) return;
-      prepared.workCharge = await reserveWork(route,
+      prepared.workCharge = await reserveWork(route.provider === "local" ? { ...route, base } : route,
         estimateTokens({ messages: prepared.messages, tools: declared }) + (input.webSearch ? WEB_SEARCH_INPUT_TOKENS : 0), limit,
         input.webSearch ? WEB_SEARCHES_PER_CALL * WEB_SEARCH_USD : 0).catch(err => {
         logger.warn({ err }, "Work budget not readable");
@@ -1333,8 +1406,11 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (route === mainRoute) primaryError = err;
       const unavailable = isModelUnavailable(err);
       if (route.base) fastServerFailed(route.base, route.model, err);
-      else if (unavailable) markModelBroken(route, err);
-      logger.warn({ err, ...route }, "Lukas provider call failed");
+      // What a customer's own key may not use says nothing about the shared one, and the provider can repeat
+      // that customer's words in its error.
+      else if (unavailable && !input.providerKey) markModelBroken(route, err);
+      if (input.providerKey) logger.warn({ provider: route.provider, model: route.model, status: (err as { status?: unknown })?.status }, "Call with a customer's own key failed");
+      else logger.warn({ err, ...route }, "Lukas provider call failed");
       // Auth/budget/rate limit/payload error does not solve a model change. An own server further down
       // needs neither that key nor that balance.
       if (route.provider === "openai" && !unavailable && !routes.slice(index + 1).some((next) => next.base)) throw primaryError ?? err;

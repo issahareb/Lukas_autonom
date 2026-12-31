@@ -8,6 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
+import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,7 +21,7 @@ delete process.env.LUKAS_LOCAL_BASE_URL;
 
 const dir = mkdtempSync(join(process.cwd(), ".ki-zugaenge-check-"));
 await build({
-  entryPoints: ["src/lib/ai-credentials.ts"], outfile: join(dir, "k.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
+  entryPoints: ["src/lib/ai-credentials.ts"], outfile: join(dir, "k.mjs"), bundle: true, format: "esm", platform: "node", external: ["undici"], logLevel: "silent",
   plugins: [{ name: "attrappen", setup(b) {
     b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: "db", namespace: "attrappe" }));
     b.onResolve({ filter: /^drizzle-orm$/ }, () => ({ path: "orm", namespace: "attrappe" }));
@@ -112,8 +113,25 @@ ok(ueb.zugaenge.find((z) => z.id === "anthropic").quelle === "hoster", "Hoster-Z
 
 const local = await m.sucheLokal();
 ok(local.length === 1 && local[0].id === "ollama" && local[0].modelle.includes("qwen3:14b"), "Lokale Suche findet Ollama mit Modellen, ignoriert tote Ports");
-await m.verbindeKi({ id: "endpunkt", basisUrl: "http://127.0.0.1:11434/v1/", bezeichnung: "Ollama" });
-ok(process.env.LUKAS_LOCAL_BASE_URL === "http://127.0.0.1:11434/v1", "Lokaler Endpunkt ohne Schlüssel verbunden (Schrägstrich am Ende entfernt)");
+// A real server that listens on one of the two addresses "localhost" can have.
+const asked = [];
+const modelServer = createServer((req, res) => { asked.push(req.url); res.setHeader("content-type", "application/json"); res.end('{"data":[{"id":"qwen3:14b"}]}'); });
+await new Promise((done) => modelServer.listen(0, "127.0.0.1", done));
+const modelPort = modelServer.address().port;
+await m.verbindeKi({ id: "endpunkt", basisUrl: `http://localhost:${modelPort}/v1///`, bezeichnung: "Ollama" });
+ok(process.env.LUKAS_LOCAL_BASE_URL === `http://localhost:${modelPort}/v1`, "Lokaler Endpunkt ohne Schlüssel verbunden (Schrägstrich am Ende entfernt)");
+assert.deepEqual(asked, ["/v1/models"]);
+for (const base of ["http://169.254.169.254/latest", "http://[::ffff:169.254.169.254]/v1", "http://100.100.100.200/v1"]) {
+  await throws(() => m.verbindeKi({ id: "endpunkt", basisUrl: base }), /./, `Metadatendienst bleibt zu: ${base}`);
+}
+for (const base of [`http://localhost:${modelPort}/v1?x=`, `http://localhost:${modelPort}/v1#x`, `http://a:b@localhost:${modelPort}/v1`]) {
+  await throws(() => m.verbindeKi({ id: "endpunkt", basisUrl: base }), /Adresse/, "Nur eine schlichte Adresse");
+}
+assert.equal(asked.length, 1, "Refused addresses are never asked");
+const slashes = performance.now();
+await throws(() => m.verbindeKi({ id: "endpunkt", basisUrl: "http://x/" + "/".repeat(200_000) + "x" }), /Adresse/, "Endlose Schrägstriche");
+assert.ok(performance.now() - slashes < 1000);
+modelServer.close();
 ok(globalThis.__kiZeilen.find((z) => z.id === "endpunkt").art === "lokal", "Art: lokal");
 await throws(() => m.verbindeKi({ id: "endpunkt", basisUrl: "file:///etc/passwd" }), /http/, "Nur http(s)-Adressen");
 

@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
@@ -25,13 +26,16 @@ import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core
 import { priceOf, rateFor, upperBound } from "@workspace/lukas-core/usage/prices";
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
+import { ANSWER_FIGURES } from "../../../artifacts/api-server/src/lib/answer-figures";
+import { allowed } from "./permission";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
+import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
-import { announce, ASKS_BELOW, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
+import { announce, ASKS_BELOW, charge, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
 import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, Toolbox, TOOLS, type Outside, type ToolResult } from "./tools";
@@ -46,9 +50,11 @@ type Turn = {
   background?: boolean;
   /** Said by the person while he works. Missing: nothing more is taken into this turn. */
   added?: Added[];
+  /** The person pays the provider themselves (keys.ts). */
+  own?: OwnKey;
 };
 export type Added = { key: string; text: string };
-export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean };
+export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
@@ -73,6 +79,11 @@ const EXPECTED_OUTPUT = 4_000;
 const SHORT = 1_000;
 /** An answer shorter than this helps nobody, in tokens. */
 const WORTH = { strong: 2_000, instant: 300 };
+/** With a key of their own the plan says nothing about the models. Everything the operator pays for stays as it is. */
+const unlimited = ({ goesOnAt: _, news: __, ...state }: Standing): Standing => ({ ...state, saving: false, plan: { ...state.plan, turns: Math.max(3, state.plan.turns), rounds: Math.max(10, state.plan.rounds) } });
+/** The provider of the person says no: a key that was withdrawn, or an empty account there. */
+const refusedKey = (error: unknown) => [401, 402, 403, 429].includes(Number((error as { status?: unknown })?.status ?? /^Anthropic (\d{3})/.exec(String((error as Error)?.message))?.[1]))
+  || /credit balance/i.test(String((error as Error)?.message));
 /** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
 const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
@@ -83,7 +94,7 @@ export class Chats {
   /** How long a planned job and a small call beside the conversations may take. */
   longest = 12 * 60_000;
   brief = 22_000;
-  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers) {}
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers, private readonly keys?: Keys) {}
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
@@ -145,7 +156,8 @@ export class Chats {
         "SELECT a.guest_left AS guest, c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
-      const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
+      turn.own = await this.keys?.of(account);
+      const found = await standing(this.pool, account, this.config.grants, !turn.own), state = turn.own ? unlimited(found) : found, free = state.plan.name === "free" && !turn.own;
       if (this.running(account).filter((one) => !one.background).length > state.plan.turns) throw new Declined(429, say.busy);
       if (state.goesOnAt) throw new Declined(402, this.usedUp(state, question));
       const guest = free && own.rows[0].guest !== null;
@@ -161,6 +173,8 @@ export class Chats {
       return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
         .catch((error) => {
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
+          // Its error can repeat what the person wrote.
+          if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
           logger.error({ err: String(error) }, "Cloud turn failed");
           send({ error: say.noModel });
         }).finally(release) };
@@ -178,7 +192,7 @@ export class Chats {
 
   private save(question: Question, text: string, title: string): Promise<number> {
     return inTransaction(this.pool, async (client) => {
-      const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2) RETURNING id", [question.conversation, text]);
+      const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) VALUES($1,'user',$2,true) RETURNING id", [question.conversation, text]);
       if (question.files.length) await client.query("UPDATE files SET message_id=$1 WHERE id=ANY($2::int[]) AND conversation_id=$3 AND message_id IS NULL", [id, question.files, question.conversation]);
       // "Chat 14:05" is only a placeholder of the app. The first question says more.
       if (/^Chat \d/.test(title) && text) {
@@ -192,15 +206,15 @@ export class Chats {
   /** A planned job. The result or the reason why there is none comes back, and it throws when it should be tried again. */
   async work(job: Job): Promise<Result | JobOutcome> {
     if (!this.config.jobs) return "closing";
-    const state = await standing(this.pool, job.account, this.config.grants, true);
+    const own = await this.keys?.of(job.account), found = await standing(this.pool, job.account, this.config.grants, !own), state = own ? unlimited(found) : found;
     if (!state.plan.jobs) return "plan";
-    if (state.saving || state.left.background <= 0) return "budget";
+    if (!own && (state.saving || state.left.background <= 0)) return "budget";
     const place = job.conversation ?? -job.id;
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
-    if (!person || person.stopped) return "closing";
+    if (!person || person.stopped || !await allowed(this.pool, this.config, job.account)) return "closing";
     if (this.turns.has(place)) return "busy";
     let done!: () => void;
-    const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true,
+    const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true, own,
       finished: new Promise((resolve) => { done = resolve; }) };
     this.turns.set(place, turn);
     const timer = setTimeout(() => turn.controller.abort("timeout"), this.longest);
@@ -217,13 +231,15 @@ export class Chats {
   }
 
   private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, state: Standing, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<Result | undefined> {
-    const { language, account } = question, { signal } = turn.controller, { plan, saving } = state, free = plan.name === "free", say = texts(language);
+    const { language, account } = question, { signal } = turn.controller, { plan, saving } = state, { own } = turn, free = plan.name === "free" && !own, say = texts(language);
     const history = await this.history(account, question.conversation, saving ? 6_000 : job ? 12_000 : free ? 24_000 : 80_000);
     // The question of a job is only kept together with its answer.
     if (job) history.messages.push({ role: "user", content: text });
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
+    const selected = job || saving || signal.aborted ? undefined : await learnedHint(this.pool, account, text,
+      previous ?? "", (owner, prompt, evidence) => this.aside(owner, prompt, evidence));
     let tip = free && hard ? proTip(demand.kind, language) : undefined;
     if (!job && await announce(this.pool, state)) {
       const { resetsAt, lastsUntil } = state.month!;
@@ -232,18 +248,19 @@ export class Chats {
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
     const view = saving ? { facts: related(facts.rows, text).slice(0, 10), more: 0 } : inView(facts.rows, text), desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
-    const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
-    const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: facts.rows, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
+    const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
-    const lesser = (): Way => ({ route: this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
+    const lesser = (): Way => ({ route: own ? ownRoute(own, "small") : this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
     // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
+    if (selected) messages.splice(messages.length - 1, 0, { role: "user", content: selected.hint });
     let helped = true;
     const offer = (one: Way) => one.pot === "strong" && helped ? withHelpers(direct) : direct;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
-    let way = small || saving ? lesser() : { route: usual(), pot: this.potOf(usual()) };
-    const best = !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
+    const best = !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
@@ -253,7 +270,7 @@ export class Chats {
         if (!job) tip ??= say.share(share);
       }
     }
-    if (way.pot === "strong" && strong <= 0) way = lesser();
+    if (!own && way.pot === "strong" && strong <= 0) way = lesser();
     if (tip) send({ hinweis: tip });
 
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
@@ -263,14 +280,14 @@ export class Chats {
     const show = (step: Step) => { steps.push(step); send({ step }); };
     const hear = async () => {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
-        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) SELECT id,'user',$2 FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
+        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
         if (!saved) return;
         messages.push({ role: "user", content: more });
         tools.hear(more);
         send({ hinzugefuegt: { key, messageId: saved.id } });
       }
     };
-    const errand = (context: Messages) => this.errand(turn, { route: this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
+    const errand = (context: Messages) => this.errand(turn, { route: own ? ownRoute(own, "small") : this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
     try {
       if (hard && way.pot === "strong") {
         const started = Date.now();
@@ -285,6 +302,7 @@ export class Chats {
         }
       }
       for (let round = 1; ; round++) {
+        if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
         await hear();
         const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
         let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
@@ -294,11 +312,12 @@ export class Chats {
         // Nothing left in the middle of the work: one closing answer from what is there, without tools.
         const last = round >= plan.rounds || !held || held.pot === "reserve" && round > 1;
         if (!held) { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
-        const { route } = way, maxTokens = held!.longest, light = way.pot === "instant" && (small || saving || hard);
+        if (!held) throw new Spent();
+        const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
         const result = await this.measured(turn, held!, messages, () => callLukasModel({
-          route, messages, ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
+          route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
           onDelta: (delta) => {
@@ -317,6 +336,7 @@ export class Chats {
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
+          if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
           let outcome: ToolResult;
           if (call.name === "ask_helpers") {
             const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
@@ -347,8 +367,14 @@ export class Chats {
       // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
       const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
       if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
+      if (turn.model) await client.query("UPDATE messages SET modell=$2 WHERE id=(SELECT max(id) FROM messages WHERE conversation_id=$1 AND role='user')", [turn.conversation, JSON.stringify({ modell: turn.model, denktiefe: null, auto: true })]);
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+      // Automatic import consent can change while the provider streams the answer.
+      if (saved && selected && !stopped) await client.query(
+        `INSERT INTO skill_uses(message,skill,revision) SELECT $1,id,revision FROM learned_skills
+         WHERE id=$2 AND account_id=$3 AND (NOT imported OR automatic OR $4::boolean) FOR SHARE`,
+        [saved.id,selected.id,account,selected.explicit]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
@@ -368,7 +394,7 @@ export class Chats {
         if (!held) return;
         let written = 0;
         const result = await this.measured(turn, held, messages, () => callLukasModel({
-          route: way.route, messages, ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
+          route: way.route, messages, ...(turn.own ? { providerKey: turn.own.key } : {}), ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
           onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
         }), () => written);
         if (!result.toolCalls.length || last) return reported(result.content.trim());
@@ -442,17 +468,18 @@ export class Chats {
 
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   async aside(account: string, task: string, material: string): Promise<string | undefined> {
-    const state = await standing(this.pool, account, this.config.grants, true);
-    if (state.goesOnAt || state.saving) return;
-    const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
+    if (!await allowed(this.pool, this.config, account)) return;
+    const own = await this.keys?.of(account), state = await standing(this.pool, account, this.config.grants, !own);
+    if (!own && (state.goesOnAt || state.saving)) return;
+    const route = own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
-    const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
+    const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
     if (!held) return;
-    const timer = setTimeout(() => controller.abort(), this.brief);
+    const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
       return (await this.measured(turn, held, messages, () => callLukasModel({
-        route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
+        route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
   }
@@ -470,8 +497,17 @@ export class Chats {
    * may have. When little is left, it is only as long as what was taken pays for.
    */
   private async reserve(turn: Turn, way: Way, messages: Messages, tools: OpenAI.Chat.Completions.ChatCompletionTool[], longest: number, closing = false): Promise<(Hold & { longest: number }) | undefined> {
+    if (turn.own) {
+      const { rows: [person] } = await this.pool.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [turn.account]);
+      if (!person || person.stopped) throw new Halted("Stopped");
+      // Written down for the person to see. It belongs to no plan, so it counts nowhere.
+      return { micros: 0, pot: way.pot, limited: false, longest, settle: async () => undefined, replace: async (items) => { for (const one of items) await charge(this.pool, turn.account, "own", { ...one, paid: false }); } };
+    }
     const { route, pot } = way, { most, expected } = this.cost(way, messages, tools, longest);
-    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    // The selection uses a smaller output than the normal minimum.
+    const reserveFull = turn.conversation === 0 && !tools.length && messages[0]?.content === choose;
+    if (reserveFull) longest = Math.min(80, longest);
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: reserveFull ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
     if (!held) return;
     const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
     return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };

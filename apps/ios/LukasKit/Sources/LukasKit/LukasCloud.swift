@@ -9,19 +9,22 @@ import FoundationNetworking
 /// The chat itself speaks the language of `HTTPLukas`.
 public final class LukasCloud: Sendable {
     /// What can be used without an account. The app shows nothing the server does not offer.
-    public struct Offer: Decodable, Equatable, Sendable {
-        public struct SignIn: Decodable, Equatable, Sendable {
+    public struct Offer: Codable, Equatable, Sendable {
+        public struct SignIn: Codable, Equatable, Sendable {
+            /// The client of this service at X, and where X sends the browser back to.
+            public struct X: Codable, Equatable, Sendable { public var client: String; public var redirect: String }
             public var apple: Bool
             /// The Google client of this app. nil: Google is not offered.
             public var google: String?
+            public var x: X?
             public var email: Bool
             /// Whether somebody can invite others here. Then there is a place for a code.
             public var invite: Bool?
             /// Questions without signing in, once per device.
             public var guest: Int?
-            public var isEmpty: Bool { !apple && google == nil && !email }
+            public var isEmpty: Bool { !apple && google == nil && x == nil && !email }
         }
-        public struct Plan: Decodable, Equatable, Identifiable, Sendable {
+        public struct Plan: Codable, Equatable, Identifiable, Sendable {
             public var name: String
             public var title: String
             public var products: [String]
@@ -35,6 +38,7 @@ public final class LukasCloud: Sendable {
             public var jobs: Int?
             /// A computer of his own for this person.
             public var computer: Bool?
+            public var ide: Bool?
             /// Web searches in a month.
             public var searches: Int?
             public var id: String { name }
@@ -44,8 +48,11 @@ public final class LukasCloud: Sendable {
             }
         }
         var service: String
+        public var storePolicy: Int?
         public var signIn: SignIn
         public var plans: [Plan]
+        /// Notifications that arrive at once.
+        public var push: Bool?
         /// The plan a product of the App Store belongs to.
         public func plan(of product: String) -> Plan? { plans.first { $0.products.contains(product) } }
     }
@@ -61,6 +68,7 @@ public final class LukasCloud: Sendable {
         public var id: UUID
         public var name: String
         public var email: String
+        public var aiAllowed: Bool?
         public var signIn: [String]
         public var plan: String
         public var title: String
@@ -75,6 +83,8 @@ public final class LukasCloud: Sendable {
         public var owner: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
+        /// The AI providers this account pays itself, the one in use first. nil: this service keeps no keys.
+        public var ownKeys: [String]?
         /// The computer he has used for this person so far.
         public var computer: Computer?
         /// Questions left without signing in. nil: not a guest.
@@ -82,6 +92,18 @@ public final class LukasCloud: Sendable {
         /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
         public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
+    }
+    /// A key of one's own. The key itself never comes back, only its last four characters.
+    public struct OwnKey: Decodable, Equatable, Identifiable, Sendable {
+        public enum Provider: String, Decodable, Sendable, CaseIterable {
+            case openai, anthropic
+            public var name: String { self == .openai ? "OpenAI" : "Anthropic" }
+            /// Where one makes a key.
+            public var page: URL { URL(string: self == .openai ? "https://platform.openai.com/api-keys" : "https://platform.claude.com/settings/keys")! }
+        }
+        public var provider: Provider
+        public var hint: String
+        public var id: Provider { provider }
     }
     public struct Standing: Decodable, Equatable, Sendable { public var plan: String; public var title: String; public var until: Date? }
     /// What somebody says about themselves. An empty text takes an earlier answer back.
@@ -217,6 +239,9 @@ public final class LukasCloud: Sendable {
     public func signIn(google token: String, nonce: String) async throws -> Entry {
         try await enter("google", ["token": token, "nonce": nonce])
     }
+    public func signIn(x code: String, verifier: String) async throws -> Entry {
+        try await enter("x", ["code": code, "verifier": verifier])
+    }
     public func sendCode(to email: String) async throws { _ = try await line.call("POST", "/cloud/sign-in/email", body: ["email": email]) }
     public func signIn(email: String, code: String, ticket: String? = nil) async throws -> Entry {
         var body = ["email": email, "code": code]
@@ -228,6 +253,16 @@ public final class LukasCloud: Sendable {
     public func signIn(invite code: String) async throws -> Entry { try await enter("invite", ["code": code]) }
     /// Opens a new, empty Lukas for a few questions. `device` is what Apple gives an app to recognise a device.
     public func signIn(device: Data) async throws -> Entry { try await enter("guest", ["device": device.base64EncodedString()]) }
+
+    /// The ticket with which a Lukas may ring this phone. Nobody has to be signed in for it. A ticket that still
+    /// fits comes back unchanged.
+    public func register(phone token: Data, ticket: String?) async throws -> String {
+        var body = ["token": token.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()]
+        if let ticket { body["ticket"] = ticket }
+        struct Answer: Decodable { var ticket: String }
+        return try ServerLine.decoded(Answer.self, await line.call("POST", "/cloud/push", body: body)).ticket
+    }
+    public func forget(ticket: String) async throws { _ = try await line.call("DELETE", "/cloud/push", body: ["ticket": ticket]) }
 
     private func enter(_ way: String, _ body: [String: String]) async throws -> Entry {
         var request = line.request("POST", "/cloud/sign-in/\(way)")
@@ -246,6 +281,13 @@ public final class LukasCloud: Sendable {
 
     // MARK: The account
 
+    public func allowAI(_ providers: [AIProvider]) async throws {
+        _ = try await line.call("PUT", "/cloud/permission", body: ["providers": providers.map(\.id)])
+    }
+    public func withdrawAI() async throws {
+        _ = try await line.call("DELETE", "/cloud/permission")
+    }
+
     public func account() async throws -> Account { try await line.get("/cloud/account") }
     public func signOut() async throws { _ = try await line.call("POST", "/cloud/sign-out", body: [:]) }
 
@@ -256,6 +298,17 @@ public final class LukasCloud: Sendable {
 
     /// For somebody who already has an account.
     public func redeem(invite code: String) async throws { _ = try await line.call("POST", "/cloud/invite", body: ["code": code]) }
+
+    // MARK: Keys of one's own
+
+    public func ownKeys() async throws -> [OwnKey] { try await line.get("/cloud/keys") }
+    /// The service asks the provider whether the key is valid. That costs nothing.
+    public func save(key: String, of provider: OwnKey.Provider) async throws -> [OwnKey] {
+        try ServerLine.decoded([OwnKey].self, await line.call("PUT", "/cloud/keys/\(provider.rawValue)", body: ["key": key]))
+    }
+    public func removeKey(of provider: OwnKey.Provider) async throws -> [OwnKey] {
+        try ServerLine.decoded([OwnKey].self, await line.call("DELETE", "/cloud/keys/\(provider.rawValue)"))
+    }
 
     // MARK: Getting to know each other
 
@@ -273,17 +326,25 @@ public final class LukasCloud: Sendable {
     }
     /// What the person has confirmed.
     /// The server may skip duplicates and facts that do not fit. Only report confirmed additions.
-    public func importMemories(_ draft: MemoryDraft) async throws -> Int {
-        let facts = draft.selection
-        guard !facts.isEmpty else { return 0 }
+    /// A long list goes in parts, and after each he says how many he has seen.
+    public func importMemories(_ draft: MemoryDraft, sent: @MainActor (Int) -> Void = { _ in }) async throws -> Int {
         struct Reply: Decodable { let saved: Int }
-        let data = try await line.call("POST", "/cloud/facts", body: ["facts": facts])
-        let saved = try ServerLine.decoded(Reply.self, data).saved
-        guard (0...facts.count).contains(saved) else { throw LukasError.notLukas }
+        var saved = 0, seen = 0
+        for part in draft.parts {
+            let new = try ServerLine.decoded(Reply.self, await line.call("POST", "/cloud/facts", body: ["facts": part])).saved
+            guard (0...part.count).contains(new) else { throw LukasError.notLukas }
+            saved += new
+            seen += part.count
+            await sent(seen)
+        }
         return saved
     }
 
-    public func remember(_ facts: [String]) async throws { _ = try await line.call("POST", "/cloud/facts", body: ["facts": facts]) }
+    public func remember(_ facts: [String]) async throws {
+        for start in stride(from: 0, to: facts.count, by: MemoryDraft.part) {
+            _ = try await line.call("POST", "/cloud/facts", body: ["facts": Array(facts[start..<min(start + MemoryDraft.part, facts.count)])])
+        }
+    }
 
     // MARK: Invitations, only for the owner
 
@@ -319,6 +380,25 @@ public final class LukasCloud: Sendable {
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
+    public struct Execution: Decodable, Sendable {
+        public let output: String
+        public let code: Int?
+        public let timedOut, truncated, lost: Bool
+    }
+
+    /// One deliberately submitted program. No automatic retry on timeout.
+    public func run(kind: String, source: String, requestID: UUID, filename: String? = nil) async throws -> Execution {
+        var request = line.request("POST", "/cloud/computer/run")
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body = ["kind": kind, "source": source, "requestID": requestID.uuidString]
+        if let filename { body["name"] = filename }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (head, data) = try await line.transport.load(request, limit: 512 * 1024)
+        try ServerLine.check(head, data)
+        return try ServerLine.decoded(Execution.self, data)
+    }
+
     /// Empties his computer. The next time he starts with a new one.
     public func clearComputer() async throws { _ = try await line.call("DELETE", "/cloud/computer") }
 
@@ -330,4 +410,105 @@ public final class LukasCloud: Sendable {
         struct Answer: Decodable { var apple: Bool }
         return try ServerLine.decoded(Answer.self, await line.call("DELETE", "/cloud/account", body: appleCode.map { ["appleCode": $0] } ?? [:])).apple
     }
+}
+
+extension LukasCloud {
+    public struct SkillOffer: Decodable, Sendable {
+        public let trace: [String], keywords: [String]
+        public let title: String, steps: [String], proof: String, previous: String?, note: String
+    }
+    public struct Skill: Decodable, Sendable, Identifiable {
+        public let confirmed: Int?, automatic: Bool?
+        public let revision: Int?, evolve: Bool?, approved: Bool?, occasions: [Date]?
+        public let trace: [String], keywords: [String], imported: Bool, sharedTitle: String, sharedSteps: [String]
+        public let id: String, title: String, steps: [String], scope: String, note: String, token: String?
+    }
+    public struct SharedSkill: Decodable, Sendable, Identifiable {
+        public let title: String, steps: [String], token: String
+        public var id: String { token }
+    }
+    public func suggestedSkill(message: Int, manual: Bool = false) async throws -> SkillOffer? {
+        let result = try await reviewResult(message: message, manual: manual)
+        return result.offer
+    }
+    public struct ReviewResult: Decodable, Sendable {
+        public let offer: SkillOffer?
+        public let updated: Bool?
+    }
+    public func reviewResult(message: Int, manual: Bool) async throws -> ReviewResult {
+        let data = try await line.call("POST", "/cloud/learned/suggest/\(message)", body: ["action": manual ? "review" : "auto"])
+        return try ServerLine.decoded(ReviewResult.self, data)
+    }
+    public func skills() async throws -> [Skill] { try await line.get("/cloud/learned") }
+    public func catalog(search: String = "") async throws -> [SharedSkill] {
+        try await line.get("/cloud/learned/catalog", query: search.isEmpty ? [:] : ["q":search])
+    }
+    public func sharedSkill(_ id: UUID) async throws -> SharedSkill {
+        try await line.get("/cloud/learned/copy/\(id.uuidString.lowercased())")
+    }
+    public func keepSkill(_ offer: SkillOffer, message: Int, note: String) async throws {
+        _ = try await line.call("POST", "/cloud/learned/save", body: ["action":"save-private", "message":String(message), "proof":offer.proof, "note":note])
+    }
+    public func importSkill(_ item: SharedSkill) async throws {
+        guard let id = UUID(uuidString: item.token) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/copy/\(id.uuidString.lowercased())", body: ["action":"import-private"])
+    }
+    public func skillVisibility(_ item: Skill, scope: String) async throws {
+        guard let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/visibility/\(id.uuidString.lowercased())", body: ["scope":scope, "action":"confirm-"+scope, "previous":item.token ?? ""])
+    }
+    public func setAutomatic(_ item: Skill, allowed: Bool) async throws {
+        guard item.imported, let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/automatic/\(id.uuidString.lowercased())", body: ["action": allowed ? "allow-suggestions" : "manual-only"])
+    }
+    public func deleteSkill(_ item: Skill) async throws {
+        guard let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("DELETE", "/cloud/learned/\(id.uuidString.lowercased())")
+    }
+}
+
+extension LukasCloud {
+    public struct Referral: Decodable, Sendable {
+        public let code: UUID?, expiresAt: Date?, active: Int, accepted: Bool
+    }
+    public struct Revision: Decodable, Identifiable, Sendable {
+        public let revision: Int, steps: [String], savedAt: Date
+        public var id: Int { revision }
+    }
+    public struct Submission: Decodable, Identifiable, Sendable {
+        public let token: UUID, title: String, steps: [String], reasons: [String]
+        public var id: UUID { token }
+    }
+    public struct Outcomes: Decodable, Sendable {
+        public struct Pool: Decodable, Sendable {
+            public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
+        }
+        public struct Cohort: Decodable, Sendable {
+            public let accounts: Int, n1: Int, d1: Int, n7: Int, d7: Int, n30: Int, d30: Int
+            public let eligible: Int, converted: Int
+        }
+        public let cohort: Cohort, pool: Pool
+    }
+    private var community: String { "/cloud/learned/" }
+    public func referrals() async throws -> Referral { try await line.get(community + "recommend") }
+    public func recommend(_ action: String, code: UUID? = nil) async throws {
+        _ = try await line.call("POST", community + "recommend", body: ["action":action,"code":code?.uuidString ?? ""])
+    }
+    public func history(_ id: UUID) async throws -> [Revision] {
+        try await line.get(community + "history/" + id.uuidString)
+    }
+    public func revision(_ id: UUID, action: String, number: Int = 0) async throws {
+        _ = try await line.call("POST", community + "history/" + id.uuidString, body: ["action":action,"revision":String(number)])
+    }
+    public func report(_ id: UUID, reason: String) async throws {
+        _ = try await line.call("POST", community + "feedback/" + id.uuidString, body: ["action":reason])
+    }
+    public func clearBlocks() async throws {
+        _ = try await line.call("POST", community + "unblock", body: ["action":"clear-blocks"])
+    }
+    public func submissions() async throws -> [Submission] { try await line.get(community + "owner/queue") }
+    public func review(_ id: UUID, action: String) async throws {
+        _ = try await line.call("POST", community + "owner/review/" + id.uuidString, body: ["action":action])
+    }
+    public func outcomes() async throws -> Outcomes { try await line.get(community + "owner/outcomes") }
 }

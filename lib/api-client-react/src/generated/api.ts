@@ -42,6 +42,7 @@ import type {
   AgentInput,
   AgentUpdate,
   Anhang,
+  AnswerGoalBody,
   AnthropicConversation,
   AnthropicConversationInput,
   AnthropicConversationWithMessages,
@@ -62,6 +63,7 @@ import type {
   ClosePrivateLiveSessionBody,
   ClosePublicLiveSessionBody,
   CodeProposal,
+  ComfortLukas200,
   ConfirmPersonalPluginBody,
   ConnectLukasKiZugangBody,
   ConnectLukasWebsiteBody,
@@ -189,6 +191,8 @@ import type {
   ReviewSmsHold200,
   ReviewSmsHoldBody,
   ReviseProposalBody,
+  RingPhoneBody,
+  RingWhenAnsweredBody,
   SeeAnthropicConversationBody,
   SendSms200,
   SendSmsBody,
@@ -207,6 +211,7 @@ import type {
   ShowWalletEntryBody,
   StartTestCall200,
   StartTestCallBody,
+  StopRingingPhoneBody,
   TakeOverBrowserBody,
   TelefonNummer,
   TelefonNummerEingabe,
@@ -4953,6 +4958,270 @@ export const useResearchWithGoogle = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getResearchWithGoogleMutationOptions(options), queryClient);
+    }
+
+export const getRingPhoneUrl = () => {
+
+
+
+
+  return `/api/lukas/push`
+}
+
+/**
+ * @summary Ring the iPhone that holds this ticket when something waits
+ */
+export const ringPhone = async (ringPhoneBody: RingPhoneBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getRingPhoneUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(ringPhoneBody)
+  }
+);}
+
+
+
+
+
+export const getRingPhoneMutationKey = () => ['ringPhone'] as const;
+
+export const getRingPhoneMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ringPhone>>, TError,RingPhoneMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ringPhone>>, TError,RingPhoneMutationVariables, TContext> => {
+
+const mutationKey = getRingPhoneMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ringPhone>>, RingPhoneMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  ringPhone(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RingPhoneMutationResult = NonNullable<Awaited<ReturnType<typeof ringPhone>>>
+    export type RingPhoneMutationBody = BodyType<RingPhoneBody>
+    export type RingPhoneMutationError = ErrorType<void>
+    export type RingPhoneMutationVariables = {data: BodyType<RingPhoneBody>}
+
+    /**
+ * @summary Ring the iPhone that holds this ticket when something waits
+ */
+export const useRingPhone = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ringPhone>>, TError,RingPhoneMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ringPhone>>,
+        TError,
+        RingPhoneMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRingPhoneMutationOptions(options), queryClient);
+    }
+
+export const getStopRingingPhoneUrl = () => {
+
+
+
+
+  return `/api/lukas/push`
+}
+
+/**
+ * @summary Stop ringing the iPhone that holds this ticket
+ */
+export const stopRingingPhone = async (stopRingingPhoneBody: StopRingingPhoneBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getStopRingingPhoneUrl(),
+  {
+    ...options,
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(stopRingingPhoneBody)
+  }
+);}
+
+
+
+
+
+export const getStopRingingPhoneMutationKey = () => ['stopRingingPhone'] as const;
+
+export const getStopRingingPhoneMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopRingingPhone>>, TError,StopRingingPhoneMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopRingingPhone>>, TError,StopRingingPhoneMutationVariables, TContext> => {
+
+const mutationKey = getStopRingingPhoneMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopRingingPhone>>, StopRingingPhoneMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  stopRingingPhone(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StopRingingPhoneMutationResult = NonNullable<Awaited<ReturnType<typeof stopRingingPhone>>>
+    export type StopRingingPhoneMutationBody = BodyType<StopRingingPhoneBody>
+    export type StopRingingPhoneMutationError = ErrorType<void>
+    export type StopRingingPhoneMutationVariables = {data: BodyType<StopRingingPhoneBody>}
+
+    /**
+ * @summary Stop ringing the iPhone that holds this ticket
+ */
+export const useStopRingingPhone = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopRingingPhone>>, TError,StopRingingPhoneMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stopRingingPhone>>,
+        TError,
+        StopRingingPhoneMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStopRingingPhoneMutationOptions(options), queryClient);
+    }
+
+export const getRingWhenAnsweredUrl = () => {
+
+
+
+
+  return `/api/lukas/push/follow`
+}
+
+/**
+ * @summary Ring once when the running answer of this conversation is done
+ */
+export const ringWhenAnswered = async (ringWhenAnsweredBody: RingWhenAnsweredBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getRingWhenAnsweredUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(ringWhenAnsweredBody)
+  }
+);}
+
+
+
+
+
+export const getRingWhenAnsweredMutationKey = () => ['ringWhenAnswered'] as const;
+
+export const getRingWhenAnsweredMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ringWhenAnswered>>, TError,RingWhenAnsweredMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ringWhenAnswered>>, TError,RingWhenAnsweredMutationVariables, TContext> => {
+
+const mutationKey = getRingWhenAnsweredMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ringWhenAnswered>>, RingWhenAnsweredMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  ringWhenAnswered(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RingWhenAnsweredMutationResult = NonNullable<Awaited<ReturnType<typeof ringWhenAnswered>>>
+    export type RingWhenAnsweredMutationBody = BodyType<RingWhenAnsweredBody>
+    export type RingWhenAnsweredMutationError = ErrorType<void>
+    export type RingWhenAnsweredMutationVariables = {data: BodyType<RingWhenAnsweredBody>}
+
+    /**
+ * @summary Ring once when the running answer of this conversation is done
+ */
+export const useRingWhenAnswered = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ringWhenAnswered>>, TError,RingWhenAnsweredMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ringWhenAnswered>>,
+        TError,
+        RingWhenAnsweredMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRingWhenAnsweredMutationOptions(options), queryClient);
     }
 
 export const getWatchBrowserUrl = () => {
@@ -10420,6 +10689,81 @@ export function useGetLukasStatus<TData = Awaited<ReturnType<typeof getLukasStat
 
 
 
+export const getComfortLukasUrl = () => {
+
+
+
+
+  return `/api/lukas/comfort`
+}
+
+/**
+ * Records a small good feeling, at most once in ten minutes, and returns the mood it leaves.
+ * @summary Somebody strokes his head
+ */
+export const comfortLukas = async ( options?: Parameters<typeof customFetch>[1]): Promise<ComfortLukas200> => {
+
+  return customFetch<ComfortLukas200>(getComfortLukasUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getComfortLukasMutationKey = () => ['comfortLukas'] as const;
+
+export const getComfortLukasMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext> => {
+
+const mutationKey = getComfortLukasMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof comfortLukas>>, void> = () => {
+
+
+          return  comfortLukas(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ComfortLukasMutationResult = NonNullable<Awaited<ReturnType<typeof comfortLukas>>>
+
+    export type ComfortLukasMutationError = ErrorType<unknown>
+
+
+    /**
+ * @summary Somebody strokes his head
+ */
+export const useComfortLukas = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof comfortLukas>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof comfortLukas>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getComfortLukasMutationOptions(options), queryClient);
+    }
+
 export const getListReplyCorrectionsUrl = () => {
 
 
@@ -11407,6 +11751,95 @@ export const useRunGoal = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getRunGoalMutationOptions(options), queryClient);
+    }
+
+export const getAnswerGoalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/goals/${id}/answers`
+}
+
+/**
+ * @summary Answer the open questions of a goal in their order. The work goes on by itself.
+ */
+export const answerGoal = async (id: number,
+    answerGoalBody: AnswerGoalBody, options?: Parameters<typeof customFetch>[1]): Promise<Goal> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Goal>(getAnswerGoalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(answerGoalBody)
+  }
+);}
+
+
+
+
+
+export const getAnswerGoalMutationKey = () => ['answerGoal'] as const;
+
+export const getAnswerGoalMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext> => {
+
+const mutationKey = getAnswerGoalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof answerGoal>>, AnswerGoalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  answerGoal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnswerGoalMutationResult = NonNullable<Awaited<ReturnType<typeof answerGoal>>>
+    export type AnswerGoalMutationBody = BodyType<AnswerGoalBody>
+    export type AnswerGoalMutationError = ErrorType<unknown>
+    export type AnswerGoalMutationVariables = {id: number;data: BodyType<AnswerGoalBody>}
+
+    /**
+ * @summary Answer the open questions of a goal in their order. The work goes on by itself.
+ */
+export const useAnswerGoal = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerGoal>>, TError,AnswerGoalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof answerGoal>>,
+        TError,
+        AnswerGoalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnswerGoalMutationOptions(options), queryClient);
     }
 
 export const getGetAgentsUrl = () => {
@@ -13455,8 +13888,8 @@ export const getAllowApprovalForTaskUrl = (id: number,) => {
 }
 
 /**
- * Limited by conversation, tool, expiry and call count. R3 actions involving money, credentials or irreversible effects require individual approval.
- * @summary Allow this tool for the current task
+ * Limited by conversation, tool, expiry and call count; browser work also by website. Money, credentials, sending and irreversible effects require individual approval. When sitzung is false, only this one call is allowed.
+ * @summary Always allow this tool in the current conversation
  */
 export const allowApprovalForTask = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Approval> => {
 
@@ -13508,7 +13941,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AllowApprovalForTaskMutationVariables = {id: number}
 
     /**
- * @summary Allow this tool for the current task
+ * @summary Always allow this tool in the current conversation
  */
 export const useAllowApprovalForTask = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowApprovalForTask>>, TError,AllowApprovalForTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

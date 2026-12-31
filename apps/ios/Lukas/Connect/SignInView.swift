@@ -4,38 +4,47 @@ import AuthenticationServices
 import LukasKit
 import SwiftUI
 
-/// Apple, Google or e-mail: one tap to a Lukas that is already running. There are no passwords.
+/// Apple, Google, X or e-mail: one tap to a Lukas that is already running. There are no passwords.
 struct SignInChoices: View {
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var scheme
-    /// The way without an account stands below the others.
-    var takesGuests = false
     @State private var sheet: AccountSheet.Start?
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
-    private enum Way { case apple, google, guest }
+    private enum Way { case apple, google, x }
 
     var body: some View {
         VStack(spacing: 11) {
             if let ways = app.offer?.signIn {
+                Text(t("Signing in creates or opens a cloud account. Hareb Digital stores your login ID and any name or email shared. You decide separately whether to use AI.",
+                       "Mit der Anmeldung öffnest oder erstellst du ein Cloud-Konto. Hareb Digital speichert die Anmelde-ID sowie übermittelte Namen und E-Mail-Adressen. Über KI entscheidest du gesondert."))
+                    .font(.footnote).foregroundStyle(.muted)
                 if ways.apple {
                     Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
                         .buttonStyle(ActionButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
                 }
-                if ways.google != nil {
-                    Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
-                        .buttonStyle(.quietWide).accessibilityIdentifier("google")
+                if ways.google != nil || ways.x != nil {
+                    // Side by side, so that the page stays calm. One of them alone says the whole sentence.
+                    let both = ways.google != nil && ways.x != nil
+                    HStack(spacing: 11) {
+                        if ways.google != nil {
+                            let name = t("Continue with Google", "Mit Google fortfahren")
+                            Button { run(.google) } label: { label(both ? "Google" : name, busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
+                                .buttonStyle(.quietWide).accessibilityLabel(name).accessibilityIdentifier("google")
+                        }
+                        if ways.x != nil {
+                            let name = t("Continue with X", "Mit X fortfahren")
+                            Button { run(.x) } label: { label(both ? "X" : name, busy == .x) { Image("X").resizable().frame(width: 17, height: 17) } }
+                                .buttonStyle(.quietWide).accessibilityLabel(name).accessibilityIdentifier("x")
+                        }
+                    }
                 }
                 if ways.email {
                     Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
-                }
-                if takesGuests {
-                    Button { tryOut() } label: { label(t("Try it without an account", "Ohne Anmeldung ausprobieren"), busy == .guest) {} }
-                        .buttonStyle(.quietWide).accessibilityIdentifier("guest")
                 }
             } else if isOffline {
                 ProblemNote(text: t("Signing in is not possible right now. Check your connection.", "Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Verbindung."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
@@ -58,13 +67,13 @@ struct SignInChoices: View {
 
     private func load() async {
         isOffline = false
-        do { try await app.loadOffer() } catch { isOffline = !(error is CancellationError) }
+        do { try await app.loadOffer() } catch { isOffline = app.offer == nil && !(error is CancellationError) }
     }
 
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
     private func open(_ step: AccountSheet.Step) {
         // The conditions have been agreed to at the beginning.
-        if case .consent(let candidate) = step, app.account?.isLoose == true { _ = app.accept(candidate); return }
+        if case .consent(let candidate) = step, app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); return }
         let start = AccountSheet.Start(step: step)
         if app.service == nil { app.signIn = start } else { sheet = start }
     }
@@ -75,20 +84,11 @@ struct SignInChoices: View {
         Task {
             defer { busy = nil }
             do {
-                switch try await (way == .apple ? askApple() : askGoogle()) {
+                switch try await (way == .apple ? askApple() : way == .x ? askX() : askGoogle()) {
                 case .signedIn(let token, _): open(.consent(try await app.check(session: token)))
                 case .confirm(let email, let ticket): open(.code(email: email, ticket: ticket))
                 }
             } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
-        }
-    }
-
-    private func tryOut() {
-        busy = .guest
-        problem = nil
-        Task {
-            defer { busy = nil }
-            do { open(.consent(try await app.openAsGuest())) } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
         }
     }
 
@@ -105,6 +105,13 @@ struct SignInChoices: View {
         guard let client = app.offer?.signIn.google, let google = GoogleSignIn(client: client, nonce: nonce) else { throw LukasError.notLukas }
         let answer = try await browser.authenticate(using: google.url, callbackURLScheme: google.scheme)
         return try await cloud.signIn(google: google.token(from: answer), nonce: nonce)
+    }
+
+    private func askX() async throws -> LukasCloud.Entry {
+        let cloud = try Self.cloud()
+        guard let way = app.offer?.signIn.x else { throw LukasError.notLukas }
+        let x = XSignIn(way), answer = try await browser.authenticate(using: x.url, callbackURLScheme: XSignIn.scheme)
+        return try await cloud.signIn(x: x.code(in: answer), verifier: x.verifier)
     }
 
     static func cloud() throws -> LukasCloud {
@@ -138,7 +145,45 @@ enum AppleID {
     }
 }
 
-/// For somebody who looks around in the demo or whose session has ended.
+/// Straight into the app, as elsewhere: a few real questions first, and the sign-in when they are used up.
+/// Where nobody can ask without an account, or this phone already did, one looks around with invented data.
+struct LaterButton: View {
+    @Environment(AppState.self) private var app
+    @State private var problem: String?
+    @State private var isBusy = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button { goOn() } label: {
+                HStack(spacing: 8) {
+                    if isBusy { ProgressView() }
+                    Text(t("Not now, just look around", "Erst mal ohne Anmeldung"))
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.muted)
+                .padding(.horizontal, 20).frame(minHeight: 44).background(Color.sunken, in: .capsule).contentShape(.capsule)
+            }
+            .buttonStyle(.plain).disabled(isBusy)
+            .accessibilityIdentifier(app.takesGuests ? "guest" : "demo")
+            if let problem { ProblemNote(text: problem, action: (t("Just look around", "Nur umsehen"), { app.startDemo() })) }
+        }
+    }
+
+    private func goOn() {
+        isBusy = true
+        problem = nil
+        Task {
+            defer { isBusy = false }
+            // The service may not have said yet whether it takes guests.
+            try? await app.loadOffer()
+            guard app.service == nil, app.signIn == nil else { return }
+            guard app.takesGuests else { return app.startDemo() }
+            do { app.signIn = .init(step: .consent(try await app.openAsGuest())) }
+            catch { if !SignInChoices.isCancelled(error) { problem = SignInChoices.explain(error) } }
+        }
+    }
+}
+
+/// For somebody who looks around in the demo, whose questions are used up or whose session has ended.
 struct SignInView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -149,7 +194,11 @@ struct SignInView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     Portrait(size: 148).padding(.top, 18)
-                    Text(app.isSignedOut ? t("Please sign in again", "Bitte melde dich neu an") : t("Your own Lukas", "Dein eigener Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+                    Text(app.isSignedOut ? t("Please sign in again", "Bitte melde dich neu an") : wasGuest ? t("Shall we go on?", "Machen wir weiter?") : t("Your own Lukas", "Dein eigener Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+                    if wasGuest {
+                        Text(t("Sign in, it is free. Your conversation stays, and so does what you have just written.", "Melde dich an, das kostet nichts. Dein Gespräch bleibt, und was du gerade geschrieben hast, auch."))
+                            .foregroundStyle(.muted).multilineTextAlignment(.center)
+                    }
                     SignInChoices()
                     if !app.isHosted {
                         Button(t("I have my own server", "Ich habe einen eigenen Server")) { ownServer = true }
@@ -159,10 +208,12 @@ struct SignInView: View {
                 .padding(.horizontal, 24)
             }
             .background(Color.paper).foregroundStyle(.ink)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(wasGuest ? t("Not now", "Später") : t("Cancel", "Abbrechen")) { dismiss() }.accessibilityIdentifier("sign-in-later") } }
         }
         .sheet(isPresented: $ownServer) { ConnectView() }
     }
+
+    private var wasGuest: Bool { !app.isSignedOut && app.account?.guest != nil }
 }
 
 /// E-mail address, code, consent: one sheet for the whole way.
@@ -246,10 +297,9 @@ struct AccountSheet: View {
             Button { redeem() } label: { if isBusy { ProgressView() } else { Text(t("Open my Lukas", "Meinen Lukas öffnen")) } }
                 .buttonStyle(.actionWide).disabled(isBusy || code.isEmpty).accessibilityIdentifier("redeem")
         }
-        .onChange(of: code) { old, new in
+        .onChange(of: code) { _, new in
             problem = nil
             app.welcomeFace = nil
-            Gaze.shared.typed(old, new)
             // "Done" on the keyboard writes a line break here.
             if new.contains("\n") { code = new.replacing("\n", with: ""); redeem() }
         }
@@ -307,7 +357,7 @@ struct AccountSheet: View {
                 guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
                 let candidate = try await app.check(session: token)
                 isWriting = false
-                if app.account?.isLoose == true { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
+                if app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
             } catch { code = ""; throw error }
         }
     }

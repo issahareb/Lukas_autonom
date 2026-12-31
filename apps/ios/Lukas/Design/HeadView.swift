@@ -7,46 +7,157 @@ import SceneKit
 import SceneKit.ModelIO
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var chatReaction: FaceExpression? = nil
+}
+
 /// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
 /// from one expression to the next. Large heads turn with the finger and do something else at every tap.
 struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    /// Looks after the finger. The small head beside an answer keeps its eyes on its work.
+    var follows = true
+    var onStage = false
+    var greeting = false
     /// The conversation he moves his mouth to.
     var voice: VoiceModel?
+    /// Somebody strokes him. Once per hand that is laid on him.
+    var stroked: (() -> Void)?
     @State private var model: HeadModel?
-    @State private var isDrawn = false
+    @State private var rendered = false
+    @State private var opening = false
+    @State private var awake = false
+    @State private var blending = false
+    @State private var revealed = false
+    @Environment(\.chatReaction) private var chatReaction
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let expression = chatReaction ?? self.expression
         let accent = Look.shared.accent
+        // A live SCNView must be drawable to report its first frame. Keep
+        // the animated face in front of it, in the very same moving frame.
+        let ready = rendered && (!greeting || awake || still)
         ZStack {
-            if !isDrawn {
-                // The same head as a picture, until the model is on the screen and on phones without 3D graphics.
-                Image(uiImage: HeadPicture.of(expression, accent)).resizable()
-            }
             if let model {
-                // Who hops needs room above his head. The picture gets larger, he does not.
                 GeometryReader { space in
                     let room = plays ? HeadPlayer.room : 1
-                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent) { isDrawn = true }
-                        .frame(width: space.size.width * room, height: space.size.height * room)
-                        .position(x: space.size.width / 2, y: space.size.height / 2)
+                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, follows: follows, voice: voice,
+                              still: still, accent: accent, onStage: onStage, greeting: greeting, revealed: revealed, stroked: stroked) {
+                        rendered = true
+                    }
+                    .frame(width: space.size.width * room, height: space.size.height * room)
+                    .position(x: space.size.width / 2, y: space.size.height / 2)
                 }
+            }
+            if !revealed {
+                Group {
+                    if onStage && !still && (greeting || expression == .sleepy) {
+                        WakingFace(accent: accent, opening: opening)
+                    } else {
+                        Image(uiImage: HeadPicture.of(expression, accent)).resizable()
+                            .contentTransition(.opacity)
+                    }
+                }
+                .allowsHitTesting(false)
+                .opacity(blending ? 0 : 1)
+            }
+        }
+        .modifier(GreetingMotion(active: greeting && !still))
+        .onChange(of: greeting) { _, speaking in
+            guard speaking, !still else { return }
+            withAnimation(.easeInOut(duration: 0.42), completionCriteria: .removed) {
+                opening = true
+            } completion: { awake = true }
+        }
+        .onChange(of: ready) { _, available in
+            guard available, !blending else { return }
+            if onStage && !still { StartupProbe.shared.mark(.blending) }
+            withAnimation(onStage && !still ? .easeInOut(duration: 0.18) : nil, completionCriteria: .removed) {
+                blending = true
+            } completion: {
+                revealed = true
+                StartupProbe.shared.mark(.visible)
             }
         }
         .aspectRatio(1, contentMode: .fit)
         .background {
             if plays { GeometryReader { shadow($0.size.width) } }
         }
-        .task { model = await HeadModel.shared.value }
+        .task {
+            let probe = StartupProbe.shared
+            guard !probe.picturesOnly else { return }
+            await probe.waitForDisplay()
+            guard !Task.isCancelled else { return }
+            probe.mark(.load)
+            let loaded = await HeadModel.shared.value
+            guard !Task.isCancelled else { return }
+            probe.mark(loaded == nil ? .unavailable : .loaded)
+            model = loaded
+        }
         .accessibilityHidden(true)
     }
 
     private func shadow(_ size: CGFloat) -> some View {
         Ellipse().fill(.black.opacity(0.22)).frame(width: size * 0.52, height: size * 0.05).blur(radius: size * 0.03)
             .position(x: size / 2, y: size * 0.93)
+    }
+}
+
+/// The two bundled renders share a camera. Reveal the open eyes vertically
+/// and the smile from the centre without dissolving the shell or the antenna.
+private struct WakingFace: View {
+    let accent: Accent
+    let opening: Bool
+
+    var body: some View {
+        Image(uiImage: HeadPicture.of(.sleepy, accent)).resizable()
+            .overlay {
+                Image(uiImage: HeadPicture.of(.happy, accent)).resizable()
+                    .mask {
+                        GeometryReader { area in
+                            let w = area.size.width, h = area.size.height
+                            // Normalised visor regions in the 512 px head artwork.
+                            RoundedRectangle(cornerRadius: h * 0.03)
+                                .frame(width: w * 0.53, height: h * 0.174)
+                                .scaleEffect(x: 1, y: opening ? 1 : 0, anchor: UnitPoint(x: 0.5, y: 0.63))
+                                .position(x: w * 0.5, y: h * 0.51)
+                            Capsule()
+                                .frame(width: w * 0.35, height: h * 0.15)
+                                .scaleEffect(x: opening ? 1 : 0, y: 1)
+                                .position(x: w * 0.51, y: h * 0.674)
+                        }
+                    }
+            }
+    }
+}
+
+/// Keep a single transform outside both renderers, including during handoff.
+/// The shadow stays on the ground. Skip and Reduce Motion end the gesture.
+private struct GreetingMotion: ViewModifier {
+    let active: Bool
+    @State private var tilt = 0.0
+    @State private var lift: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(tilt), anchor: UnitPoint(x: 0.5, y: 0.56))
+            .offset(y: lift)
+            .task(id: active) {
+                guard active else {
+                    withAnimation(still ? nil : .easeOut(duration: 0.28)) { tilt = 0; lift = 0 }
+                    return
+                }
+                // A gentle rise, a listening tilt and a return to centre.
+                for (seconds, angle, height) in [(0.62, -2.2, -3.0), (0.86, 1.6, -6.0), (0.94, 0.0, 0.0)] {
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeInOut(duration: seconds)) { tilt = angle; lift = CGFloat(height) }
+                    do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                }
+            }
     }
 }
 
@@ -79,8 +190,15 @@ struct HeadView: View {
 
 /// The loaded file. Every view gets copies of it that share their materials, so all heads change their colour together.
 final class HeadModel: @unchecked Sendable {
-    /// Read once and away from the screen.
-    static let shared = Task.detached(priority: .userInitiated) { HeadModel() }
+    /// Read once and away from the screen. The phone still opens the app at that moment: reading the file and
+    /// building the drawing programs for it held up that animation, and the page stood there half faded in.
+    /// The picture of his head takes his place until then.
+    static let shared = Task.detached(priority: .utility) { () -> HeadModel? in
+        try? await Task.sleep(for: .milliseconds(900))
+        guard let model = HeadModel() else { return nil }
+        model.warm()
+        return model
+    }
 
     private let head: SCNNode
     private let studio: UIImage?
@@ -115,6 +233,7 @@ final class HeadModel: @unchecked Sendable {
         glass = materials("Visor")
         shine = glass.first.flatMap { Self.picture($0.emission.contents) }
         studio = UIImage(named: "Studio")
+        firstRig = makeRig()
     }
 
     /// SceneKit hands out what its reader of the file made of the picture.
@@ -169,8 +288,30 @@ final class HeadModel: @unchecked Sendable {
         }
     }
 
-    /// A new scene with its own head, light and camera.
-    @MainActor func scene() -> (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode) {
+    /// Draws him once where nobody sees it. The first real drawing then finds everything ready and does not stop the page.
+    private func warm() {
+        #if !targetEnvironment(simulator)
+        let made = makeRig(), renderer = SCNRenderer(device: nil, options: nil)
+        renderer.scene = made.scene
+        renderer.pointOfView = made.camera
+        _ = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+        #endif
+    }
+
+    typealias Rig = (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode)
+    // The detached loader builds the first rig before publishing this model.
+    // Once published, only the main actor consumes it or creates more rigs.
+    private var firstRig: Rig?
+
+    @MainActor func scene() -> Rig {
+        if let firstRig {
+            self.firstRig = nil
+            return firstRig
+        }
+        return makeRig()
+    }
+
+    private func makeRig() -> Rig {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
         scene.lightingEnvironment.contents = studio
@@ -206,22 +347,39 @@ private struct HeadScene: UIViewRepresentable {
     let expression: FaceExpression
     let thinks: Bool
     let plays: Bool
+    let follows: Bool
     let voice: VoiceModel?
     let still: Bool
     let accent: Accent
+    let onStage: Bool
+    let greeting: Bool
+    let revealed: Bool
+    let stroked: (() -> Void)?
     let drawn: () -> Void
 
-    func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
+    func makeCoordinator() -> HeadPlayer {
+        StartupProbe.shared.mark(.build)
+        let player = HeadPlayer(model, deferScene: onStage, drawn: drawn)
+        StartupProbe.shared.mark(.built)
+        return player
+    }
     func makeUIView(context: Context) -> SCNView {
         model.wear(accent, animated: false)
-        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
+        context.coordinator.roundEyes = context.environment.chatReaction == .sad
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false, waiting: onStage && !revealed, greeting: greeting)
         context.coordinator.talk(voice)
+        context.coordinator.stroked = stroked
+        context.coordinator.follows = follows
+        if onStage { context.coordinator.prepareStage() }
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         model.wear(accent, animated: !still)
-        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
+        context.coordinator.roundEyes = context.environment.chatReaction == .sad
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still, waiting: onStage && !revealed, greeting: greeting)
         context.coordinator.talk(voice)
+        context.coordinator.stroked = stroked
+        context.coordinator.follows = follows
     }
     static func dismantleUIView(_ view: SCNView, coordinator: HeadPlayer) { coordinator.stop() }
 }
@@ -237,7 +395,10 @@ private struct HeadScene: UIViewRepresentable {
     private let body: SCNNode
     private let parts: [Part]
     private var gaze = SIMD2(0.0, 0.0)
+    var roundEyes = false
     private var isBlinking = false
+    private var greeting = false
+    private var waiting = false
     /// What he did at the last taps, and when.
     private var played: [String] = []
     private var taps: [ContinuousClock.Instant] = []
@@ -249,6 +410,11 @@ private struct HeadScene: UIViewRepresentable {
     private var voice: VoiceModel?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
+    var stroked: (() -> Void)?
+    var follows = true
+    private var hand = StrokeSense()
+    private var enjoys = false
+    private let purr = UIImpactFeedbackGenerator(style: .soft)
     private var still = false
     /// Until then he looks at the finger and not around.
     private var watchesUntil = ContinuousClock.now
@@ -283,7 +449,9 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
-    init(_ model: HeadModel, drawn: @escaping () -> Void) {
+    private var waitingScene: SCNScene?
+
+    init(_ model: HeadModel, deferScene: Bool = false, drawn: @escaping () -> Void) {
         let made = model.scene()
         self.drawn = drawn
         head = made.head
@@ -293,8 +461,13 @@ private struct HeadScene: UIViewRepresentable {
         let unit = shell.map { Double($0.max.x - $0.min.x) / 62 } ?? 1
         parts = made.head.childNode(withName: "Face", recursively: true).map { face in face.childNodes.map { Part($0, in: face, unit: unit > 0 ? unit : 1) } } ?? []
         super.init()
-        view.scene = made.scene
-        view.pointOfView = made.camera
+        if deferScene {
+            waitingScene = made.scene
+        } else {
+            view.scene = made.scene
+            view.pointOfView = made.camera
+            view.delegate = self
+        }
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling4X
@@ -304,7 +477,6 @@ private struct HeadScene: UIViewRepresentable {
         #else
         view.preferredFramesPerSecond = 60
         #endif
-        view.delegate = self
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         view.addGestureRecognizer(pull)
@@ -312,27 +484,62 @@ private struct HeadScene: UIViewRepresentable {
         Gaze.shared.add(self)
     }
 
-    func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
-        view.isUserInteractionEnabled = plays
+    // Warm GPU resources before presenting the welcome scene. Keep the
+    // synchronous path for BrainDive which inspects its scene immediately.
+    func prepareStage() {
+        guard let scene = waitingScene else { return }
+        view.prepare([scene], completionHandler: { [weak self] success in
+            Task { @MainActor [weak self] in
+                guard let self, let ready = self.waitingScene else { return }
+                self.waitingScene = nil
+                guard success else {
+                    StartupProbe.shared.mark(.unavailable)
+                    self.view.isUserInteractionEnabled = false
+                    self.stop()
+                    return
+                }
+                StartupProbe.shared.mark(.prepared)
+                self.view.pointOfView = self.camera
+                self.view.delegate = self
+                self.view.scene = ready
+                self.view.setNeedsDisplay()
+            }
+        })
+    }
+
+    func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool,
+                waiting: Bool = false, greeting: Bool = false) {
+        self.waiting = waiting
+        self.greeting = greeting
+        view.isUserInteractionEnabled = plays && !waiting
         if plays { camera.camera?.fieldOfView = 2 * atan(Self.room * tan(10 * .pi / 180)) * 180 / .pi }
         self.expression = expression
         self.thinks = thinks
         self.still = still
-        if reaction == nil { show(expression, animated: animated) }
-        if still { life?.cancel(); life = nil; look(0, 0, seconds: 0) } else if life == nil { life = Task { [weak self] in await self?.live() } }
+        if reaction == nil && (!animated || shown != expression) { show(expression, animated: animated && !waiting) }
+        if still || waiting {
+            life?.cancel()
+            life = nil
+            if still { look(0, 0, seconds: 0) }
+        } else if life == nil {
+            life = Task { [weak self] in await self?.live() }
+        }
     }
 
     /// The first drawing takes a moment. Only then may the picture go, or the place would be empty for that long.
     nonisolated func renderer(_ renderer: any SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let instant = CACurrentMediaTime()
         Task { @MainActor in
             guard view.delegate != nil else { return }
             view.delegate = nil
-            try? await Task.sleep(for: .milliseconds(60))
+            StartupProbe.shared.mark(.firstRender, at: instant)
             drawn()
         }
     }
 
     func stop() {
+        waitingScene = nil
+        view.delegate = nil
         life?.cancel()
         speech?.cancel()
         reaction?.cancel()
@@ -354,11 +561,43 @@ private struct HeadScene: UIViewRepresentable {
         for (side, form, size) in [("Left", forms.left, eyes.left), ("Right", forms.right, eyes.right)] {
             visible.insert((lids && form == .eye ? .lid : form).rawValue + side)
             guard let eye = part("Eye" + side) else { continue }
-            eye.scale.y = Float(size * open)
+            let tender = roundEyes && expression == .sad
+            eye.scale.y = Float((tender ? 1.03 : size) * open)
             // What gets lower gets wider, like something soft.
-            eye.scale.x = Float(1 + 0.12 * (1 - open))
+            eye.scale.x = Float((tender ? 1.34 : 1) + 0.12 * (1 - open))
+            if tender {
+                catchlights(on: eye).opacity = 1
+            } else {
+                eye.childNode(withName: "Catchlights", recursively: false)?.opacity = 0
+            }
         }
         for part in parts { part.node.opacity = visible.contains(part.name) ? 1 : 0 }
+    }
+
+    /// Fit a round pupil and two reflections to the model's eye. All three move and blink
+    /// with the eye. Each scene owns these nodes, so another chat cannot inherit the expression.
+    private func catchlights(on eye: SCNNode) -> SCNNode {
+        if let made = eye.childNode(withName: "Catchlights", recursively: false) { return made }
+        let box = eye.boundingBox, width = box.max.x - box.min.x
+        let group = SCNNode()
+        group.name = "Catchlights"
+        group.position = SCNVector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z)
+        func spot(_ radius: Float, _ x: Float, _ y: Float, _ z: Float, _ color: UIColor) {
+            let shape = SCNSphere(radius: CGFloat(radius * width))
+            let surface = SCNMaterial()
+            surface.lightingModel = .constant
+            surface.diffuse.contents = color
+            shape.materials = [surface]
+            let dot = SCNNode(geometry: shape)
+            dot.scale = SCNVector3(1, 1.27, 0.08)
+            dot.position = SCNVector3(x * width, y * width, z * width)
+            group.addChildNode(dot)
+        }
+        spot(0.39, 0, 0.04, 0.01, UIColor(hex: 0x101C31))
+        spot(0.14, -0.13, 0.23, 0.05, .white)
+        spot(0.065, 0.17, -0.12, 0.05, .white)
+        eye.addChildNode(group)
+        return group
     }
 
     private func part(_ name: String) -> SCNNode? { parts.first { $0.name == name }?.node }
@@ -430,14 +669,14 @@ private struct HeadScene: UIViewRepresentable {
         for part in parts { part.look(gaze) }
     }
 
-    /// Towards a finger or a key. Wide movements only for the eyes, the head follows a little later.
-    func follow(_ place: CGPoint, quickly: Bool) {
-        guard !still, !isHeld, isOnScreen, let window = view.window else { return }
+    /// Towards a finger, or calmly towards the keys. Wide movements only for the eyes, the head follows a little later.
+    func follow(_ place: CGPoint, calmly: Bool) {
+        guard follows, !waiting, !still, !isHeld, isOnScreen, let window = view.window else { return }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
         watchesUntil = .now + .seconds(2.2)
-        animate(quickly ? 0.1 : 0.16) { turnEyes(x * 5, y * 3.5) }
-        animate(quickly ? 0.24 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+        animate(calmly ? 0.42 : 0.16) { turnEyes(x * 5, y * 3.5) }
+        animate(calmly ? 0.85 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
     }
 
     private var isOnScreen: Bool {
@@ -446,6 +685,17 @@ private struct HeadScene: UIViewRepresentable {
     }
 
     private func live() async {
+        // Start from the straight-ahead pose of the greeting illustration.
+        // Never replay the welcome gesture over sign-in or a finger gesture.
+        if greeting && !still && !Task.isCancelled && !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
+            look(0.23, 0.12, seconds: 0.42)
+            try? await Task.sleep(for: .milliseconds(440))
+            guard !Task.isCancelled else { return }
+            if !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
+                look(0, 0, seconds: 0.38)
+                if greeting && isOnScreen && !isCovered { await blink() }
+            }
+        }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
@@ -479,11 +729,21 @@ private struct HeadScene: UIViewRepresentable {
         switch pull.state {
         case .began, .changed:
             isHeld = true
+            if pull.state == .began { hand = StrokeSense(); purr.prepare() }
             let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
-            // The further he is turned, the harder it gets.
-            head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
+            let isNew = hand.move(to: way.x / size, at: CACurrentMediaTime())
+            if isNew { purr.impactOccurred(intensity: 0.5) }
+            if hand.isStroking, !enjoys { enjoy() }
+            if enjoys {
+                // He leans into the hand.
+                animate(0.18) { head.eulerAngles = SCNVector3(0.1, 0.16 * tanh(way.x / size), -0.2 * tanh(way.x / size)) }
+            } else {
+                // The further he is turned, the harder it gets.
+                head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
+            }
         default:
             isHeld = false
+            if enjoys { enjoys = false; reaction = Task { [weak self] in await self?.enjoyedIt() } }
             let back = CASpringAnimation(keyPath: "eulerAngles")
             back.fromValue = NSValue(scnVector3: head.eulerAngles)
             back.toValue = NSValue(scnVector3: SCNVector3Zero)
@@ -495,10 +755,35 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
+    /// He closes his eyes. Whoever was sad gets there slowly.
+    private func enjoy() {
+        enjoys = true
+        reaction?.cancel()
+        body.removeAction(forKey: "play")
+        move = nil
+        stroked?()
+        let wasDown = expression == .sad || expression == .frustrated
+        reaction = Task { [weak self] in
+            self?.show(.sleepy)
+            try? await Task.sleep(for: .seconds(wasDown ? 1.6 : 0.5))
+            guard !Task.isCancelled else { return }
+            self?.show(wasDown ? .happy : .delighted)
+        }
+    }
+
+    /// The good feeling stays on his face for a moment.
+    private func enjoyedIt() async {
+        show(.happy)
+        try? await Task.sleep(for: .seconds(4))
+        guard !Task.isCancelled else { return }
+        reaction = nil
+        show(expression)
+    }
+
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let now = ContinuousClock.now
         taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
-        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1))
+        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1), mood: expression)
         // Dizzy already: he shakes it off first.
         if next == .dizzy, move?.kind == .dizzy, reaction != nil { return }
         played = played.suffix(3) + [next.name]

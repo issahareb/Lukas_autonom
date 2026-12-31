@@ -93,6 +93,41 @@ function allowedFrame(page, frame, entry) {
 
 class Refused extends Error {}
 
+/* Without a card of its own Lukas only does ordinary work. A selector does not say what a button does,
+ * so the element itself is read right before the click. Keep DELICATE in step with
+ * artifacts/api-server/src/lib/browser-plan.ts. In doubt the person decides about this one step. */
+export const DELICATE = /(?<!ver|ein)kauf|abschlie(?:ß|ss)|bestell|bezahl|(?<!an)zahl(?:en|ung)|\bkasse\b|überweis|ueberweis|spende|abonn|\babo\b|\bbuch(?:en|e|ung)|reservier|vertrag|kostenpflichtig|budget|\bgebot|\bbuy\b|purchase|\border(?:s|ing)?\b|check-?out|\bpay|transfer|donat|subscri|\bbook(?:ing)?\b|\bcontract|\bbid\b|lösch|loesch|entfern|kündig|kuendig|stornier|widerruf|delete|remove|\bcancel|deactivat|absend|abschick|verschick|schicken|versend|\bsend|veröffentlich|veroeffentlich|publish|\bpost(?:en)?\b|\bteilen\b|\bshare\b|einreich|submit|unterschreib|\bsign\b|\bagb\b|\bterms\b|anmeld|einlogg|log-?\s?in\b|sign-?\s?(?:in|up)\b|registr|passwor|kennwor|acheter|commander|payer|comprar|pagar|acquista/iu;
+const ACTING_ADDRESS = /(?:^|[/?&=_-])(?:log-?out|abmeld|sign-?out|delete|remove|lösch|cancel|kündig|unsubscribe|confirm|bestätig|approve|pay|checkout|kasse|order|buy|purchase|transfer|subscribe|activate|accept)/i;
+const AGE = /(?<!\p{L})alter(?!\p{L})|volljährig|\bage\b|years? old|\bjahre?\b|(?<!\d)(?:16|18|21)(?!\d)/iu;
+const AGE_YES = /^(?:ja|yes|ok(?:ay)?|weiter|continue|enter|eintreten|betreten|bestätigen|confirm)\b|(?:über|ueber|over|mindestens|at least|ü)\s*(?:16|18|21)|(?:16|18|21)\s*(?:\+|jahre|years|oder älter|or older)|volljährig|of (?:legal )?age|alt genug|old enough/iu;
+const AGE_NO = /^(?:nein|no|zurück|back|leave|verlassen)\b|\bnicht\b|\bnot\b|(?<!\p{L})(?:unter|under)\s*(?:16|18|21)/iu;
+const PAPERS = /ausweis|personalausweis|führerschein|reisepass|passport|\bid[ -]?(?:card|check|document)|postident|video-?ident|schufa|geburtsdatum|date of birth/i;
+const ALONE = 'Nicht ausgeführt: Dieser Schritt braucht eine eigene Freigabe des Nutzers. Denselben Schritt mit einzelfreigabe=true noch einmal vorschlagen und in vorhaben offen sagen, was er bewirkt.';
+const guardHost = url => { try { const u = new URL(url); return u.protocol === 'https:' && !u.port && !u.username && !u.password ? u.hostname.toLowerCase().replace(/^www\./, '') : ''; } catch { return ''; } };
+
+/** What an element says and does, read from the page. */
+const readElement = element => element.evaluate(e => {
+  const join = parts => parts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  // What a person can read or hear. The technical name and id only add warnings, they are no label.
+  const shown = x => join([x?.innerText, x?.value && /^(?:button|submit|reset|image)$/.test(x.type) ? x.value : '', x?.getAttribute?.('aria-label'), x?.title, x?.alt,
+    ...[...(x?.querySelectorAll?.('img[alt],svg title,[aria-label]') ?? [])].slice(0, 5).map(y => y.alt || y.getAttribute('aria-label') || y.textContent)]);
+  const words = x => join([shown(x), x?.getAttribute?.('name'), x?.id]);
+  const acts = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=radio],[onclick]';
+  const own = e.closest(acts) ?? e, box = e.getBoundingClientRect();
+  const under = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  const hit = under && (e.contains(under) || under.contains(e)) ? under.closest(acts) ?? under : null;
+  const link = own.closest('a[href]') ?? hit?.closest('a[href]'), form = own.form ?? own.closest('form') ?? hit?.form ?? null;
+  const submits = [own, hit].some(x => x && form && ((x.tagName === 'BUTTON' && x.type === 'submit') || (x.tagName === 'INPUT' && /^(?:submit|image)$/.test(x.type))));
+  const button = form?.querySelector('button[type=submit],button:not([type]),input[type=submit]');
+  const private_ = 'input[type=password],input[type=file],input[type=email],input[type=tel],textarea,[contenteditable=true],[autocomplete^=cc-],[autocomplete=one-time-code],[autocomplete*=address]';
+  const field = own.matches('input,textarea,select') ? `${own.type} ${own.autocomplete} ${own.name} ${own.id} ${own.getAttribute('aria-label') ?? ''} ${own.placeholder ?? ''} ${own.labels?.[0]?.innerText ?? ''}`.toLowerCase() : '';
+  const around = [];
+  for (let x = own, n = 0; x && n < 8; x = x.parentElement, n++) { const text = (x.innerText || '').replace(/\s+/g, ' ').trim(); if (text.length > 1500) break; around.push(text); }
+  return { named: [e, own, hit].some(x => x && shown(x)), words: [...new Set([words(e), words(own), hit ? words(hit) : ''])].join(' ').trim(), label: (own.innerText || own.value || own.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(),
+    link: link ? link.href : '', submits, formPrivate: !!form?.querySelector(private_), formAsks: form ? `${form.getAttribute('action') ?? ''} ${button ? words(button) : ''}` : '',
+    typing: own.matches('textarea,[contenteditable=true]') || own.isContentEditable, inForm: !!form, field, presses: own.matches('button,a[href],summary,[role=button],input[type=submit],input[type=button],input[type=image]'), around: around.at(-1) ?? '' };
+});
+
 /** The element that receives keystrokes, also inside frames such as a payment form. */
 async function focused(page) {
   let frame = page.mainFrame();
@@ -488,7 +523,47 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         await write(field, entry.wert);
       };
       if (page.url() === 'about:blank' && input.schritte[0].art !== 'oeffne' && state.lastUrl) await navigate(page, state.lastUrl);
-      const steps = [];
+      const guard = input.schutz ?? null;
+      if (guard && (Object.keys(wallet).length || Object.keys(credentials).length || !(
+        (guard.art === 'sitzung' && Array.isArray(guard.hosts) && guard.hosts.length && guard.hosts.every(host => typeof host === 'string' && host.includes('.'))) ||
+        (guard.art === 'alter' && Number.isInteger(guard.alter) && guard.alter >= 18)))) throw new Error('Ungültiger Schutz.');
+      const allowedHere = url => { const host = guardHost(url); return !!host && guard.hosts.some(own => host === own || host.endsWith('.' + own)); };
+      /** Checks one step without a card of its own. A click returns the checked node, so that nothing else is clicked. */
+      const watch = async step => {
+        if (!guard) return null;
+        if (JSON.stringify(step).includes('{{') || step.art === 'lade_hoch') throw new Refused(ALONE);
+        if (step.art === 'warte' || step.art === 'scrolle') return null;
+        if (step.art === 'oeffne') { if (!guardHost(step.url) || (guard.art === 'sitzung' && !allowedHere(step.url)) || ACTING_ADDRESS.test(new URL(step.url).pathname + new URL(step.url).search)) throw new Refused(ALONE); return null; }
+        if (guard.art === 'sitzung' && !allowedHere(state.page.url())) throw new Refused(ALONE);
+        if (step.art === 'taste') {
+          if (guard.art !== 'sitzung' || !KEYS.has(step.taste || 'Enter')) throw new Refused(ALONE);
+          if (!['Enter', 'Space'].includes(step.taste || 'Enter')) return null;
+          const element = await focused(state.page), seen = element && await readElement(element);
+          if (!seen || (step.taste === 'Space' ? false : seen.typing) || (seen.presses && DELICATE.test(seen.words)) || (seen.inForm && (seen.formPrivate || DELICATE.test(seen.formAsks)))) throw new Refused(ALONE);
+          return null;
+        }
+        const element = await (await target(state.page, step.wahl)).elementHandle();
+        await element?.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+        const seen = element && await readElement(element);
+        if (!seen) throw new Refused(ALONE);
+        if (step.art === 'tippe' || step.art === 'waehle') {
+          if (guard.art !== 'sitzung' || /password|passwor|one-time|otp|(^|[^a-z])(pin|tan|cvc|cvv)([^a-z]|$)|cc-|card.?num|kartennummer|iban/.test(seen.field)) throw new Refused(ALONE);
+          return element;
+        }
+        if (step.art !== 'klicke' || !seen.named || seen.words.length > 600) throw new Refused(ALONE);
+        if (guard.art === 'alter') {
+          // The answer the person has just given, to a question that is really about their age.
+          const asked = Math.max(18, ...[...seen.around.matchAll(/(?<!\d)(\d{2})(?!\d)/g)].map(m => Number(m[1])).filter(n => n > 18 && n <= 25));
+          if (!AGE.test(seen.around) || !AGE_YES.test(seen.label) || AGE_NO.test(seen.label) || PAPERS.test(seen.around) || guard.alter < asked ||
+              /kauf|bestell|bezahl|\bbuy\b|\border\b|\bpay|passwor|anmeld|log-?in/i.test(seen.label) || seen.formPrivate) throw new Refused(ALONE);
+          return element;
+        }
+        if (DELICATE.test(seen.words) || (seen.submits && (seen.formPrivate || DELICATE.test(seen.formAsks)))) throw new Refused(ALONE);
+        if (seen.link && /^https?:/i.test(seen.link) && (!allowedHere(seen.link) || ACTING_ADDRESS.test(new URL(seen.link).pathname + new URL(seen.link).search))) throw new Refused(ALONE);
+        if (seen.link && !/^(?:https?:|javascript:)/i.test(seen.link)) throw new Refused(ALONE);
+        return element;
+      };
+      const steps = []; let alone = false;
       for (const [index, step] of input.schritte.entries()) {
         if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
@@ -496,9 +571,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
             await checkPayment(payment);
             throw new Refused('Zahlung nur durch den Nutzer im geschützten Browser abschließen.');
           }
+          const checked = await watch(step);
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
-            case 'klicke': { const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
+            case 'klicke': { const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (checked ?? await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
             case 'tippe': await enter(step.wahl, step.text, (field, value) => field.fill(value)); break;
             case 'taste': await state.page.keyboard.press(step.taste || 'Enter'); break;
             case 'waehle': await enter(step.wahl, step.wert, choose); break;
@@ -514,6 +590,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           }
           steps.push({ nummer:index+1, art:step.art, ok:true, info:'ausgeführt' });
         } catch (error) {
+          alone ||= error instanceof Refused && error.message === ALONE;
           const info = error instanceof Refused ? error.message : error?.message === 'AMBIGUOUS_TARGET'
             ? 'Mehrere Treffer. Ziel eindeutig auswählen und Zustand prüfen.'
             : 'Schritt fehlgeschlagen. Nicht automatisch wiederholen. Seitenzustand prüfen.';
@@ -524,7 +601,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       // A quick takeover and release still invalidates the old plan and its snapshot.
       const result = interrupted() ? null : await snapshot(state, true);
       if (!result || interrupted()) return { ok: false, uebernommen: true, schritte: steps };
-      return { ok: steps.length === input.schritte.length && steps.every(s=>s.ok), schritte: steps, ...result };
+      return { ok: steps.length === input.schritte.length && steps.every(s=>s.ok), schritte: steps, ...(alone ? { einzeln: true } : {}), ...result };
     } catch { return { ok:false, fehler:'Browserauftrag fehlgeschlagen. Erreichbarkeit, Seitenzugriff oder Sitzung prüfen; ausgeführte Aktionen nicht blind wiederholen.' }; }
     finally { clearTimeout(timer); active--; if(state) { state.busy=false; state.used=Date.now(); if(operation!=='operate') await close(state.key); } }
   }

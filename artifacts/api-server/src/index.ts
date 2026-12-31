@@ -13,6 +13,7 @@ import { stopConversationWork } from "./lib/chat-work-state";
 import { decideFrontier } from "./lib/frontier-consent";
 import { markOrphanedActions } from "./lib/action-ledger";
 import { startUsageArchive, stopUsageArchive } from "./lib/usage-archive";
+import { startLogRetention, stopLogRetention } from "./lib/log-retention";
 import { startCallbacks, stopCallbacks } from "./lib/callbacks";
 import { inspectPhoneOwnerContact } from "./lib/phone-owner";
 import { inspectPhoneCodeAccess } from "./lib/phone-code-diagnostics";
@@ -31,6 +32,7 @@ import { startAutonomy, stopAutonomy } from "./lib/autonomy";
 import { startSchedule, stopSchedule } from "./lib/schedule";
 import { startGoalRuns, stopGoalRuns } from "./lib/goal-runs";
 import { startAlerts, stopAlerts } from "./lib/alarm";
+import { startPush, stopPush } from "./lib/push";
 import { startDailyReport, stopDailyReport } from "./lib/daily-report";
 import { startSelfRepair, stopSelfRepair } from "./lib/self-repair";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
@@ -208,6 +210,7 @@ const server = app.listen(bind, (err) => {
   if (!isolatedWorker && backgroundHere()) {
     void development.start().catch(() => logger.warn("Development workspace unavailable"));
     startUsageArchive();
+    startLogRetention();
     startCallbacks();
     startMoltbookWorker();
     startAutonomy();
@@ -217,6 +220,7 @@ const server = app.listen(bind, (err) => {
     startSchedule();
     startGoalRuns();
     startAlerts();
+    startPush();
     startDailyReport();
     startAdWatch();
   } else {
@@ -232,6 +236,7 @@ const server = app.listen(bind, (err) => {
     const developmentStopped = development.stop();
     clearInterval(actionRecovery);
     stopUsageArchive();
+    stopLogRetention();
     stopMonitor();
     stopAutonomy();
     stopMoltbookWorker();
@@ -241,6 +246,7 @@ const server = app.listen(bind, (err) => {
     stopSchedule();
     stopGoalRuns();
     stopAlerts();
+    stopPush();
     stopDailyReport();
     return Promise.all([developmentStopped, stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});
   });

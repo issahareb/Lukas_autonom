@@ -10,15 +10,16 @@ const now = {
   [`${folder}DemoTests.swift`]: source("DemoTests", { testBrain: "zoom()", testVoice: "talk()" }),
   [`${folder}ServerTests.swift`]: source("ServerTests", { testConnect: "ask()" }),
   [`${folder}HostedTests.swift`]: source("HostedTests", { testGuest: "ask()" }),
+  [`${folder}StoreMediaTests.swift`]: source("StoreMediaTests", { testStoreMedia: "show()" }),
 };
 const passed = (...names) => new Map(names.map((name) => [name, true]));
 const green = () => ({
-  walks: { german: passed("DemoTests/testBrain", "DemoTests/testVoice"), english: passed("DemoTests/testBrain", "DemoTests/testVoice"), server: passed("ServerTests/testConnect"), account: passed("HostedTests/testGuest") },
+  walks: { german: passed("DemoTests/testBrain", "DemoTests/testVoice"), english: passed("DemoTests/testBrain", "DemoTests/testVoice"), server: passed("ServerTests/testConnect"), account: passed("HostedTests/testGuest"), media: passed("StoreMediaTests/testStoreMedia") },
   changed: [], tests: { ...now },
 });
-const none = { german: [], english: [], server: [], account: [] };
+const none = { german: [], english: [], server: [], account: [], media: [] };
 const brain = { ...none, german: ["DemoTests/testBrain"], english: ["DemoTests/testBrain"] };
-const everything = { german: ["DemoTests/testBrain", "DemoTests/testVoice"], english: ["DemoTests/testBrain", "DemoTests/testVoice"], server: ["ServerTests/testConnect"], account: ["HostedTests/testGuest"] };
+const everything = { german: ["DemoTests/testBrain", "DemoTests/testVoice"], english: ["DemoTests/testBrain", "DemoTests/testVoice"], server: ["ServerTests/testConnect"], account: ["HostedTests/testGuest"], media: ["StoreMediaTests/testStoreMedia"] };
 
 test("without an earlier run everything runs", () => assert.deepEqual(plan(now, []), everything));
 test("what has passed and depends on nothing new rests", () => {
@@ -34,9 +35,10 @@ test("a file nobody has named can matter to all of them", () => {
     assert.deepEqual(plan(now, [{ ...green(), changed: [file] }]), everything, file);
 });
 test("the servers matter to the walks that use them", () => {
-  assert.deepEqual(plan(now, [{ ...green(), changed: ["services/cloud/src/app.ts"] }]), { ...none, account: everything.account });
+  assert.deepEqual(plan(now, [{ ...green(), changed: ["services/cloud/src/app.ts"] }]), { ...none, account: everything.account, media: everything.media });
+  assert.deepEqual(plan(now, [{ ...green(), changed: ["apps/ios/LukasUITests/CloudWalk.swift"] }]), { ...none, account: everything.account, media: everything.media });
   assert.deepEqual(plan(now, [{ ...green(), changed: ["artifacts/api-server/src/app.ts"] }]), { ...none, server: everything.server });
-  assert.deepEqual(plan(now, [{ ...green(), changed: ["lib/lukas-core/src/a.ts"] }]), { ...none, server: everything.server, account: everything.account });
+  assert.deepEqual(plan(now, [{ ...green(), changed: ["lib/lukas-core/src/a.ts"] }]), { ...none, server: everything.server, account: everything.account, media: everything.media });
   assert.equal(matters("services/cloud/cloud.test.mjs", "HostedTests/testGuest"), false);
   assert.equal(matters(".github/workflows/ios.yml", "HostedTests/testGuest"), false);
   assert.equal(matters(".github/workflows/ios.yml", "DemoTests/testComposerRetapKeepsEditing"), true);

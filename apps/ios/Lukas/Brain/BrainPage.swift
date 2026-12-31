@@ -16,6 +16,8 @@ struct BrainPage: View {
     @State private var area: Brain.Area?
     @State private var searches = false
     @State private var listHeight = BrainList.low
+    /// The list went down by itself because fingers came closer. Then it comes back by itself too.
+    @State private var steppedAside = false
     @State private var cardHeight: CGFloat = 0
 
     private var space: BrainSpace? { app.brain.space }
@@ -24,12 +26,15 @@ struct BrainPage: View {
     var body: some View {
         ZStack {
             if isReady {
-                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen != nil ? cardHeight : showsList ? 230 : 0, isLeaving: isLeaving) {
+                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen != nil ? cardHeight : showsList && listHeight != BrainList.tucked ? 96 : 0, isLeaving: isLeaving) {
                     app.brain.hidesHead = true
                 } arrived: { withAnimation(.smooth(duration: 0.5)) { isInside = true }; if kit == nil { listHeight = .large } } left: {
                     app.brain.hidesHead = false
                     // The small head is back on the page before this one goes.
                     Task { try? await Task.sleep(for: .milliseconds(90)); app.brain.entry = nil }
+                } zoomed: { isClose in
+                    if isClose, listHeight != BrainList.tucked, listHeight != .large { listHeight = BrainList.tucked; steppedAside = true }
+                    if !isClose, steppedAside { listHeight = BrainList.low; steppedAside = false }
                 }
                 .ignoresSafeArea()
                 // The pictures are described by the card and the list.
@@ -50,6 +55,8 @@ struct BrainPage: View {
         .sheet(isPresented: .constant(showsList)) {
             if let space { BrainList(space: space, area: $area, height: $listHeight, searches: $searches) { choose($0) } }
         }
+        // Pulled up by hand, it belongs to the hand again.
+        .onChange(of: listHeight) { _, height in if height != BrainList.tucked { steppedAside = false } }
         .sensoryFeedback(.selection, trigger: chosen)
     }
 
@@ -71,6 +78,11 @@ struct BrainPage: View {
             lowerEnd
         }
         .foregroundStyle(.ink).padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
+        // Title and buttons stay readable whatever shines behind them.
+        .background(alignment: .top) {
+            LinearGradient(colors: [Color(uiColor: UIColor(hex: 0x0A0B09)).opacity(0.86), Color(uiColor: UIColor(hex: 0x0A0B09)).opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 150).ignoresSafeArea().allowsHitTesting(false)
+        }
         .animation(.smooth(duration: 0.4), value: chosen).animation(.smooth(duration: 0.3), value: area)
     }
 
@@ -121,13 +133,16 @@ struct BrainPage: View {
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
+        .background(BrainList.ground, in: .rect(cornerRadius: 28, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.1)) }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
         .accessibilityElement(children: .contain).accessibilityIdentifier("brain-card")
     }
 
     private func round(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 46, height: 46).glass(.circle, interactive: true).contentShape(.circle) }
+        Button(action: run) { Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 46, height: 46)
+            // Not glass: that would have to be calculated anew for every picture of the brain behind it.
+            .background(Color(uiColor: UIColor(hex: 0x24261F)).opacity(0.9), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.14)) }.contentShape(.circle) }
             .buttonStyle(.plain).accessibilityLabel(label)
     }
 
@@ -139,6 +154,7 @@ struct BrainPage: View {
 
     private func choose(_ node: Int?) {
         area = nil
+        steppedAside = false
         listHeight = BrainList.low
         chosen = node
     }
@@ -162,11 +178,13 @@ struct BrainList: View {
     @State private var isSorted = false
     @FocusState private var isTyping: Bool
 
-    static let low = PresentationDetent.height(268)
+    /// Only the handle, the search, and all of it.
+    static let tucked = PresentationDetent.height(20), low = PresentationDetent.height(84)
+    static let ground = Color(uiColor: UIColor(hex: 0x1C1D1A))
 
     var body: some View {
         VStack(spacing: 0) {
-            field.padding(.horizontal, 16).padding(.top, 22)
+            field.padding(.horizontal, 16).padding(.top, 24)
             areas.padding(.vertical, 10)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
@@ -180,6 +198,14 @@ struct BrainList: View {
             .overlay { if isSorted && groups.isEmpty { ContentUnavailableView.search(text: search) } }
         }
         .foregroundStyle(.ink)
+        .opacity(height == Self.tucked ? 0 : 1).accessibilityHidden(height == Self.tucked)
+        .overlay(alignment: .top) {
+            if height == Self.tucked {
+                Button { height = Self.low } label: { Color.clear.frame(maxWidth: .infinity).frame(height: 54).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityLabel(t("Show what Lukas knows", "Zeigen, was Lukas weiß")).accessibilityIdentifier("brain-list-up")
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: height)
         .task(id: Question(search: search, area: area)) {
             // A few letters in a row are one question.
             if isSorted && !search.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
@@ -192,9 +218,9 @@ struct BrainList: View {
         }
         .onChange(of: isTyping) { _, typing in if typing { height = .large } }
         .onChange(of: searches, initial: true) { _, wanted in if wanted { searches = false; height = .large; isTyping = true } }
-        .presentationDetents([Self.low, .medium, .large], selection: $height)
+        .presentationDetents([Self.tucked, Self.low, .medium, .large], selection: $height)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium)).presentationContentInteraction(.resizes)
-        .presentationDragIndicator(.visible).presentationCornerRadius(32).presentationBackground(.ultraThinMaterial)
+        .presentationDragIndicator(.visible).presentationCornerRadius(28).presentationBackground(Self.ground)
         .interactiveDismissDisabled().preferredColorScheme(.dark)
     }
     private struct Question: Equatable { let search: String; let area: Brain.Area? }
@@ -243,7 +269,7 @@ struct BrainList: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
-        .background(.ultraThinMaterial)
+        .background(Self.ground)
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 

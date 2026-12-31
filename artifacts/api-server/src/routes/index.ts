@@ -28,6 +28,7 @@ import promptSuggestionsRouter from "./prompt-suggestions";
 import browserViewRouter from "./browser-view";
 import googleResearchRouter from "./google-research";
 import walletRouter from "./wallet";
+import pushRouter from "./push";
 
 import websiteAnalyticsRouter from "./website-analytics";
 import einrichtungRouter from "./setup-wizard";
@@ -68,6 +69,7 @@ router.use(promptSuggestionsRouter);
 router.use(browserViewRouter);
 router.use(googleResearchRouter);
 router.use(walletRouter);
+router.use(pushRouter);
 router.use(rueckrufRouter);
 router.use(phoneRouter);
 

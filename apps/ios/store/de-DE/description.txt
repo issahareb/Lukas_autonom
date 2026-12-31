@@ -22,6 +22,6 @@ DEINE DATEN
 Die App spricht nur mit deinem Server. Kein Konto bei uns, keine Werbung, keine Auswertung. Welche KI-Anbieter dein Server nutzt, zeigt die App, bevor du die erste Nachricht schreibst. Der Zugangscode liegt im Schlüsselbund deines iPhones.
 
 WAS DU BRAUCHST
-Einen eigenen L.U.K.A.S.-Server. Die Software ist quelloffen (AGPL-3.0) und kostenlos. Für die KI brauchst du einen Zugang bei einem Anbieter deiner Wahl oder ein Modell auf eigener Hardware. Ohne Server zeigt dir die Demo mit erfundenen Daten, wie alles funktioniert.
+Einen eigenen L.U.K.A.S.-Server. Die Serversoftware ist quelloffen (AGPL-3.0) und kostenlos. Für die KI brauchst du einen Zugang bei einem Anbieter deiner Wahl oder ein Modell auf eigener Hardware. Ohne Server zeigt dir die Demo mit erfundenen Daten, wie alles funktioniert.
 
 KI-Antworten können falsch sein. Prüfe Wichtiges nach. Jede Antwort kannst du in der App melden.
