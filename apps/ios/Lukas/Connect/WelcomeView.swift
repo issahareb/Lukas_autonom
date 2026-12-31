@@ -14,7 +14,7 @@ struct WelcomeStage: View {
     private enum Act { case asleep, hello, choices, watching, arriving, landing }
     @State private var scene = Act.asleep
     @State private var headSlot = CGRect.zero
-    @Namespace private var stage
+    private enum Space: Hashable, Sendable { case stage }
     @State private var presentsTimings = false
     @State private var canShowModel = false
     @State private var choicesHeight: CGFloat = 330
@@ -59,7 +59,7 @@ struct WelcomeStage: View {
                 // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.
                 if scene == .hello { Color.clear.contentShape(.rect).onTapGesture { show(.choices) }.accessibilityHidden(true) }
             }
-            .frame(width: size.width, height: size.height).coordinateSpace(name: stage).ignoresSafeArea()
+            .frame(width: size.width, height: size.height).coordinateSpace(name: Space.stage).ignoresSafeArea()
         }
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.onStage)
@@ -209,7 +209,7 @@ struct WelcomeStage: View {
         VStack(spacing: 0) {
             // His place. The head itself is drawn by the stage, so that it can move on from here.
             Color.clear.frame(maxWidth: 260, maxHeight: 260).aspectRatio(1, contentMode: .fit)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(stage)) } action: { slot in
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Space.stage)) } action: { slot in
                     if scene == .choices && !still {
                         withAnimation(.easeInOut(duration: 0.35)) { headSlot = slot }
                     } else { headSlot = slot }
