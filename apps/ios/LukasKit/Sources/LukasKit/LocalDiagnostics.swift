@@ -62,7 +62,14 @@ public final class ReviewCadence {
     private let dateKey = "appReview.attemptedAt"
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
     public func resetSession() { answers = 0 }
-    public func answered() { answers = min(answers + 1, 3) }
+    /// Only a new reply can start a quiet period. Merely returning to a
+    /// conversation or closing a sheet must never schedule a prompt.
+    public func consider(from previous: Int, to current: Int, eligible: Bool) -> Bool {
+        guard eligible, current > previous else { return false }
+        answers = min(answers + 1, 3)
+        return answers == 3
+    }
+
 
     public func claim(version: String, now: Date = Date()) -> Bool {
         guard answers >= 3, !version.isEmpty, defaults.string(forKey: versionKey) != version else { return false }
