@@ -82,7 +82,8 @@ struct StartupReport: View {
         case .built: t("Scene assembled", "Szene aufgebaut")
         case .prepared: t("Preparation completed", "Vorbereitung beendet")
         case .firstRender: t("First 3D frame rendered", "Erstes 3D-Bild berechnet")
-        case .visible: t("Placeholder removed", "Standbild entfernt")
+        case .blending: t("3D handoff started", "3D-Überblendung beginnt")
+        case .visible: t("3D head fully visible", "3D-Kopf vollständig sichtbar")
         }
     }
 

@@ -22,7 +22,7 @@ public enum WelcomePlacement {
 public struct StartupTrace: Sendable {
     public enum Event: String, CaseIterable, Sendable {
         case stateReady, root, firstTick, wake, greeting, choices, settled
-        case load, loaded, unavailable, build, built, prepared, firstRender, visible
+        case load, loaded, unavailable, build, built, prepared, firstRender, blending, visible
     }
 
     public private(set) var marks: [Event: Double] = [:]

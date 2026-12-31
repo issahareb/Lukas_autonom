@@ -16,7 +16,6 @@ struct WelcomeStage: View {
     @State private var headSlot = CGRect.zero
     private enum Space: Hashable, Sendable { case stage }
     @State private var presentsTimings = false
-    @State private var canShowModel = false
     @State private var choicesHeight: CGFloat = 330
     @State private var bubblesOut = false
     @State private var wave = 0
@@ -44,7 +43,7 @@ struct WelcomeStage: View {
                 let head = place(size, floor)
                 Waves(count: wave).frame(width: 10, height: 10).position(head.middle)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: false).position(head.middle)
-                HeadView(expression: expression, plays: true, onStage: true, canShowModel: canShowModel)
+                HeadView(expression: expression, plays: true, onStage: true, greeting: scene == .hello)
                     // Drawn once in its largest size, so growing and shrinking costs nothing.
                     .frame(width: Self.largest(size), height: Self.largest(size)).scaleEffect(head.size / Self.largest(size)).position(head.middle)
                     .opacity(head.isVisible ? 1 : 0)
@@ -102,7 +101,6 @@ struct WelcomeStage: View {
             guard scene == next else { return }
             if next == .hello { probe.mark(.greeting) }
             if next == .choices { probe.mark(.settled) }
-            if next == .choices || next == .watching { canShowModel = true }
         }
         withAnimation(still ? nil : .spring(duration: 0.9, bounce: 0.3).delay(next == .choices ? 0.25 : 0)) { bubblesOut = next == .choices }
     }
@@ -112,7 +110,6 @@ struct WelcomeStage: View {
         if Self.hasIntroduced || still {
             scene = watches ? .watching : .choices
             bubblesOut = !watches
-            canShowModel = true
             return
         }
         Self.hasIntroduced = true
