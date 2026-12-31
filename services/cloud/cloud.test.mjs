@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 import { exportJWK, exportPKCS8, generateKeyPair, createLocalJWKSet, CompactSign, importPKCS8, SignJWT } from "jose";
 import pg from "pg";
 import { bundle, service } from "./build.mjs";
+import "./railway.test.mjs";
 
 const admin = process.env.ADMIN_DATABASE_URL;
 if (!admin) throw Error("ADMIN_DATABASE_URL is required");

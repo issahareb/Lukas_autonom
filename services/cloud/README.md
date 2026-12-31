@@ -90,7 +90,23 @@ request opens that local workspace. It does not confirm a Windows app launch.
 The optional cloud console requires `LUKAS_CLOUD_IDE=on` **and** both computer variables. Use a project
 token limited to the empty computer environment. Keep it out of the app, GitHub, logs and chat. If Apple
 DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a sign-in method first.
-Check that the service actually builds from this repository with `services/cloud/Dockerfile`.
+
+#### Railway service settings
+
+Before connecting the source, set the **Config File** for the hosted service to
+`/services/cloud/railway.json`. Keep the repository root as the build context.
+The [custom config path](https://docs.railway.com/config-as-code#using-a-custom-config-as-code-file)
+is absolute. The Dockerfile path inside the config is relative to that root.
+The default root configuration runs Personal database migrations and must never be used for Cloud.
+
+Check the effective settings before deployment. Use the dedicated Cloud database, no pre-deploy
+command, `services/cloud/Dockerfile`, and `node services/cloud/dist/server.mjs` as the start command.
+Check that the pending changes affect only the intended service. After deployment verify
+`/api/healthz` and the service name `lukas-cloud` at `/api/cloud`. The health check alone cannot
+distinguish the two servers. Run `node --test services/cloud/railway.test.mjs` to check the file
+against the container. This local test cannot verify the selected path in Railway.
+
+#### Account isolation
 
 After sign-in the server derives the account from the session and checks eligibility and budget before each
 operation. A Pro or Max invitation follows the same checks. No machine is created at sign-in. A confirmed
