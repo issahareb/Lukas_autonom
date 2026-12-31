@@ -10,10 +10,10 @@ final class HostedTests: CloudWalk {
     func testAccountFromTheFirstCodeToItsEnd() throws {
         guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
         try start()
-        let email = find(app.buttons["email"])
+        _ = find(app.buttons["email"])
         XCTAssertFalse(app.buttons["google"].exists, "only what the server offers may be shown")
         keep("30-sign-in")
-        email.tap()
+        openEmail()
         let address = find(app.textFields["email-address"])
         address.enter("anna@example.com")
         find(app.buttons["send-code"]).tap()
@@ -141,7 +141,7 @@ final class HostedTests: CloudWalk {
     func testAnInvitationOpensANewLukas() throws {
         guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
         try start()
-        find(app.buttons["email"]).tap()
+        openEmail()
         let address = find(app.textFields["email-address"])
         address.enter("chef@example.com\n")
         let field = find(app.textFields["email-code"])

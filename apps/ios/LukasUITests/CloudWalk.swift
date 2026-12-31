@@ -17,6 +17,16 @@ class CloudWalk: XCTestCase {
         app.launch()
     }
 
+    // The sign-in buttons can appear in the accessibility tree before the
+    // opening animation accepts taps. Wait for the same condition as ServerTests.
+    func openEmail(line: UInt = #line) {
+        let button = find(app.buttons["email"], line: line)
+        let end = Date(timeIntervalSinceNow: 60)
+        while !button.isHittableAtRest, Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(button.isHittableAtRest, "Email button is not ready", line: line)
+        button.tap()
+    }
+
     /// The code of the newest mail. It is taken out, so that nobody reads an old one.
     func code(in mailbox: String, line: UInt = #line) -> String {
         let end = Date.now.addingTimeInterval(60)

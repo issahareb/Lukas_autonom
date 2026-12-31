@@ -240,7 +240,7 @@ export class Toolbox {
   private say(de: string, en: string) { return this.language === "de" ? de : en; }
 
   async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal): Promise<ToolResult> {
-    if (!available(name)) return { ok:false, text:"Tool unavailable" };
+    if (!available(name)) return { ok: false, text: "Unknown tool" };
     const timed = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
     const value = (key: string) => (typeof args?.[key] === "string" ? (args[key] as string).trim() : "");
     try {

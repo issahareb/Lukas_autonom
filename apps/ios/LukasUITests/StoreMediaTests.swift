@@ -12,7 +12,7 @@ final class StoreMediaTests: CloudWalk {
             let fact = de ? "Anna backt gern Brot." : "Anna enjoys baking bread."
             let prefix = "store-" + language + "-"
             try start(language: language)
-            find(app.buttons["email"]).tap()
+            openEmail()
             find(app.textFields["email-address"]).enter("media-\(language)@example.com\n")
             find(app.textFields["email-code"]).enter(code(in: mailbox))
             _ = find(app.buttons["without-ai"])

@@ -26,6 +26,9 @@ export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
 export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => ""; export const notePage = () => {};
+export const walletRpc = () => { throw Error("Unexpected wallet call"); };
+export const needsWalletStamp = () => false;
+export const getTradingStats = () => { throw Error("Unexpected trading call"); };
 export const walletForPlan = async () => ({}); export class WalletError extends Error {} export const useWallet = async () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.

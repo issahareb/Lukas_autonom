@@ -33,6 +33,7 @@ export function decision(value:unknown){
   if(status==="declined" && Object.keys(value).length===1) return {status,number:null};
   if(status==="assigned" && verified===true && typeof number==="string" && /^\+[1-9][0-9]{6,14}$/.test(number)
      && Object.keys(value).length===3) return {status,number};
+  return undefined;
 }
 
 export class PhoneRequests {
