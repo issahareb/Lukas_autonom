@@ -244,7 +244,7 @@ export class Chats {
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
     const view = saving ? { facts: related(facts.rows, text).slice(0, 10), more: 0 } : inView(facts.rows, text), desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: facts.rows, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.

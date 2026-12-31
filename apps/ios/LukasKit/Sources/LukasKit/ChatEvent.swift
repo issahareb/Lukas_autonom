@@ -99,7 +99,13 @@ public struct ChatTurn: Equatable, Sendable {
     public private(set) var failure: String?
     public private(set) var isDone = false
 
-    public init(question: String) { self.question = question }
+    /// Compute once when the turn starts, not on every streamed token.
+    public let reaction: FaceExpression?
+
+    public init(question: String) {
+        self.question = question
+        reaction = FaceExpression.reaction(to: question)
+    }
 
     /// Only then does the message really exist on the server. Before that, the draft must come back.
     public var isSaved: Bool { savedMessageId != nil }
