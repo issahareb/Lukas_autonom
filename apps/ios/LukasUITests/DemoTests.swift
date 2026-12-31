@@ -114,7 +114,12 @@ final class DemoTests: XCTestCase {
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")
-        find(app.buttons["connect"]).tap()
+        let connect = find(app.buttons["connect"])
+        // The welcome page exposes the button before its slide-in accepts taps.
+        let latest = Date(timeIntervalSinceNow: 60)
+        while !connect.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(connect.isHittableAtRest)
+        connect.tap()
         let address = find(app.textFields["address"])
         address.enter("lukas.example.com")
         keep("41-he-watches")
