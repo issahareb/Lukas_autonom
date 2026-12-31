@@ -99,6 +99,20 @@ questions". It survives a deleted app and says nothing about the person. Whoever
 the same conversation. All guests together use at most half of the daily amount of the Free plan. An account
 without a sign-in and without a session is deleted, because nobody can come back to it.
 
+## Learning from a finished task
+
+An identified account can request a private skill preview for the most recent answer. The model judges success and novelty from the meaning of the conversation, corrections and tool outcomes, without a task catalogue, praise list or retry threshold. It must identify evidence in this task and describe the new lesson. Missing or invalid references, an unresolved negative rating on the target, stale previews and malformed decisions fail closed. These checks cannot prove the model interpreted the evidence correctly.
+
+The caller chooses automatic or manual review. Both use a separate metered model request without tools. Identical concurrent requests share a reservation for two minutes. Negative results are cached for a day with a manual retry option. A changed history or rating invalidates the cache. Drafts are valid for 30 minutes. Expired records are swept hourly. The context includes the conversation up to the accepted answer, corrections, ordered tool outcomes, selected settings and redacted excerpts of errors. No raw tool calls, attachments or authorizations are replayed. Filtering cannot guarantee anonymity. Over 500 messages or 64,000 serialized characters the server refuses the task. The workflow output is limited to 2,000 tokens.
+
+For interactive requests a tool-free selector compares a bounded private catalogue with the current and previous request. It can abstain. A valid index is resolved back to the same account and checked for deletion and import permissions before use. The selector has an 80-token output budget and a 3.5-second model timeout. Above 100 candidates or 48,000 serialized characters, use an explicit first line of `/skill Title`. The selectors also assist revisions. Use `ohne Skill` or `without skill` to skip. Scheduled jobs and saving mode omit these hints. Model calls use the existing allowance in production. No weights or tool permissions change.
+
+Saving needs an authenticated confirmation tied to that preview. A revision checks the previous version and revokes existing links. Link and public sharing each need their own confirmation after checking the projected title and steps. Public discovery lists up to 100 templates. Imported copies are independent, private and manual by default. An owner can opt a single copy into automatic matching or withdraw that permission. Deleting a conversation removes linked use records. Saved skills survive independently. Account deletion removes the owner's records. Positive feedback counts are private, deduplicated per reply and reversible. They show correlation with a supplied hint, not proof of causal impact. Add abuse reporting and moderation before enabling public distribution in a release.
+
+## Hosting
+
+For the open self-hosted application, see the [installation guide](../../README.md). To request managed hosting, contact [Hareb Digital](https://hareb.digital/). Existing licenses and notices stay in place. This service exposes an HTTP API and does not require the commercial client's source or signing material.
+
 ## News by e-mail
 
 Somebody who likes Lukas may also want to hear from him: once a month at most, with ideas, news and offers.
@@ -220,17 +234,3 @@ commands and tries to get out of it. The third lets the core of the iPhone app s
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
 the app itself. None of them proves that the real Apple, Google, mail provider and
 Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.
-
-## Learning from a finished task
-
-An identified account can request a private skill preview for the most recent answer. The model judges success and novelty from the meaning of the conversation, corrections and tool outcomes, without a task catalogue, praise list or retry threshold. It must identify evidence in this task and describe the new lesson. Missing or invalid references, an unresolved negative rating on the target, stale previews and malformed decisions fail closed. These checks cannot prove the model interpreted the evidence correctly.
-
-The caller chooses automatic or manual review. Both use a separate metered model request without tools. Identical concurrent requests share a reservation for two minutes. Negative results are cached for a day with a manual retry option. A changed history or rating invalidates the cache. Drafts are valid for 30 minutes. Expired records are swept hourly. The context includes the conversation up to the accepted answer, corrections, ordered tool outcomes, selected settings and redacted excerpts of errors. No raw tool calls, attachments or authorizations are replayed. Filtering cannot guarantee anonymity. Over 500 messages or 64,000 serialized characters the server refuses the task. The workflow output is limited to 2,000 tokens.
-
-For interactive requests a tool-free selector compares a bounded private catalogue with the current and previous request. It can abstain. A valid index is resolved back to the same account and checked for deletion and import permissions before use. The selector has an 80-token output budget and a 3.5-second model timeout. Above 100 candidates or 48,000 serialized characters, use an explicit first line of `/skill Title`. The selectors also assist revisions. Use `ohne Skill` or `without skill` to skip. Scheduled jobs and saving mode omit these hints. Model calls use the existing allowance in production. No weights or tool permissions change.
-
-Saving needs an authenticated confirmation tied to that preview. A revision checks the previous version and revokes existing links. Link and public sharing each need their own confirmation after checking the projected title and steps. Public discovery lists up to 100 templates. Imported copies are independent, private and manual by default. An owner can opt a single copy into automatic matching or withdraw that permission. Deleting a conversation removes linked use records. Saved skills survive independently. Account deletion removes the owner's records. Positive feedback counts are private, deduplicated per reply and reversible. They show correlation with a supplied hint, not proof of causal impact. Add abuse reporting and moderation before enabling public distribution in a release.
-
-## Hosting
-
-For the open self-hosted application, see the [installation guide](../../README.md). To request managed hosting, contact [Hareb Digital](https://hareb.digital/). Existing licenses and notices stay in place. This service exposes an HTTP API and does not require the commercial client's source or signing material.
