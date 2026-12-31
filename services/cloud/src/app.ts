@@ -22,6 +22,7 @@ import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { Invites } from "./invites";
@@ -127,6 +128,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     });
   }
 
+  sharePages(app, pool, limit(90, MINUTE, "skill-view"));
+
   // --- From here on somebody is signed in -------------------------------------------------------
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
@@ -159,6 +162,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { plan, until } = await planOf(pool, who(req), config.grants);
     res.json({ plan: plan.name, title: plan.title, until: until?.toISOString() ?? null });
   });
+  learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
   // --- Getting to know each other -------------------------------------------------------------------
   app.put("/api/cloud/profile", async (req, res) => { await introduce(pool, who(req), Object(req.body)); res.status(204).end(); });
   app.post("/api/cloud/meet/website", limit(12, 60 * MINUTE, "website"), async (req, res) => {
@@ -246,6 +250,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files
         FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
       jobs: await list("SELECT title, instruction, at AS time, days, zone, next_at, created_at FROM jobs WHERE account_id=$1 ORDER BY id"),
+      skills: await list("SELECT title,keywords,items,trace,shared_title,shared_items,imported,automatic,note,scope,saved_at FROM learned_skills WHERE account_id=$1"),
       purchases: await list("SELECT product, expires_at FROM purchases WHERE account_id=$1"),
       news: await list("SELECT email, state, answer, wording, asked_at, confirmed_at, ended_at FROM news_consents WHERE account_id=$1"),
     });

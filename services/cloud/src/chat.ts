@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
@@ -236,6 +237,8 @@ export class Chats {
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
+    const selected = job || saving || signal.aborted ? undefined : await learnedHint(this.pool, account, text,
+      previous ?? "", (owner, prompt, evidence) => this.aside(owner, prompt, evidence));
     let tip = free && hard ? proTip(demand.kind, language) : undefined;
     if (!job && await announce(this.pool, state)) {
       const { resetsAt, lastsUntil } = state.month!;
@@ -251,6 +254,7 @@ export class Chats {
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
     const lesser = (): Way => ({ route: own ? ownRoute(own, "small") : this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
     // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
+    if (selected) messages.splice(messages.length - 1, 0, { role: "user", content: selected.hint });
     let helped = true;
     const offer = (one: Way) => one.pot === "strong" && helped ? withHelpers(direct) : direct;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
@@ -362,6 +366,11 @@ export class Chats {
       if (turn.model) await client.query("UPDATE messages SET modell=$2 WHERE id=(SELECT max(id) FROM messages WHERE conversation_id=$1 AND role='user')", [turn.conversation, JSON.stringify({ modell: turn.model, denktiefe: null, auto: true })]);
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+      // Automatic import consent can change while the provider streams the answer.
+      if (saved && selected && !stopped) await client.query(
+        `INSERT INTO skill_uses(message,skill) SELECT $1,id FROM learned_skills
+         WHERE id=$2 AND account_id=$3 AND (NOT imported OR automatic OR $4::boolean) FOR SHARE`,
+        [saved.id,selected.id,account,selected.explicit]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
@@ -462,7 +471,7 @@ export class Chats {
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
     if (!held) return;
-    const timer = setTimeout(() => controller.abort(), this.brief);
+    const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
       return (await this.measured(turn, held, messages, () => callLukasModel({
         route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
@@ -490,7 +499,10 @@ export class Chats {
       return { micros: 0, pot: way.pot, limited: false, longest, settle: async () => undefined, replace: async (items) => { for (const one of items) await charge(this.pool, turn.account, "own", { ...one, paid: false }); } };
     }
     const { route, pot } = way, { most, expected } = this.cost(way, messages, tools, longest);
-    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    // The selection uses a smaller output than the normal minimum.
+    const reserveFull = turn.conversation === 0 && !tools.length && messages[0]?.content === choose;
+    if (reserveFull) longest = Math.min(80, longest);
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: reserveFull ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
     if (!held) return;
     const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
     return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };

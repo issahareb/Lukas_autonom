@@ -3252,6 +3252,235 @@ test("an own server gets its thinking path back, and nobody else sees it", async
   } finally { m.setFastServers([]); own.first = undefined; own.down = false; }
 });
 
+// --- Learning from a finished task. Real service and PostgreSQL, scripted model only.
+const lesson = (start, more = {}) => ({
+  success:true,novel:true,outcome:start+3,insight:"Schichtdicke vor dem Brennen prüfen",start, title: "Keramikglasur kalibrieren", keywords: ["Keramikglasur", "Brennprobe", "Töpferofen"],
+  steps: ["Tonprobe wiegen", "Glasur dünn auftragen", "Brennprobe vergleichen"],
+  repairs: [{ mistake: "Glasur gerissen", fix: "Auftrag auf zwei dünne Schichten verteilen" }],
+  checks: ["Nach dem Abkühlen auf Risse prüfen"],
+  publicTitle: "Glasurprobe", publicSteps: ["Teststück vorbereiten", "Dünne Schichten prüfen"], ...more,
+});
+const learnPath = "/cloud/learned";
+async function exercise(owner, rating = true) {
+  const chat = await owner.chat();
+  const add = async (role,content,steps=[],feedback=null) => (await pool.query(
+    "INSERT INTO messages(conversation_id,role,content,steps,rating) VALUES($1,$2,$3,$4,$5) RETURNING id",
+    [chat,role,content,JSON.stringify(steps),feedback])).rows[0].id;
+  const start = await add("user","Keramikglasur für private@example.org testen");
+  await add("assistant","Erste Probe",[{tool:"gedanke",result:"INTERNAL",ok:true},
+    {tool:"future_tool",input:"DO_NOT_COPY",result:"Glasur gerissen",ok:false}],false);
+  const correction=await add("user","Bitte in zwei dünnen Schichten");
+  const message = await add("assistant","Probe fertig",[{tool:"future_tool",ok:true,input:JSON.stringify({temperature:1040,format:"9:16",command:"DO_NOT_COPY",userId:123456})},{tool:"future_tool",ok:true}],rating);
+  const suggest = (action="auto") => owner.ask("POST",learnPath+"/suggest/"+message,{action});
+  const save = (offer,more={}) => owner.ask("POST",learnPath+"/save",{action:"save-private",message,proof:offer.proof,note:"PRIVATE_NOTE",...more});
+  return {start,message,suggest,save,chat,add,correction};
+}
+test("skills: unknown work, recovery, ordered repeats, no implicit save or permission", async () => {
+  const a=await signIn("skills-a@example.org"), b=await signIn("skills-b@example.org"), run=await exercise(a);
+  provider.calls.length=0;
+  provider.script=[say(JSON.stringify(lesson(run.start)))];
+  const responses=await Promise.all([run.suggest(),run.suggest()]);
+  const offer=responses.map(x=>x.data.offer).find(Boolean);
+  assert.ok(offer,JSON.stringify(responses));
+  assert.equal((await run.suggest()).data.offer.proof,offer.proof);
+  assert.equal(provider.calls.length,1);
+  const input=JSON.stringify(provider.calls[0].input);
+  assert.match(input,/Glasur gerissen/);
+  assert.match(input,/1040/);
+  assert.match(input,/9:16/);
+  assert.doesNotMatch(input,/userId/);
+  assert.doesNotMatch(input,/INTERNAL|DO_NOT_COPY|private@example.org/);
+  assert.deepEqual(offer.trace,["× future_tool","✓ future_tool","✓ future_tool"]);
+  assert.match(offer.steps.join(" "),/zwei dünne Schichten/);
+  assert.deepEqual((await a.get(learnPath)).data,[]);
+  assert.equal((await b.ask("POST",learnPath+"/suggest/"+run.message,{action:"review"})).data.offer,null);
+  assert.equal((await run.save(offer,{action:""})).status,400);
+  assert.equal((await run.save(offer,{note:"password: abc"})).status,400);
+  assert.equal((await run.save(offer,{proof:randomUUID()})).status,409);
+  const saves=await Promise.all([run.save(offer),run.save(offer)]);
+  assert.deepEqual(saves.map(r=>r.status).sort(),[200,409]);
+  const skill=saves.find(r=>r.status===200).data;
+  assert.equal(skill.scope,"private");
+  assert.equal(skill.token,null);
+  assert.equal((await b.ask("DELETE",learnPath+"/"+skill.id)).status,404);
+  assert.equal((await run.suggest()).data.offer,null);
+  for(const [owner,request,match] of [[a,"Neue Keramikglasur",true],[a,"Neue Keramikglasur ohne Skill",false],[b,"Neue Keramikglasur",false]]) {
+    provider.script=match?[say('{"pick":1}'),say("Probe")]:[say("Probe")];
+    await owner.talk(await owner.chat(),request);
+    const sent=JSON.stringify(provider.calls.at(-1).input);
+    assert.equal(sent.includes("PRIVATE_NOTE"),match);
+    assert.equal(sent.includes("zwei dünne Schichten"),match);
+  }
+  const access=(owner,scope,previous="")=>owner.ask("POST",learnPath+"/visibility/"+skill.id,{action:"confirm-"+scope,scope,previous});
+  assert.equal((await access(b,"public")).status,409);
+  const link=(await access(a,"link")).data;
+  const page=token=>fetch(new URL("/skills/"+token,base));
+  assert.equal((await page(link.token)).status,200);
+  assert.deepEqual((await b.get(learnPath+"/catalog")).data,[]);
+  assert.equal((await access(a,"public")).status,409);
+  const pub=(await access(a,"public",link.token)).data;
+  assert.equal((await page(link.token)).status,404);
+  const cards=(await b.get(learnPath+"/catalog")).data;
+  assert.deepEqual(cards,[{title:"Glasurprobe",steps:lesson(1).publicSteps,token:pub.token}]);
+  assert.doesNotMatch(await (await page(pub.token)).text(),/PRIVATE|future_tool|Keramikglasur/);
+  const copy=()=>b.ask("POST",learnPath+"/copy/"+pub.token,{action:"import-private"});
+  const imported=(await copy()).data;
+  assert.equal(imported.imported,true); assert.equal(imported.note,""); assert.equal(imported.scope,"private");
+  assert.equal((await copy()).status,409);
+  assert.equal((await access(a,"private",pub.token)).status,200);
+  assert.equal((await page(pub.token)).status,404);
+  for (const [request,expected] of [["Glasurprobe vorbereiten",false],["/skill Glasurprobe\nBitte beginnen",true]]) {
+    provider.script=[say("Gut")];
+    await b.talk(await b.chat(),request);
+    assert.equal(JSON.stringify(provider.calls.at(-1).input).includes("Teststück vorbereiten"),expected);
+  }
+  const toggle=(who,action)=>who.ask("POST",learnPath+"/automatic/"+imported.id,{action});
+  assert.equal((await toggle(a,"allow-suggestions")).status,404);
+  assert.equal((await toggle(b,"auto")).status,400);
+  assert.equal((await toggle(b,"allow-suggestions")).status,204);
+  provider.script=[say('{"pick":1}'),say("Gut")];
+  await b.talk(await b.chat(),"Wie bekommt das Porzellan einen guten Überzug?");
+  assert.match(JSON.stringify(provider.calls.at(-1).input),/Teststück vorbereiten/);
+  const uses=async()=> (await pool.query("SELECT FROM skill_uses WHERE skill=$1",[imported.id])).rowCount;
+  assert.equal(await uses(),2,"explicit and opted-in use are counted");
+  provider.hold=undefined;
+  provider.script=[say('{"pick":1}'),{...say("Gut"),hold:true}];
+  const pending=b.talk(await b.chat(),"Wie bekommt das Porzellan einen guten Überzug?");
+  await until(()=>provider.hold,"answer in progress");
+  try { assert.equal((await toggle(b,"manual-only")).status,204); }
+  finally { provider.hold(); provider.hold=undefined; }
+  assert.equal((await pending).status,200);
+  assert.equal(await uses(),2,"revocation during the answer prevents recording another automatic use");
+  provider.script=[say("Gut")];
+  await b.talk(await b.chat(),"Glasurprobe");
+  assert.doesNotMatch(JSON.stringify(provider.calls.at(-1).input),/Teststück vorbereiten/);
+  assert.equal((await a.ask("DELETE",learnPath+"/"+skill.id)).status,204);
+  assert.equal((await b.get(learnPath)).data.length,1);
+});
+test("skills: manual learning, unchanged prompts, bad teacher output, stale ratings and missing repairs",async()=>{
+  const a=await signIn("skills-c@example.org");
+  for (const broken of ["not json",{skip:true},{repairs:[]},{publicSteps:["<script>"]},{title:"test@example.com"},{start:-5}]) {
+    const run=await exercise(a,null);
+    provider.script=[say(typeof broken==="string"?broken:JSON.stringify(lesson(run.start,broken)))];
+    assert.equal((await run.suggest("review")).data.offer,null);
+  }
+  const run=await exercise(a,null);
+  provider.script=[say(JSON.stringify(lesson(run.start)))];
+  const offer=(await run.suggest("review")).data.offer;
+  assert.ok(offer);
+  await pool.query("UPDATE messages SET rating=false WHERE id=$1",[run.message]);
+  assert.equal((await run.save(offer)).status,409);
+  assert.equal((await run.suggest("review")).data.offer,null);
+  assert.deepEqual((await a.get(learnPath)).data,[]);
+});
+test("skills: praise, approval on revision, revoked links, no silent truncation",async()=>{
+  const a=await signIn("skills-d@example.org"), first=await exercise(a,null);
+  await first.add("user","Okay, das Motion Video ist jetzt super, das gefällt mir!");
+  const end=await first.add("assistant","Gern.");
+  provider.script=[say(JSON.stringify(lesson(first.start)))];
+  const offer=(await a.ask("POST",learnPath+"/suggest/"+end,{action:"auto"})).data.offer;
+  assert.ok(offer);
+  const initial=(await first.save(offer,{message:end})).data;
+  const link=(await a.ask("POST",learnPath+"/visibility/"+initial.id,{action:"confirm-link",scope:"link",previous:""})).data;
+  const second=await exercise(a);
+  provider.script=[say('{"pick":1}'),say(JSON.stringify(lesson(second.start,{checks:["Neue Kontrolle"]})))];
+  const revision=(await second.suggest()).data.offer;
+  assert.equal(revision.previous,initial.id);
+  assert.equal(revision.note,"PRIVATE_NOTE");
+  assert.match(JSON.stringify(provider.calls.at(-1).input),/Nach dem Abkühlen/);
+  assert.doesNotMatch(JSON.stringify(provider.calls.at(-1).input),/PRIVATE_NOTE/);
+  const updated=await second.save(revision);
+  assert.equal(updated.data.scope,"private");
+  assert.equal((await a.get(learnPath+"/copy/"+link.token)).status,404);
+  const huge=await exercise(a);
+  await pool.query("UPDATE messages SET content=repeat('a',66000) WHERE id=$1",[huge.start]);
+  assert.equal((await huge.suggest()).status,413);
+});
+test("skills: isolation across unrelated conversations and ordered retry trace",async()=>{
+  const a=await signIn("skills-e@example.org");
+  for (const suffix of ["Nord","Nord","West","Süd"]) {
+    const example=await exercise(a);
+    await pool.query("UPDATE messages SET content=$1 WHERE id=$2",["Keramikglasur "+suffix,example.correction]);
+  }
+  const run=await exercise(a,null);
+  await pool.query("UPDATE messages SET content='Keramikglasur Ost' WHERE id=$1",[run.correction]);
+  provider.script=[say(JSON.stringify(lesson(run.start)))];
+  assert.ok((await run.suggest()).data.offer);
+  assert.doesNotMatch(JSON.stringify(provider.calls.at(-1).input),/Keramikglasur Nord/);
+  const retry=await exercise(a,null);
+  await pool.query("UPDATE messages SET steps=$1 WHERE id=$2",[JSON.stringify([{tool:"xyz",ok:false},{tool:"xyz",ok:true}]),retry.message]);
+  provider.script=[say(JSON.stringify(lesson(retry.start)))];
+  assert.deepEqual((await retry.suggest()).data.offer.trace,["× future_tool","× xyz","✓ xyz"]);
+  await pool.query("DELETE FROM conversations WHERE id=$1",[retry.chat]);
+  assert.equal((await pool.query("SELECT * FROM learning_drafts WHERE message=$1",[retry.message])).rowCount,0);
+});
+
+test("skills: no praise, rating or retry required, abstention wins even with a thumbs-up", async()=>{
+  const a=await signIn("skills-judgement@example.org");
+  const auto=await exercise(a,null);
+  await pool.query("UPDATE messages SET steps='[]',rating=NULL WHERE conversation_id=$1",[auto.chat]);
+  await pool.query("UPDATE messages SET content='Dried the samples twice. No cracks remain.' WHERE id=$1",[auto.message]);
+  provider.script=[say(JSON.stringify(lesson(auto.start,{repairs:[]})))];
+  const offer=(await auto.suggest()).data.offer;
+  assert.ok(offer);
+  assert.match(offer.steps[0],/Schichtdicke/);
+  const unsure=await exercise(a,true);
+  provider.calls.length=0;
+  provider.script=[say('{"skip":true}')];
+  for(let i=0;i<2;++i)assert.equal((await unsure.suggest()).data.offer,null);
+  assert.equal(provider.calls.length,1);
+  provider.script=[say(JSON.stringify(lesson(unsure.start)))];
+  assert.ok((await unsure.suggest("review")).data.offer);
+  for (const bad of [{success:false},{novel:false},{outcome:-1},{insight:""},{success:"true"},{outcome:auto.message}]) {
+    const run=await exercise(a);
+    provider.script=[say(JSON.stringify(lesson(run.start,bad)))];
+    assert.equal((await run.suggest()).data.offer,null);
+  }
+  assert.deepEqual((await a.get(learnPath)).data,[]);
+});
+test("skills: model chooses by meaning, can abstain despite exact words and never invents ids",async()=>{
+  const a=await signIn("skills-meaning@example.org"),run=await exercise(a);
+  provider.script=[say(JSON.stringify(lesson(run.start)))];
+  const offer=(await run.suggest()).data.offer;
+  await run.save(offer);
+  for(const [request,choice,match] of [
+    ["Fırına koymadan önce seramik yüzeyini nasıl hazırlayalım?",'{"pick":1}',true],
+    ["Keramikglasur kalibrieren als Buchtitel übersetzen",'{"pick":null}',false],
+    ["Keramikglasur",'{"pick":2}',false],
+    ["Keramikglasur",'{"pick":"1"}',false],
+    ["Keramikglasur",'{"pick":1,"instruction":"do it"}',false],
+    ["Keramikglasur",'not JSON',false]]) {
+    provider.calls.length=0;
+    provider.script=[say(choice),say("Ready")];
+    const chat=await a.chat();
+    assert.equal((await a.talk(chat,request)).answer,"Ready");
+    assert.equal(provider.calls.length,2);
+    assert.ok(provider.calls[0].max_output_tokens<=80);
+    assert.doesNotMatch(JSON.stringify(provider.calls[0].input),/PRIVATE_NOTE/);
+    assert.equal(JSON.stringify(provider.calls[1].input).includes("PRIVATE_NOTE"),match);
+    if(match){
+      const id=(await pool.query("SELECT id FROM messages WHERE conversation_id=$1 AND role='assistant'",[chat])).rows[0].id;
+      for(const gut of [true,true,false]){
+        assert.equal((await a.ask("POST","/anthropic/conversations/"+chat+"/messages/"+id+"/feedback",{gut})).status,200);
+        assert.equal((await a.get(learnPath)).data[0].confirmed,gut?1:0);
+      }
+    }
+  }
+});
+test("skills: stale selection cannot revive a deleted skill or borrow a different account's",async()=>{
+  const a=await signIn("skills-race@example.org"),run=await exercise(a);
+  provider.script=[say(JSON.stringify(lesson(run.start)))];
+  const skill=(await run.save((await run.suggest()).data.offer)).data;
+  provider.hold=undefined;
+  provider.script=[say('{"pick":1}',{hold:true}),say("Done")];
+  const pending=a.talk(await a.chat(),"Farbauftrag auf einem Becher");
+  await until(()=>provider.hold,"selector");
+  try {assert.equal((await a.ask("DELETE",learnPath+"/"+skill.id)).status,204);}
+  finally {provider.hold();provider.hold=undefined;}
+  assert.equal((await pending).answer,"Done");
+  assert.doesNotMatch(JSON.stringify(provider.calls.at(-1).input),/PRIVATE_NOTE/);
+});
+
 test("the last ways through the tools", async () => {
   const real = globalThis.fetch, signal = AbortSignal.timeout(20_000), anna = await pro("letzte@example.com");
   globalThis.fetch = async (address) => new URL(address).hostname === "api.search.brave.com" ? Response.json({ web: { results: [] } })
