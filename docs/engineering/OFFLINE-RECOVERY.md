@@ -145,3 +145,28 @@ key and a plaintext Personal dump. Never put real data in it or run the
 verification phase on third-party files. A database dump can execute SQL.
 This tests recovery to inspection only. It excludes external volume contents,
 independent key escrow, live provider reconciliation and traffic cutover.
+
+## Independent inspection of a held copy
+
+Before an authorized drill, agree on the maximum snapshot age and time to
+inspection. Record a private baseline from the same consistent backup point
+with writes quiesced. Save a JSON object containing snapshot (UUID), users,
+documents and events (integer row totals), snapshotAt and startedAt (UTC
+ISO timestamps including milliseconds, ending in Z). Keep this separately
+from the archive and the restore receipt. Missing baseline means hold.
+Use synthetic records for rehearsal. A real copy needs operator approval,
+an isolated host with outbound delivery blocked and an approved deletion date.
+
+Save the JSON output from recover-offline in a private file. From a separate
+clean process without app credentials or DATABASE_URL, set RECOVERY_REVIEW_URL
+to the numeric loopback PostgreSQL URL of that exact quarantined copy, with
+a dedicated read-only role that can inspect the four relevant tables. Use
+the postgresql scheme without query parameters. Run from the repository root
+
+    node services/enterprise/recovery-review.mjs receipt.json baseline.json
+
+The summary omits names, identifiers and counts. Keep it with the sign-off,
+archive digest and reviewer notes. It measures elapsed time through inspection,
+not service restoration or actual data loss. Compare with the agreed objectives.
+Complete the access, action and rollback review above before any cutover.
+No copy is promoted, released or removed by this reader.
