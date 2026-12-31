@@ -10,9 +10,9 @@ struct ColourPage: View {
     @State private var calm: Task<Void, Never>?
 
     /// The dashboard offers the same ones (accent-setting.tsx).
-    private static var choices: [(hex: UInt32, name: String)] {
-        [(Accent.iceHex, t("Ice blue", "Eisblau")), (0xA8E6C3, t("Mint", "Mint")), (0xC8F04A, t("Lime", "Limette")), (0xFFD27A, t("Honey", "Honig")),
-         (0xFF9E8A, t("Coral", "Koralle")), (0xFFB0D0, t("Rose", "Rose")), (0xCDB4FF, t("Lilac", "Flieder")), (0xF2F2EE, t("White", "Weiß"))]
+    private static var choices: [(icon: Accent.Icon, name: String)] {
+        [(.lime, t("Lime", "Limette")), (.ice, t("Ice blue", "Eisblau")), (.mint, t("Mint", "Mint")), (.honey, t("Honey", "Honig")),
+         (.coral, t("Coral", "Koralle")), (.rose, t("Rose", "Rose")), (.lilac, t("Lilac", "Flieder")), (.white, t("White", "Weiß"))]
     }
 
     var body: some View {
@@ -22,11 +22,19 @@ struct ColourPage: View {
                     .padding(.vertical, 26).frame(maxWidth: .infinity)
                     .background(Color.stage, in: .rect(cornerRadius: 32, style: .continuous))
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
-                    ForEach(Self.choices, id: \.hex) { choice in tile(choice.hex, choice.name) }
+                    ForEach(Self.choices, id: \.icon) { choice in tile(choice.icon.hex, choice.name) }
                 }
                 ColorPicker(t("Your own colour", "Eigene Farbe"), selection: own, supportsOpacity: false)
                     .fontWeight(.medium).padding(.horizontal, 18).frame(minHeight: 56)
                     .background(Color.sunken, in: .rect(cornerRadius: 22, style: .continuous))
+                if app.iconChangeFailed {
+                    Button(t("Retry changing the app icon", "App-Symbol erneut ändern")) {
+                        Task { await app.syncIcon() }
+                    }
+                } else if UIApplication.shared.supportsAlternateIcons {
+                    Text(t("The app icon follows your colour. Custom colours use the nearest icon.", "Das App-Symbol übernimmt deine Farbe. Bei eigenen Farben nutzt es den ähnlichsten Farbton."))
+                        .font(.footnote).foregroundStyle(.muted).multilineTextAlignment(.center)
+                }
                 Text(app.isHosted || app.isDemo
                      ? t("Very dark colours are lightened so that his eyes stay visible. The choice is kept on this iPhone.", "Sehr dunkle Farben werden aufgehellt, damit seine Augen sichtbar bleiben. Die Wahl bleibt auf diesem iPhone.")
                      : t("Very dark colours are lightened so that his eyes stay visible. Your dashboard takes on the colour too.", "Sehr dunkle Farben werden aufgehellt, damit seine Augen sichtbar bleiben. Dein Dashboard übernimmt die Farbe."))

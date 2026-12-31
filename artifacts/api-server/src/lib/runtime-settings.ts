@@ -30,7 +30,7 @@ export const HEARTBEAT_STANDARD = 270;
 export const HEARTBEAT_MIN = 10;
 export const HEARTBEAT_MAX = 24 * 60;
 export const IDLE_INTERVAL_MAX = 7 * 24 * 60;
-export const COLOUR_STANDARD = "#a9c4ff";
+export const COLOUR_STANDARD = "#c8f04a";
 export const isColour = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
 const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premium: "fragen", farbe: COLOUR_STANDARD };

@@ -8,7 +8,7 @@ import SwiftUI
 @Observable final class Look: @unchecked Sendable {
     static let shared = Look()
     // Written on the main thread only.
-    private(set) var accent = Accent.ice
+    private(set) var accent = Accent(Accent.limeHex)
     @MainActor func wear(_ hex: UInt32) { let new = Accent(hex); if new != accent { accent = new } }
 }
 
@@ -24,7 +24,7 @@ extension Color {
     static let ink = Color(0x1D1E1B, 0xECEBE3)
     static let muted = Color(0x575950, 0xA8AA9C)
     static let line = Color(0xE3E4DB, 0x33362E)
-    /// The light of his eyes: ice blue, straight across the colour wheel from the cream of his shell, or the colour somebody chose for him.
+    /// The light of his eyes: lime or the colour somebody chose for him.
     static var glow: Color { Color(worn.glow, worn.glow) }
     static var glowSoft: Color { Color(worn.soft, worn.darkSoft) }
     static let onGlow = Color(0x1D1E1B, 0x14161B)

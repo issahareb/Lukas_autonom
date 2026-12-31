@@ -5922,7 +5922,7 @@ components:
           type: integer
         accent:
           type: string
-          description: The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".
+          description: The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a".
       required:
         - mood
         - energy

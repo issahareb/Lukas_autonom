@@ -5,13 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { AccentSetting } from "./accent-setting";
 import cases from "@/lib/accent-cases.json";
-import { accentOf, applyAccent, contrast, ICE, savedAccent } from "@/lib/accent";
+import { accentOf, applyAccent, contrast, ICE, LIME, savedAccent } from "@/lib/accent";
 import { serverMock } from "@/test/mock-server";
 import { LanguageProvider } from "@/lib/i18n";
 
 const sheet = () => document.getElementById("lukas-accent")?.textContent ?? "";
 const show = () => render(<LanguageProvider start="en"><AccentSetting /></LanguageProvider>);
-afterEach(() => applyAccent(ICE));
+afterEach(() => applyAccent(LIME));
 
 describe("One colour becomes everything that is Lukas", () => {
   it("does the same sums as the app", () => {
@@ -30,14 +30,17 @@ describe("One colour becomes everything that is Lukas", () => {
   });
 
   it("takes only colours and remembers the choice for the next visit", () => {
+    applyAccent(ICE);
+    expect(savedAccent()).toBe(ICE);
+    expect(sheet()).toContain("--hd-glow:#a9c4ff");
     applyAccent("#FF9E8A");
     expect(savedAccent()).toBe("#ff9e8a");
     expect(sheet()).toContain("--hd-glow:#ff9e8a");
     applyAccent("red;}body{display:none");
-    expect(savedAccent()).toBe(ICE);
+    expect(savedAccent()).toBe(LIME);
     expect(sheet()).toBe("");
     localStorage.setItem("lukas_farbe", "url(x)");
-    expect(savedAccent()).toBe(ICE);
+    expect(savedAccent()).toBe(LIME);
   });
 });
 
@@ -45,7 +48,7 @@ describe("Choosing his colour", () => {
   it("shows a tapped colour at once and saves it", async () => {
     const calls = serverMock((r) => (r.pfad === "/lukas/betrieb" ? { body: {} } : undefined));
     show();
-    expect(screen.getByRole("button", { name: "Ice blue" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Lime" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(screen.getByRole("button", { name: "Coral" }));
     expect(sheet()).toContain("--hd-glow:#ff9e8a");
     expect(screen.getByRole("button", { name: "Coral" })).toHaveAttribute("aria-pressed", "true");
@@ -68,7 +71,7 @@ describe("Choosing his colour", () => {
     show();
     await userEvent.click(screen.getByRole("button", { name: "Mint" }));
     expect(await screen.findByText(/Nope|failed/i)).toBeInTheDocument();
-    expect(savedAccent()).toBe(ICE);
-    expect(screen.getByRole("button", { name: "Ice blue" })).toHaveAttribute("aria-pressed", "true");
+    expect(savedAccent()).toBe(LIME);
+    expect(screen.getByRole("button", { name: "Lime" })).toHaveAttribute("aria-pressed", "true");
   });
 });

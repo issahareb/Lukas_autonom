@@ -12,7 +12,8 @@ public struct Accent: Equatable, Sendable, Codable {
     public var darkSoft, darkText, darkStage, darkStageBright, darkStageDeep: UInt32
 
     public static let iceHex: UInt32 = 0xA9C4FF
-    /// Drawn by hand, so whoever never chose a colour sees no difference.
+    public static let limeHex: UInt32 = 0xC8F04A
+    /// The original blue artwork is also available as an explicit choice.
     public static let ice = Accent(glow: iceHex, soft: 0xEAF0FF, text: 0x3A5BC7, stage: 0xD6E2FF, stageBright: 0xF4F7FF, stageDeep: 0xB9CEFF,
                                    darkSoft: 0x232A3B, darkText: 0xB4CBFF, darkStage: 0x222A3E, darkStageBright: 0x3A4766, darkStageDeep: 0x171C2A)
 
@@ -107,4 +108,41 @@ public struct Accent: Equatable, Sendable, Codable {
         }
     }
     private static func bytes(_ hex: UInt32) -> [Double] { [16, 8, 0].map { Double(hex >> UInt32($0) & 0xFF) } }
+}
+
+extension Accent {
+    /// iOS accepts only icon names compiled into the app. A nil name restores the primary icon.
+    public enum Icon: String, CaseIterable, Sendable {
+        case lime = "AppIcon", ice = "AppIconIce", mint = "AppIconMint", honey = "AppIconHoney"
+        case coral = "AppIconCoral", rose = "AppIconRose", lilac = "AppIconLilac", white = "AppIconWhite"
+
+        public var alternateName: String? { self == .lime ? nil : rawValue }
+
+        public var hex: UInt32 {
+            switch self {
+            case .lime: Accent.limeHex
+            case .ice: Accent.iceHex
+            case .mint: 0xA8E6C3
+            case .honey: 0xFFD27A
+            case .coral: 0xFF9E8A
+            case .rose: 0xFFB0D0
+            case .lilac: 0xCDB4FF
+            case .white: 0xF2F2EE
+            }
+        }
+
+        public static func matching(_ hex: UInt32) -> Self {
+            if let exact = allCases.first(where: { $0.hex == hex }) { return exact }
+            // Compare the visible eye colours in OKLab, including across the hue boundary.
+            let (l, c, h) = Accent.seen(Accent(hex).glow)
+            if c < 0.02 { return .white }
+            func distance(_ icon: Self) -> Double {
+                let (light, chroma, hue) = Accent.seen(icon.hex)
+                let dx = c * cos(h) - chroma * cos(hue)
+                let dy = c * sin(h) - chroma * sin(hue)
+                return (l - light) * (l - light) + dx * dx + dy * dy
+            }
+            return allCases.min { distance($0) < distance($1) } ?? .lime
+        }
+    }
 }

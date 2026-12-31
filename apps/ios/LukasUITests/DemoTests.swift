@@ -366,9 +366,13 @@ final class DemoTests: XCTestCase {
         scrollTo(row)
         row.tap()
         let coral = find(app.buttons["colour-" + t("Coral", "Koralle")])
-        XCTAssertTrue(app.buttons["colour-" + t("Ice blue", "Eisblau")].isSelected)
+        XCTAssertTrue(app.buttons["colour-" + t("Lime", "Limette")].isSelected)
+        XCTAssertFalse(app.buttons["colour-" + t("Ice blue", "Eisblau")].isSelected)
         coral.tap()
         XCTAssertTrue(coral.isSelected)
+        // iOS can confirm the icon change before the screenshot.
+        let confirmation = app.alerts.buttons["OK"]
+        if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
         keep("17-colour")
         app.navigationBars.buttons.firstMatch.tap()
         _ = find(row)
@@ -385,6 +389,10 @@ final class DemoTests: XCTestCase {
         scrollTo(again)
         again.tap()
         XCTAssertTrue(find(app.buttons["colour-" + t("Coral", "Koralle")]).isSelected)
+        let lime = find(app.buttons["colour-" + t("Lime", "Limette")])
+        lime.tap()
+        XCTAssertTrue(lime.isSelected)
+        if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
     }
 
     /// The side bar: conversations by age, search, settings, and home leads to a new chat.
