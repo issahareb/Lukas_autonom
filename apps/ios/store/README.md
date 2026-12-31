@@ -83,7 +83,7 @@ model, never a private Lukas. Fill in address and code only in App Store Connect
 ## Before the app gets accounts
 
 The app starts with signing in. Before such a build goes to testers or to the App Store, the following must
-be true.
+be true. Uploads check the host, sign-in, computer plans and IDE of the hosted Lukas before signing, and the host in the archive before upload. For an intentional local build without that check, run the upload script outside GitHub Actions with `LUKAS_PERSONAL_ONLY=1` and no `LUKAS_CLOUD`.
 
 **Set up once**
 

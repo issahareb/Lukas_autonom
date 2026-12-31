@@ -42,6 +42,7 @@ final class AppState {
         return try? ServerAddress(name)
     }()
 
+    private(set) var workbench = Workbench()
     private(set) var service: (any LukasService)?
     private(set) var address: ServerAddress?
     private(set) var inbox: InboxModel?
@@ -289,6 +290,7 @@ final class AppState {
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
         reviewCadence.resetSession()
+        workbench = Workbench()
         self.service = service
         self.address = address
         self.cloud = cloud
@@ -324,6 +326,7 @@ final class AppState {
     func forget() {
         diagnostics.enable(false)
         reviewCadence.resetSession()
+        workbench = Workbench()
         chat?.close()
         brain.forget()
         Keychain.delete()

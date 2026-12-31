@@ -43,6 +43,7 @@ export type Config = {
   premiumModels: string[];
   braveKey?: string;
   /** Where the computers of the paying accounts run: a Railway environment for them alone, and a token that is only valid there. */
+  ide?: boolean;
   computers?: { token: string; environment: string; region: string };
 };
 
@@ -116,6 +117,7 @@ export function readConfig(env: Env = process.env): Config {
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
+    ...(text("LUKAS_CLOUD_IDE") === "on" ? { ide: true } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),
   };
 }

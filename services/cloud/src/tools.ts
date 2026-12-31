@@ -59,7 +59,7 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ];
 /** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
-const COMPUTER_MINUTE = 4_000;
+export const COMPUTER_MINUTE = 4_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;

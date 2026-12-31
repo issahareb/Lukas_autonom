@@ -205,6 +205,7 @@ const ASIDE = 5;
 /** So many small helpers of one answer work at the same time (chat.ts). */
 export const HELPERS = 3;
 export type Wanted = {
+  requiresComputer?: boolean;
   model: string; pot: Exclude<Pot, "reserve">; background?: boolean;
   /** What it is expected to cost, and what it can cost at most. Without `most` the price is fixed. */
   micros: number; most?: number;
@@ -233,6 +234,7 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
     const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     if (!person || person.stopped) throw new Halted("Stopped");
     const { plan, left, saving, quota } = await standing(client, account, grants, true);
+    if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
     const pot: Pot = saving && item.pot === "instant" ? "reserve" : item.pot;
     let room = item.background ? Math.min(left[item.pot], left.background) : left[pot];
     if (plan.name === "free" && !item.free) {

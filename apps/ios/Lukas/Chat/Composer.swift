@@ -16,6 +16,7 @@ struct Composer: View {
     @State private var picksModel = false
     @State private var media: MediaLink?
     @State private var searches = false
+    @State private var showsWorkbench = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
     @State private var takesPhoto = false
@@ -75,6 +76,7 @@ struct Composer: View {
         .sheet(isPresented: $searches) {
             GoogleSheet(service: chat.service, text: chat.draft.isEmpty ? chat.messages.last { $0.role == .user }?.content ?? "" : chat.draft)
         }
+        .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
@@ -111,11 +113,12 @@ struct Composer: View {
             Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
             Divider()
             Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
+            Button { showsWorkbench = true } label: { Label(t("Workspace", "Arbeitsplatz"), systemImage: "laptopcomputer") }.accessibilityIdentifier("workspace")
         } label: {
             Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
         }
         .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
-        .accessibilityLabel(t("Add a file or search with Google", "Datei anhängen oder mit Google suchen")).accessibilityIdentifier("add")
+        .accessibilityLabel(t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen")).accessibilityIdentifier("add")
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
@@ -128,6 +131,11 @@ struct Composer: View {
         if chat.canWait { return chat.wait() }
         if chat.isBusy { return chat.stop() }
         hasFocus = false
+        if chat.pending.isEmpty, chat.about == nil, !chat.isUploading, EditorIntent.opens(chat.draft) {
+            chat.draft = ""
+            showsWorkbench = true
+            return
+        }
         if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
     }
 
