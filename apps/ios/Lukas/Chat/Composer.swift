@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
+import VisionKit
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -20,6 +21,8 @@ struct Composer: View {
     @State private var picksPhotos = false
     @State private var picksFiles = false
     @State private var spokenChat = false
+    @State private var scansPages = false
+    @State private var scanFailed = false
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
@@ -85,6 +88,15 @@ struct Composer: View {
         .fullScreenCover(isPresented: $spokenChat) {
             SpokenChatPage(chat: chat).environment(app)
         }
+        .fullScreenCover(isPresented: $scansPages) {
+            PageScanner { result in
+                scansPages = false
+                guard let result else { return }
+                guard let data = try? result.get(), app.chat === chat, chat.pending.count < 5, !chat.isBusy, !chat.isUploading else { scanFailed = true; return }
+                Task { await upload([FileToSend(name: "Scan.pdf", mimeType: "application/pdf", data: data)]) }
+            }.ignoresSafeArea()
+        }
+        .alert(t("Scan unavailable. Try fewer pages.", "Scan nicht möglich. Versuche es mit weniger Seiten."), isPresented: $scanFailed) {}
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
         .alert(t("Photo omitted. Could not remove metadata.", "Foto ausgelassen. Metadaten konnten nicht entfernt werden."), isPresented: $photoFailed) {}
@@ -126,6 +138,9 @@ struct Composer: View {
                 Button { hasFocus = false; spokenChat = true } label: {
                     Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
                 }.accessibilityIdentifier("spoken-chat")
+            }
+            if VNDocumentCameraViewController.isSupported {
+                Button { scansPages = true } label: { Label(t("Scan to PDF", "Als PDF scannen"), systemImage: "doc.viewfinder") }
             }
             Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {

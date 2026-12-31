@@ -155,6 +155,8 @@ struct NoticeQuote: View {
 
 /// Pictures as pictures, everything else as a card with its name.
 struct FilesView: View {
+    @Environment(AppState.self) private var app
+    @State private var editing: ChatFile?
     let files: [ChatFile]
     let service: any LukasService
     let open: (ChatFile) -> Void
@@ -164,9 +166,17 @@ struct FilesView: View {
         if !files.isEmpty {
             VStack(alignment: alignment, spacing: 8) {
                 ForEach(files) { file in
+                    if file.isImage {
+                        Button { editing = file } label: {
+                            Label(t("Edit area", "Bereich bearbeiten"), systemImage: "crop").font(.footnote)
+                        }.buttonStyle(.bordered)
+                    }
                     Button { open(file) } label: { FileTile(file: file, service: service) }
                         .buttonStyle(.plain).accessibilityLabel(t("Open \(file.filename)", "\(file.filename) öffnen"))
                 }
+            }
+            .sheet(item: $editing) { image in
+                if let chat = app.chat { AreaEditor(file: image, chat: chat).environment(app) }
             }
         }
     }

@@ -81,6 +81,13 @@ private struct ChartedView: View {
             if !one.title.isEmpty { Text(one.title).font(.headline).accessibilityAddTraits(.isHeader) }
             if !isSingle { legend }
             if isRows { rows } else { plot }
+            if let index = place, one.labels.indices.contains(index) {
+                ForEach(Array(one.series.enumerated()), id: \.offset) { _, series in
+                    if let url = series.source(at:index), let host = url.host {
+                        Link(destination:url) { Label(series.name + " · " + host, systemImage:"link").font(.footnote) }
+                    }
+                }
+            }
             DisclosureGroup(isExpanded: $showsNumbers) { numbers } label: { Text(t("Show the numbers", "Zahlen anzeigen")).font(.footnote).foregroundStyle(.muted) }
                 .tint(.muted)
         }
@@ -120,7 +127,11 @@ private struct ChartedView: View {
                     }
                     .frame(height: 10)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { selected = String(place) }
+                .background(selected == String(place) ? Color.sunken : Color.clear)
                 .accessibilityElement(children: .combine)
+                .accessibilityAction { selected = String(place) }
             }
         }
     }
@@ -196,7 +207,9 @@ private struct ChartedView: View {
                 ForEach(Array(one.labels.enumerated()), id: \.offset) { place, label in
                     GridRow {
                         Text(label).gridColumnAlignment(.leading)
-                        ForEach(Array(one.series.enumerated()), id: \.offset) { _, series in Text(amount(series.values[place], one.unit)).monospacedDigit() }
+                        ForEach(Array(one.series.enumerated()), id: \.offset) { _, series in
+                            if let url = series.source(at:place) { Link(amount(series.values[place],one.unit) + " ↗",destination:url) }
+                            else { Text(amount(series.values[place],one.unit)).monospacedDigit() } }
                     }
                 }
             }
