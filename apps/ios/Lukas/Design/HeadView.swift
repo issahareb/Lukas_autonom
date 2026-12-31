@@ -7,6 +7,10 @@ import SceneKit
 import SceneKit.ModelIO
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var chatReaction: FaceExpression? = nil
+}
+
 /// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
 /// from one expression to the next. Large heads turn with the finger and do something else at every tap.
 struct HeadView: View {
@@ -17,9 +21,11 @@ struct HeadView: View {
     var voice: VoiceModel?
     @State private var model: HeadModel?
     @State private var isDrawn = false
+    @Environment(\.chatReaction) private var chatReaction
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let expression = chatReaction ?? self.expression
         let accent = Look.shared.accent
         ZStack {
             if !isDrawn {
@@ -214,12 +220,14 @@ private struct HeadScene: UIViewRepresentable {
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
         model.wear(accent, animated: false)
+        context.coordinator.roundEyes = context.environment.chatReaction == .sad
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         context.coordinator.talk(voice)
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         model.wear(accent, animated: !still)
+        context.coordinator.roundEyes = context.environment.chatReaction == .sad
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
         context.coordinator.talk(voice)
     }
@@ -237,6 +245,7 @@ private struct HeadScene: UIViewRepresentable {
     private let body: SCNNode
     private let parts: [Part]
     private var gaze = SIMD2(0.0, 0.0)
+    var roundEyes = false
     private var isBlinking = false
     /// What he did at the last taps, and when.
     private var played: [String] = []
@@ -354,11 +363,43 @@ private struct HeadScene: UIViewRepresentable {
         for (side, form, size) in [("Left", forms.left, eyes.left), ("Right", forms.right, eyes.right)] {
             visible.insert((lids && form == .eye ? .lid : form).rawValue + side)
             guard let eye = part("Eye" + side) else { continue }
-            eye.scale.y = Float(size * open)
+            let tender = roundEyes && expression == .sad
+            eye.scale.y = Float((tender ? 1.03 : size) * open)
             // What gets lower gets wider, like something soft.
-            eye.scale.x = Float(1 + 0.12 * (1 - open))
+            eye.scale.x = Float((tender ? 1.34 : 1) + 0.12 * (1 - open))
+            if tender {
+                catchlights(on: eye).opacity = 1
+            } else {
+                eye.childNode(withName: "Catchlights", recursively: false)?.opacity = 0
+            }
         }
         for part in parts { part.node.opacity = visible.contains(part.name) ? 1 : 0 }
+    }
+
+    /// Fit a round pupil and two reflections to the model's eye. All three move and blink
+    /// with the eye. Each scene owns these nodes, so another chat cannot inherit the expression.
+    private func catchlights(on eye: SCNNode) -> SCNNode {
+        if let made = eye.childNode(withName: "Catchlights", recursively: false) { return made }
+        let box = eye.boundingBox, width = box.max.x - box.min.x
+        let group = SCNNode()
+        group.name = "Catchlights"
+        group.position = SCNVector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z)
+        func spot(_ radius: Float, _ x: Float, _ y: Float, _ z: Float, _ color: UIColor) {
+            let shape = SCNSphere(radius: CGFloat(radius * width))
+            let surface = SCNMaterial()
+            surface.lightingModel = .constant
+            surface.diffuse.contents = color
+            shape.materials = [surface]
+            let dot = SCNNode(geometry: shape)
+            dot.scale = SCNVector3(1, 1.27, 0.08)
+            dot.position = SCNVector3(x * width, y * width, z * width)
+            group.addChildNode(dot)
+        }
+        spot(0.39, 0, 0.04, 0.01, UIColor(hex: 0x101C31))
+        spot(0.14, -0.13, 0.23, 0.05, .white)
+        spot(0.065, 0.17, -0.12, 0.05, .white)
+        eye.addChildNode(group)
+        return group
     }
 
     private func part(_ name: String) -> SCNNode? { parts.first { $0.name == name }?.node }

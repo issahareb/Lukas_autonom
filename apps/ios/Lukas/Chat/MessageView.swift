@@ -36,6 +36,12 @@ struct MessageView: View {
             }
             action(chat.ratings[message.id] == false ? "hand.thumbsdown.fill" : "hand.thumbsdown", t("Report a bad answer", "Schlechte Antwort melden"), run: report)
             Spacer()
+            // Keep the reaction visible after fast answers, without a scene per history item.
+            if chat.turn == nil, chat.messages.last?.id == message.id, message.role == .assistant,
+               let previous = chat.messages.dropLast().last, previous.role == .user, previous.noticeId == nil,
+               let face = FaceExpression.reaction(to: previous.content) {
+                HeadView().environment(\.chatReaction, face).frame(width: 36, height: 36).allowsHitTesting(false)
+            }
         }
         // The first sign stands exactly below the text.
         .foregroundStyle(.muted).padding(.leading, -10)
@@ -214,6 +220,7 @@ struct TurnView: View {
                     Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
                 }
                 .accessibilityElement(children: .combine)
+                .environment(\.chatReaction, turn.phase == .starting || turn.phase == .thinking ? turn.reaction : nil)
                 .animation(.smooth, value: now)
             }
             if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
