@@ -93,18 +93,24 @@ DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a 
 
 #### Railway service settings
 
-Before connecting the source, set the **Config File** for the hosted service to
-`/services/cloud/railway.json`. Keep the repository root as the build context.
-The [custom config path](https://docs.railway.com/config-as-code#using-a-custom-config-as-code-file)
-is absolute. The Dockerfile path inside the config is relative to that root.
-The default root configuration runs Personal database migrations and must never be used for Cloud.
+Configure the hosted service directly in [Railway service settings](https://docs.railway.com/deployments/monorepo#deploying-a-shared-monorepo)
+before connecting the repository. New services cannot use the [legacy Config as Code](https://docs.railway.com/config-as-code/) option.
+The root railway.json targets Personal and runs its database migrations. Keep it out of Cloud.
 
-Check the effective settings before deployment. Use the dedicated Cloud database, no pre-deploy
-command, `services/cloud/Dockerfile`, and `node services/cloud/dist/server.mjs` as the start command.
-Check that the pending changes affect only the intended service. After deployment verify
-`/api/healthz` and the service name `lukas-cloud` at `/api/cloud`. The health check alone cannot
-distinguish the two servers. Run `node --test services/cloud/railway.test.mjs` to check the file
-against the container. This local test cannot verify the selected path in Railway.
+| Service setting | Value |
+| --- | --- |
+| Root directory | Repository root |
+| Builder and Dockerfile path | Dockerfile, `services/cloud/Dockerfile` |
+| Custom build and pre-deploy commands | Both unset |
+| Custom start command | `node services/cloud/dist/server.mjs` |
+| Health check | `/api/healthz` |
+
+Confirm the project, environment, service and dedicated Cloud database separately. To check a redacted
+Railway MCP get-service-config result, pass its structured JSON to
+`node services/cloud/check-railway.mjs` on standard input. It checks startup settings only.
+It does not authorize or apply pending variables. Check the entire deployment preview for unrelated
+changes. After deployment verify both `/api/healthz` and the service name `lukas-cloud` at
+`/api/cloud`. The health check alone cannot distinguish the two servers.
 
 #### Account isolation
 
