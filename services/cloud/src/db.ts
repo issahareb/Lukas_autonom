@@ -105,6 +105,21 @@ CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
+-- Media remains in the socket worker. Only counters and a random billing correlation ID cross workers.
+CREATE TABLE IF NOT EXISTS video_limits (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+  stream uuid NOT NULL, expires_at timestamptz NOT NULL,
+  frame_start timestamptz NOT NULL DEFAULT now(), frames int NOT NULL DEFAULT 0,
+  ask_start timestamptz NOT NULL DEFAULT now(), asks int NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS video_usage (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('camera','screen')),
+  started_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz,
+  duration_ms bigint NOT NULL DEFAULT 0, frames bigint NOT NULL DEFAULT 0,
+  jpeg_bytes bigint NOT NULL DEFAULT 0, questions int NOT NULL DEFAULT 0, details int NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS video_usage_start ON video_usage(started_at);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS video_id uuid, ADD COLUMN IF NOT EXISTS estimated boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS charges_video ON charges(video_id) WHERE video_id IS NOT NULL;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS background boolean NOT NULL DEFAULT false;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS held boolean NOT NULL DEFAULT false;
 -- One month of a paid plan. It outlives the account, so that a restored subscription goes on with it.
@@ -219,6 +234,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
+  await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.
@@ -231,7 +248,7 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

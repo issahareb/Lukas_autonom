@@ -32,6 +32,12 @@ final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// The session holds on to its delegate until it is told to stop.
     func close() { session.invalidateAndCancel() }
 
+    #if os(iOS)
+    func liveSocket(_ request: URLRequest) -> URLSessionWebSocketTask {
+        session.webSocketTask(with: request)
+    }
+    #endif
+
     func open(_ request: URLRequest) async throws -> (HTTPURLResponse, Body) {
         let (body, continuation) = Body.makeStream()
         let task = session.dataTask(with: request)

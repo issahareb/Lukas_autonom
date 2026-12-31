@@ -13,7 +13,8 @@ final class SpokenChat {
     var useBackground = false
     var live = false
     private(set) var transmitting = false
-    private var streamID: UUID?
+    private var link: VideoLink?
+    private var needDetail = false
     private var streamCloud: LukasCloud?
     private var pump: Task<Void, Never>?
     private var videoTurn = 0
@@ -137,6 +138,10 @@ final class SpokenChat {
                         try? await Task.sleep(for: .milliseconds(500))
                         guard let self, revision == key else { return }
                         if !allowed(app, chat) { stop(); return }
+                        if live, let lastUpload, ContinuousClock.now - lastUpload > .seconds(4) {
+                            stop(t("Video disconnected. Sharing ended.", "Video unterbrochen. Freigabe beendet."))
+                            return
+                        }
                         if live && source == .screen && (leaseAt.map { ContinuousClock.now - $0 >= .seconds(1) } ?? true) {
                             do { try screen.renew(); leaseAt = .now } catch { stop(); return }
                         }
@@ -184,8 +189,7 @@ final class SpokenChat {
     }
 
     private func beginVideo(_ app: AppState, chat: ChatModel, cloud: LukasCloud, key: UUID) {
-        let id = UUID()
-        streamID = id
+        needDetail = false
         streamCloud = cloud
         let encoder = VideoEncoder()
         pump = Task { [weak self] in
@@ -194,27 +198,35 @@ final class SpokenChat {
             do {
                 while revision == key && !Task.isCancelled {
                     guard allowed(app, chat), app.cloud === cloud else { throw PhoneProblem.stopped }
+                    let detail = needDetail
                     let data: Data?
                     if source == .screen {
-                        data = try screen.current()
+                        data = try screen.current(detail: detail)
                         // Never show a recursive preview of the app on its own broadcast.
                     } else {
                         guard picture == nil || ContinuousClock.now - frameAt < .seconds(2) else { throw PhoneProblem.picture }
                         data = picture
                     }
-                    if let data, let jpeg = try await encoder.encode(data) {
+                    if let data, let jpeg = try await encoder.encode(data, detail: detail) {
                         try Task.checkCancellation()
                         guard revision == key, allowed(app, chat), app.cloud === cloud else { throw PhoneProblem.stopped }
+                        if link == nil {
+                            let channel = VideoLink(try cloud.videoSocket(screen: source == .screen))
+                            link = channel
+                            try await channel.connect()
+                        }
+                        guard let link, revision == key, allowed(app, chat), app.cloud === cloud else { throw PhoneProblem.stopped }
                         sequence += 1
-                        try await cloud.streamVideo(id, sequence: sequence, jpeg: jpeg)
+                        try await link.upload(jpeg, sequence: sequence)
                         try Task.checkCancellation()
                         guard revision == key else { return }
+                        if detail { needDetail = false }
                         transmitting = true
                         lastUpload = .now
                     } else if let lastUpload, ContinuousClock.now - lastUpload > .seconds(4) {
                         throw PhoneProblem.picture
                     }
-                    try await Task.sleep(for: sequence == 0 ? .milliseconds(180) : .milliseconds(650))
+                    try await Task.sleep(for: needDetail || sequence == 0 ? .milliseconds(180) : .milliseconds(650))
                 }
             } catch {
                 if revision == key { stop(t("Video disconnected. Sharing ended.", "Video unterbrochen. Freigabe beendet.")) }
@@ -223,11 +235,22 @@ final class SpokenChat {
     }
 
     private func askVideo(_ app: AppState, chat: ChatModel, key: UUID) async throws {
-        guard let cloud = streamCloud, let id = streamID, cloud === app.cloud, let lastUpload,
+        guard let cloud = streamCloud, let link, cloud === app.cloud, let lastUpload,
               ContinuousClock.now - lastUpload < .seconds(4), allowed(app, chat), idle(chat) else { throw PhoneProblem.picture }
         phase = .waiting
         videoTurn += 1
-        let reply = try await cloud.askVideo(id, turn: videoTurn, question: question)
+        let detail = VideoLink.needsDetail(question)
+        if detail {
+            if source == .screen { try screen.requestDetail() }
+            needDetail = true
+        }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while needDetail || link.uploading {
+            try await Task.sleep(for: .milliseconds(30))
+            guard revision == key, ContinuousClock.now < deadline else { throw PhoneProblem.picture }
+        }
+        guard revision == key, allowed(app, chat), idle(chat), cloud === app.cloud else { throw PhoneProblem.stopped }
+        let reply = try await link.ask(turn: videoTurn, question: question, detail: detail)
         try Task.checkCancellation()
         guard revision == key, allowed(app, chat), cloud === app.cloud, idle(chat) else { throw PhoneProblem.stopped }
         answer = reply
@@ -328,8 +351,9 @@ final class SpokenChat {
         run = nil
         pump?.cancel()
         pump = nil
-        if let id = streamID, let cloud = streamCloud { Task { await cloud.endVideo(id) } }
-        streamID = nil
+        link?.stop()
+        link = nil
+        needDetail = false
         streamCloud = nil
         videoTurn = 0
         lastUpload = nil

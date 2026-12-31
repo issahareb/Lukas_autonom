@@ -81,11 +81,17 @@ struct VoiceBroadcastButton: UIViewRepresentable {
         guard let folder else { throw PhoneProblem.picture }
         try Data(String(Date.now.timeIntervalSince1970).utf8).write(to: folder.appendingPathComponent("lease"), options: [.atomic, .completeFileProtection])
     }
-    func current() throws -> Data? {
+    func requestDetail() throws {
         guard let folder else { throw PhoneProblem.picture }
-        let url = folder.appendingPathComponent("live")
+        try Data(String(Date.now.timeIntervalSince1970).utf8).write(
+            to: folder.appendingPathComponent("detail"), options: [.atomic, .completeFileProtection])
+    }
+    func current(detail: Bool = false) throws -> Data? {
+        guard let folder else { throw PhoneProblem.picture }
+        let url = folder.appendingPathComponent(detail ? "sharp" : "live")
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let data = try Data(contentsOf: url)
+        if detail { try? FileManager.default.removeItem(at: url) }
         guard let split = data.firstIndex(of: 10), split < 30,
               let stamp = Double(String(decoding: data.prefix(upTo: split), as: UTF8.self)),
               abs(Date.now.timeIntervalSince1970 - stamp) < 2.5 else { throw PhoneProblem.picture }

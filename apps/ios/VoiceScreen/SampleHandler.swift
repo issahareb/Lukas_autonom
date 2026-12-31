@@ -38,14 +38,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
               abs(Date.now.timeIntervalSince1970 - stamp) < 4 else { return end() }
         let orientation = (CMGetAttachment(sampleBuffer, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber)?.int32Value ?? 1
         let image = CIImage(cvPixelBuffer: pixels).oriented(forExifOrientation: orientation)
-        let scale = min(1, (live ? 864 : 1500) / max(image.extent.width, image.extent.height))
+        let requestDetail = folder.appendingPathComponent("detail")
+        var detail = false
+        if live, let raw = try? String(contentsOf: requestDetail, encoding: .utf8) {
+            try? FileManager.default.removeItem(at: requestDetail)
+            if let time = Double(raw) { detail = abs(Date.now.timeIntervalSince1970 - time) < 2 }
+        }
+        let scale = min(1, (live ? (detail ? 1440 : 864) : 1500) / max(image.extent.width, image.extent.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         if let frame = context.jpegRepresentation(of: small, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [:]), frame.count < 4_000_000 {
             do {
                 if live {
                     var packet = Data("\(Date.now.timeIntervalSince1970)\n".utf8)
                     packet.append(frame)
-                    try packet.write(to: folder.appendingPathComponent("live"), options: [.atomic, .completeFileProtection])
+                    try packet.write(to: folder.appendingPathComponent(detail ? "sharp" : "live"), options: [.atomic, .completeFileProtection])
                     return
                 }
                 try frame.write(to: folder.appendingPathComponent("frame.jpg"), options: [.atomic, .completeFileProtection])
