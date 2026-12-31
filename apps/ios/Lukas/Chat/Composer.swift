@@ -76,7 +76,7 @@ struct Composer: View {
             }
         }
         .sheet(isPresented: $searches) {
-            GoogleSheet(service: chat.service, text: chat.draft.isEmpty ? chat.messages.last { $0.role == .user }?.content ?? "" : chat.draft)
+            GoogleSheet(service: chat.service, text: searchText)
         }
         .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
@@ -91,6 +91,11 @@ struct Composer: View {
         .alert(t("This file is too large.", "Diese Datei ist zu groß."), isPresented: $tooLarge) {} message: {
             Text(app.isHosted ? t("Choose up to five photos, PDFs or text files within your plan limit.", "Wähle bis zu fünf Fotos, PDFs oder Textdateien innerhalb deines Tariflimits.") : t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
         }
+    }
+
+    private var searchText: String {
+        if !chat.draft.isEmpty { return chat.draft }
+        return chat.messages.last(where: { $0.role == .user })?.content ?? ""
     }
 
     private var commands: [SlashCommand] {
