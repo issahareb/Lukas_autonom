@@ -15,6 +15,8 @@ public enum ChatFigure: Equatable, Hashable, Sendable {
         public struct Series: Equatable, Hashable, Sendable {
             public var name: String
             public var values: [Double?]
+            public var sources: [URL?] = []
+            public func source(at index: Int) -> URL? { sources.indices.contains(index) ? sources[index] : nil }
         }
         public var kind: Kind
         public var title: String
@@ -141,7 +143,13 @@ private extension ChatFigure.Chart {
         let labels = (data["labels"] as? [Any] ?? []).map { ChatFigure.text(($0 as? NSNumber)?.stringValue ?? $0, 40) }
         let series = (data["series"] as? [Any] ?? []).map { one in
             let one = one as? [String: Any] ?? [:]
-            return Series(name: ChatFigure.text(one["name"]), values: (one["values"] as? [Any] ?? []).map(ChatFigure.number))
+            let sources: [URL?] = (one["sources"] as? [Any] ?? []).prefix(40).map { raw in
+                guard let text = raw as? String, text.utf8.count <= 1200, let url = URL(string:text),
+                      url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+                      url.user == nil, url.password == nil else { return nil }
+                return url
+            }
+            return Series(name: ChatFigure.text(one["name"]), values: (one["values"] as? [Any] ?? []).map(ChatFigure.number), sources: sources)
         }
         guard (2...40).contains(labels.count), (1...4).contains(series.count),
               series.allSatisfy({ $0.values.count == labels.count && $0.values.contains { $0 != nil } }) else { return nil }

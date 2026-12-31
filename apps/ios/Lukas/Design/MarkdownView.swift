@@ -53,6 +53,8 @@ private struct BlockView: View, Equatable {
         case .quote(let text):
             inline(text, fresh).foregroundStyle(.muted).padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(Color.glow).frame(width: 3) }
+        case .code(let language, let code) where ["math","latex","tex"].contains(language.lowercased()) && code.count <= 500:
+            FormulaCard(source: code)
         case .code(_, let code):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(14)
