@@ -73,7 +73,7 @@ async function readDiagnose(hours: number): Promise<string> {
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-export type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+export type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletGrant?: import("./wallet-rpc").WalletGrant; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -93,6 +93,7 @@ export async function executeLukasTool(
     if (input.server !== undefined) throw Error("An external destination cannot refer to a built-in tool");
     return executeLukasTool(String(input.tool), (input.args ?? {}) as Record<string, unknown>, ctx);
   }
+  if (name === "wallet") input = structuredClone(input);
   if (name === "browser_do") {
     // Snapshot the complete plan before any asynchronous approval or ledger work.
     input = structuredClone(input);
@@ -151,7 +152,7 @@ export async function executeLukasTool(
     if (decision.approvalId) ctx.voice?.offer?.({id:decision.approvalId,tool:name,input:structuredClone(input)});
     return decision.message;
   }
-  ctx = { ...ctx, walletVersion: decision.walletVersion, browserGuard: decision.guard };
+  ctx = { ...ctx, walletGrant:decision.walletGrant, walletVersion: decision.walletVersion, browserGuard: decision.guard };
   // For the card only. The same steps stay the same action, however they were announced.
   if (name === "browser_do") { delete input.vorhaben; delete input.einzelfreigabe; }
   if (phoneApprovalId !== undefined || (ctx.voice?.redeem !== undefined && name === "ruf_an")) {

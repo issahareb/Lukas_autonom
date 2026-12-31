@@ -1,0 +1,32 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import tsx --test tests/wallet.test.mjs"
+  },
+  "coverageAnalysis": "off",
+  "mutate": [
+    "services/wallet/protocol.ts",
+    "services/wallet/worker.ts",
+    "services/wallet/migrate.mts",
+    "services/wallet/start.mts",
+    "artifacts/api-server/src/lib/sensitive-profile.ts",
+    "artifacts/api-server/src/lib/wallet-rpc.ts",
+    "artifacts/api-server/src/lib/wallet.ts",
+    "artifacts/api-server/src/lib/policy.ts",
+    "artifacts/api-server/src/lib/handler-browser.ts",
+    "artifacts/api-server/src/lib/handler-wallet.ts",
+    "artifacts/api-server/src/lib/browser-service.ts",
+    "artifacts/api-server/src/lib/lukas-tools.ts"
+  ],
+  "concurrency": 1,
+  "reporters": [
+    "clear-text",
+    "html",
+    "json"
+  ],
+  "thresholds": {
+    "high": 100,
+    "low": 100,
+    "break": 100
+  }
+}

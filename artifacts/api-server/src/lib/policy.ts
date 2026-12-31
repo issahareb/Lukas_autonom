@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { profileBlocks, sensitiveProfile } from "./sensitive-profile";
-import { toolEnabled } from "./modules";
+import { walletRpc, type WalletGrant } from "./wallet-rpc";
+import { toolEnabled, moduleEnabled } from "./modules";
 import { libPolicyMessages as localizedCopy } from "../locales/de";
 import { WALLET_TENANT, needsWalletStamp, walletStamp } from "./wallet-scope";
 import { APPROVAL_REVISION } from "./approval-revision";
@@ -459,7 +460,7 @@ function executed(tool: string, input: Record<string, unknown>) {
 }
 
 export type PolicyDecision =
-  | { allow: true; walletVersion?: string; authorization?: PurchaseAuthorization; guard?: BrowserGuard }
+  | { allow: true; walletGrant?:WalletGrant; walletVersion?: string; authorization?: PurchaseAuthorization; guard?: BrowserGuard }
   | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
@@ -479,7 +480,8 @@ export async function checkPolicy(
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
-  if (!toolEnabled(tool) || profileBlocks(tool) || (sensitiveProfile !== "legacy" && tool === "browser_do" &&
+  const isolatedWallet = sensitiveProfile === "broker" && needsWalletStamp(tool,input);
+  if ((isolatedWallet && !moduleEnabled("wallet")) || !toolEnabled(tool) || profileBlocks(tool) || (!isolatedWallet && sensitiveProfile !== "legacy" && tool === "browser_do" &&
       (needsWalletStamp(tool, input) || input.adresse != null)))
     return {allow:false, message:localizedCopy.unknownToolDenied};
   if (!classifiedTool(tool, input, connector)) return {allow:false, message:localizedCopy.unknownToolDenied};
@@ -506,7 +508,7 @@ export async function checkPolicy(
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
   const effective = connector && connector.riskTier > risk ? connector.riskTier : risk;
-  const tier = purchase || (financial && (afterSource || connector)) ? "R3"
+  const tier = isolatedWallet || purchase || (financial && (afterSource || connector)) ? "R3"
     : financial && !needsApproval(effective) ? "R2" : effective;
   const staleCall = { allow: false as const, message: "Call approval unavailable or changed. Check call history before retrying." };
   if (phoneApprovalId !== undefined && (tool !== "ruf_an" || !conversationId || conversationId < 1 ||
@@ -526,7 +528,7 @@ export async function checkPolicy(
   const scope = durableSourceScope(conversationId, progressKey) ?? sourceCacheKey(conversationId);
   // Bind the entire tenant snapshot. Even a changed implicit default (one address)
   // must invalidate consent. No secrets are read to construct a review.
-  const walletVersion = needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
+  const walletVersion = isolatedWallet ? await walletRpc({op:"stamp"}) : needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
     sql`SELECT id, revision FROM lukas_wallet WHERE tenant_id = ${WALLET_TENANT}`
   )).rows) : undefined;
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
@@ -649,6 +651,9 @@ export async function checkPolicy(
 
   if (redeemed) {
     logger.info({ tool, approvalId: redeemed.id }, "Approval revoked");
+    if (isolatedWallet && walletVersion) return {allow:true,walletVersion,walletGrant:{
+      id:redeemed.id,version:walletVersion,until:Math.min(redeemed.expiresAt.getTime(),Date.now()+30000)
+    }};
     return walletVersion ? { allow: true, walletVersion } : { allow: true };
   }
 

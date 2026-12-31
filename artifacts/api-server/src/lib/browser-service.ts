@@ -22,7 +22,7 @@ export async function browserGuards(): Promise<boolean> {
 
 export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz" | "watch" | "takeover" | "control" | "study" | "film", input?: unknown): Promise<T> {
   if (["operate", "watch", "takeover", "control"].includes(operation) &&
-      (!moduleEnabled("browser") || (sensitiveProfile !== "legacy" && sensitiveProfile !== "browser")))
+      (!moduleEnabled("browser") || (sensitiveProfile !== "legacy" && sensitiveProfile !== "browser" && sensitiveProfile !== "broker")))
     throw Error("Interactive browsing is disabled");
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();

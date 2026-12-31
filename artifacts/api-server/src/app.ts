@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./lib/sensitive-profile";
 import { moduleEnabled } from "./lib/modules";
 import { modelImport } from "./model-import";
 import { planJobs } from "./plan-jobs";
@@ -57,6 +58,10 @@ app.use(cors(corsRules));
 app.use(apiThrottle);
 // Raw body recording: the WhatsApp webhook signature (HMAC-SHA256) is formed via the exact bytes –
 // after JSON parsing it can no longer be reliably recalculated.
+if (sensitiveProfile === "broker") {
+  // The trusted owner proxy must intercept these paths before request parsing.
+  app.use(["/api/lukas/wallet","/api/lukas/browser/eingabe"], (_req,res)=>{res.sendStatus(404);});
+}
 const jsonParser = express.json({
   verify: (req, _res, buf) => {
     (req as express.Request & { rawBody?: Buffer }).rawBody = buf;

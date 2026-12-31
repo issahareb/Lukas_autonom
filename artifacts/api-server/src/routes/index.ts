@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "../lib/sensitive-profile";
 import { moduleEnabled } from "../lib/modules";
 import { Router, type IRouter, type RequestHandler } from "express";
 
@@ -64,7 +65,7 @@ router.use(usageCardRouter);
 router.use(promptSuggestionsRouter);
 if (moduleEnabled("browser")) router.use(lazy(() => import("./browser-view")));
 if (moduleEnabled("web")) router.use(lazy(() => import("./google-research")));
-if (moduleEnabled("wallet")) router.use(lazy(() => import("./wallet")));
+if (sensitiveProfile !== "broker" && moduleEnabled("wallet")) router.use(lazy(() => import("./wallet")));
 if (moduleEnabled("push")) router.use(lazy(() => import("./push")));
 if (moduleEnabled("phone")) router.use(lazy(() => import("./callbacks")));
 if (moduleEnabled("phone") || moduleEnabled("sms")) router.use(phoneRouter);

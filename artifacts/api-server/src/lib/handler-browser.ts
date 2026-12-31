@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ToolContext } from "./lukas-tools";
+import { walletRpc } from "./wallet-rpc";
+import { needsWalletStamp } from "./wallet-scope";
 import { sensitiveProfile } from "./sensitive-profile";
 import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { moduleEnabled } from "./modules";
@@ -16,6 +18,11 @@ import { browsePage } from "./web-reader";
 export async function handle(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence, connector?:ConnectorReview): Promise<string> {
   switch (name) {
     case "browser_do": {
+      if (sensitiveProfile === "broker" && needsWalletStamp(name,input)) {
+        if (!ctx.walletGrant || !moduleEnabled("wallet")) return JSON.stringify({status:"blocked"});
+        try { return await walletRpc({op:"operate",input,grant:ctx.walletGrant},ctx.signal); }
+        catch { return JSON.stringify({status:"unklar",detail:"Wallet unavailable. Review before retrying."}); }
+      }
       const session = String(input.sitzung ?? "standard");
       const steps = Array.isArray(input.schritte) ? (input.schritte as Step[]) : [];
 
@@ -27,7 +34,7 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
       const access: Record<string,string> = sensitiveProfile === "legacy" ? await accessFor(session) : {};
       const { walletForPlan, WalletError } = await import("./wallet");
       let fromWallet: Awaited<ReturnType<typeof walletForPlan>>;
-      try { fromWallet = moduleEnabled("wallet") ? await walletForPlan(input, ctx.walletVersion ?? null) : {}; }
+      try { fromWallet = sensitiveProfile === "legacy" && moduleEnabled("wallet") ? await walletForPlan(input, ctx.walletVersion ?? null) : {}; }
       catch (err) { if (err instanceof WalletError) return JSON.stringify({ status: "blocked", reason: err.message }); throw err; }
       // Only the browser service checks website and amount while typing. Another path must not get the values.
       if (Object.keys(fromWallet).length && !browserServiceConfigured()) return JSON.stringify({ status: "blocked", reason: localizedCopy.walletNeedsBrowser });
