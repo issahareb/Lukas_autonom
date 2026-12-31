@@ -8,9 +8,10 @@ import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
  * descriptions against soul and policy read this file (check-soul-tools, check-policy-truth,
  * tool-harness).
  */
+import { toolEnabled } from "./optional-tools";
 import type OpenAI from "openai";
 
-export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   { type: 'function', function: {
     name: 'frage_betreiber',
     description: localizedCopy.necessaryQueriesInputWindowPrivate,
@@ -987,3 +988,5 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     },
   },
 ];
+
+export const LUKAS_TOOLS = catalog.filter(t => t.type !== "function" || toolEnabled(t.function.name));
