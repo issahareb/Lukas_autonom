@@ -16,3 +16,7 @@ Use an isolated checkout with Node 22.14+, local tsx and StrykerJS core. Clear m
 - node_modules/.bin/stryker run tests/modules.stryker.json
 
 The matrix targets registration and isolation. Include the existing API and Cloud fixture suites for business behavior. Treat surviving mutants and coverage gaps as open work until measured.
+
+## Distribution
+
+Set LUKAS_BUILD_MODULES in the build environment to core or the same comma-separated module names to omit optional handler and router entry points from a Personal distribution. The default all ships the full set in separate ESM chunks. Distribute the entire dist directory. Never copy index.mjs alone. The server validates module names at startup. Runtime selection can narrow the installed set only. Libraries also referenced by core code, including shared browser safety logic, stay in the image. Cloud has its own runtime configuration and packaging.

@@ -47,7 +47,11 @@ export function parseModules(raw: string | undefined) {
   }
   return selected;
 }
-const selected = parseModules(process.env.LUKAS_MODULES);
+declare const __LUKAS_BUILT_MODULES__: string;
+const installed = parseModules(typeof __LUKAS_BUILT_MODULES__ === "undefined" ? undefined : __LUKAS_BUILT_MODULES__);
+const selected = process.env.LUKAS_MODULES === undefined || process.env.LUKAS_MODULES === "all"
+  ? installed : parseModules(process.env.LUKAS_MODULES);
+for (const name of selected) if (!installed.has(name)) throw Error("Module missing from the installed build");
 export function moduleEnabled(name: ModuleName) {
   return selected.has(name) && ((name !== "github" && name !== "trading") || adapterEnabled(name));
 }

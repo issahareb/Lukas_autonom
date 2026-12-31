@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleBuild } from "./build-modules.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +21,9 @@ async function buildAll() {
     entryPoints: [path.resolve(artifactDir, "src/index.ts")],
     platform: "node",
     bundle: true,
+    splitting: true,
+    chunkNames: "module-[name]-[hash]",
+    define: { __LUKAS_BUILT_MODULES__: JSON.stringify(process.env.LUKAS_BUILD_MODULES ?? "all") },
     format: "esm",
     outdir: distDir,
     outExtension: { ".js": ".mjs" },
@@ -114,6 +118,7 @@ async function buildAll() {
     ],
     sourcemap: "linked",
     plugins: [
+      moduleBuild(process.env.LUKAS_BUILD_MODULES),
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
       esbuildPluginPino({ transports: ["pino-pretty"] })
     ],

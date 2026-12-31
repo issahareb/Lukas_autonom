@@ -39,6 +39,14 @@ import { logger } from "../lib/logger";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 
 const router = Router();
+for (const [group, paths] of [
+  ["voice", ["/lukas/live-session", "/lukas/realtime-session"]],
+  ["character", ["/lukas/diary", "/lukas/emotions"]],
+  ["inbox", ["/lukas/meldungen"]],
+  ["browser", ["/lukas/zugaenge"]],
+] as const) {
+  if (!moduleEnabled(group)) router.use([...paths], (_req,res)=>{ res.sendStatus(404); });
+}
 
 // ── STATUS ─────────────────────────────────────────────────────────────────
 router.get("/lukas/status", async (req, res) => {

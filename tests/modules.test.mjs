@@ -73,3 +73,32 @@ for (const selection of ["core","github,trading","browser","phone,sms","mcp"]) t
   `],{env:{...process.env,LUKAS_MODULES:selection,LUKAS_OPTIONAL_TOOLS:"github",LUKAS_CLOUD_MODULES: selection==="core"?"core":"computer"},encoding:"utf8"});
   assert.equal(processResult.status,0,processResult.stderr);
 });
+
+import { buildSelection, omitImport, moduleBuild } from "../artifacts/api-server/build-modules.mjs";
+test("distribution selection can remove entry points without hiding unrelated imports",async()=>{
+  assert.equal(buildSelection(),undefined);
+  assert.deepEqual([...buildSelection(" phone, sms ")],["phone","sms"]);
+  for(const raw of ["","all,phone","core,phone","x,x","../mail","1"])assert.throws(()=>buildSelection(raw));
+  const core=buildSelection("core"), phone=buildSelection("phone"), sms=buildSelection("sms");
+  for(const [group,tools] of Object.entries(definitions)) if(tools.length){
+    const from="/src/lib/lukas-tools.ts",target="./handler-"+group;
+    assert.equal(omitImport(core,from,target),true);
+    assert.equal(omitImport(buildSelection(group),from,target),false);
+    assert.equal(omitImport(undefined,from,target),false);
+    assert.equal(omitImport(core,"/src/lib/mcp.ts",target),false);
+  }
+  for(const [from,target] of [["/src/app.ts","./routes/phone"],["/src/routes/index.ts","./phone"]]){
+    assert.ok(omitImport(core,from,target));
+    assert.ok(!omitImport(phone,from,target));
+    assert.ok(!omitImport(sms,from,target));
+  }
+  assert.ok(omitImport(core,"/src/app.ts","./routes/whatsapp"));
+  assert.ok(omitImport(core,"\\src\\routes\\index.ts","./browser-view"));
+  assert.ok(!omitImport(core,"/src/routes/index.ts","./health"));
+  let resolve,load;
+  moduleBuild("core").setup({onResolve:(_,fn)=>resolve=fn,onLoad:(_,fn)=>load=fn});
+  const args={importer:"/src/lib/lukas-tools.ts",path:"./handler-phone"};
+  assert.equal(resolve({...args,kind:"import-statement"}),undefined);
+  assert.deepEqual(resolve({...args,kind:"dynamic-import"}),{namespace:"omitted",path:args.path});
+  assert.match(load().contents,/Module absent/);
+});

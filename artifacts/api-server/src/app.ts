@@ -11,8 +11,8 @@ import pinoHttp from "pino-http";
 import path from "path";
 import fs from "fs";
 import router from "./routes";
-import whatsappRouter from "./routes/whatsapp";
-import { phoneWebhookRouter } from "./routes/phone";
+
+
 import { lukasAuth } from "./middlewares/auth";
 import { marketplace } from "./plugins/runtime";
 import { homeMetrics } from "./routes/home-metrics";
@@ -89,12 +89,12 @@ app.use(express.static(path.join(__dirname, "..", "public")));
 // WhatsApp router BEFORE the Lukas API Authentic. The POST remains protected by Metas X-Hub
 // signature-256 + App Secret; the GET verification by WHATSAPP_VERIFY_TOKEN, so
 // /api/whatsapp/webhook can no longer be intercepted by lukasAuth with "Unauthorized".
-if (moduleEnabled("whatsapp")) app.use("/api", whatsappRouter);
+if (moduleEnabled("whatsapp")) app.use("/api", (req,res,next) => import("./routes/whatsapp").then(m=>m.default(req,res,next)).catch(next));
 
 // For the same reason, the phone webhook: OpenAI calls him when he receives a call and cannot send a
 // private bearer token, but instead, he is protected by the signed delivery — without a gullible
 // signature, not even the call_id is read.
-if (moduleEnabled("phone") || moduleEnabled("sms")) app.use("/api", phoneWebhookRouter);
+if (moduleEnabled("phone") || moduleEnabled("sms")) app.use("/api", (req,res,next) => import("./routes/phone").then(m=>m.phoneWebhookRouter(req,res,next)).catch(next));
 
 // All other private API routes remain behind LUKAS_API_TOKEN.
 const metrics = homeMetrics(metricsPool);

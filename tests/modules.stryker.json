@@ -5,6 +5,7 @@
   },
   "coverageAnalysis": "off",
   "mutate": [
+    "artifacts/api-server/build-modules.mjs",
     "artifacts/api-server/src/lib/modules.ts",
     "artifacts/api-server/src/lib/optional-tools.ts",
     "artifacts/api-server/src/lib/sensitive-profile.ts",

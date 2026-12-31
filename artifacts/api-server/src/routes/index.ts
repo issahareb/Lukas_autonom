@@ -9,7 +9,7 @@ import replyCorrectionsRouter from "./reply-corrections";
 import anthropicRouter from "./anthropic";
 import attachmentsRouter from "./attachments";
 import approvalsRouter from "./approvals";
-import phoneRouter from "./phone";
+
 import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
 import usageCardRouter from "./usage-card";
@@ -67,6 +67,6 @@ if (moduleEnabled("web")) router.use(lazy(() => import("./google-research")));
 if (moduleEnabled("wallet")) router.use(lazy(() => import("./wallet")));
 if (moduleEnabled("push")) router.use(lazy(() => import("./push")));
 if (moduleEnabled("phone")) router.use(lazy(() => import("./callbacks")));
-if (moduleEnabled("phone") || moduleEnabled("sms")) router.use(phoneRouter);
+if (moduleEnabled("phone") || moduleEnabled("sms")) router.use(lazy(() => import("./phone")));
 
 export default router;
