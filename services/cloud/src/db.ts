@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import pg from "pg";
+import { communitySchema } from "./community-schema";
+import { pooling } from "./portfolio";
 
 export type Db = Pick<pg.Pool, "query">;
 
@@ -170,6 +172,8 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
     // Two starting instances must not create the same table at once.
     await client.query("SELECT pg_advisory_xact_lock(726513901)");
     await client.query(SCHEMA);
+    pooling();
+    await client.query(communitySchema);
   });
   return pool;
 }
@@ -191,10 +195,13 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  await db.query("DELETE FROM referral_codes WHERE expires_at<now()");
+  await db.query("DELETE FROM recommendations WHERE accepted_at<now()-interval '61 days'");
+  await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

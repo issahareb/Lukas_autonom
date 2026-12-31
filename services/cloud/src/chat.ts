@@ -179,7 +179,7 @@ export class Chats {
 
   private save(question: Question, text: string, title: string): Promise<number> {
     return inTransaction(this.pool, async (client) => {
-      const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2) RETURNING id", [question.conversation, text]);
+      const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) VALUES($1,'user',$2,true) RETURNING id", [question.conversation, text]);
       if (question.files.length) await client.query("UPDATE files SET message_id=$1 WHERE id=ANY($2::int[]) AND conversation_id=$3 AND message_id IS NULL", [id, question.files, question.conversation]);
       // "Chat 14:05" is only a placeholder of the app. The first question says more.
       if (/^Chat \d/.test(title) && text) {
@@ -267,7 +267,7 @@ export class Chats {
     const show = (step: Step) => { steps.push(step); send({ step }); };
     const hear = async () => {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
-        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) SELECT id,'user',$2 FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
+        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
         if (!saved) return;
         messages.push({ role: "user", content: more });
         tools.hear(more);
@@ -298,7 +298,8 @@ export class Chats {
         // Nothing left in the middle of the work: one closing answer from what is there, without tools.
         const last = round >= plan.rounds || !held || held.pot === "reserve" && round > 1;
         if (!held) { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
-        const { route } = way, maxTokens = held!.longest, light = way.pot === "instant" && (small || saving || hard);
+        if (!held) throw new Spent();
+        const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
         const result = await this.measured(turn, held!, messages, () => callLukasModel({
@@ -354,7 +355,7 @@ export class Chats {
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
       if (saved && selected && !stopped) await client.query(
-        "INSERT INTO skill_uses(message,skill) SELECT $1,id FROM learned_skills WHERE id=$2 AND account_id=$3 FOR KEY SHARE",
+        "INSERT INTO skill_uses(message,skill,revision) SELECT $1,id,revision FROM learned_skills WHERE id=$2 AND account_id=$3 FOR KEY SHARE",
         [saved.id,selected.id,account]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
