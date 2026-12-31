@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile, profileBlocks } from "./sensitive-profile";
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { db, walletCodeTable as codes, walletTable as wallet, type WalletRow } from "@workspace/db";
@@ -195,6 +196,7 @@ export const placeholders = (steps: unknown): string[] => [...new Set([...JSON.s
 export async function walletForPlan(input: Record<string, unknown>, expected?: string | null): Promise<Record<string, WalletValue>> {
   const names = placeholders(input.schritte), result: Record<string, WalletValue> = {}, used = new Set<number>();
   if (!names.some(n => /^(?:PASSWORT$|BENUTZER$|ADRESSE_|KARTE_)/.test(n))) return result;
+  if (sensitiveProfile !== "legacy") throw new WalletError("Wallet transfer disabled", 403);
   const rows = await db.select().from(wallet).where(tenantRows());
   // Resolve only the exact snapshot for which the one-time approval was consumed.
   if (expected !== undefined && expected !== walletStamp(rows)) throw new WalletError(localizedCopy.invalid, 409);
@@ -227,6 +229,7 @@ export async function walletForPlan(input: Record<string, unknown>, expected?: s
 }
 /** One value for the field the operator has tapped during a takeover. */
 export async function walletForField(id: number, field: string, code: unknown): Promise<WalletValue> {
+  if (sensitiveProfile !== "legacy") throw new WalletError("Wallet transfer disabled", 403);
   await checkCode(code);
   const row = await rowOf(id), wert = open(row)[field];
   if (!wert) throw new WalletError(localizedCopy.fieldMissing, 404);
@@ -244,6 +247,7 @@ const toolInput = z.discriminatedUnion("aktion", [
   z.object({ aktion: z.literal("benutzername"), id: z.number().int().positive(), benutzer: short.min(1) }),
 ]);
 export async function useWallet(raw: unknown, conversationId?: number, byTelephone = false, expected?: string | null): Promise<string> {
+  if (profileBlocks("wallet")) throw new WalletError("Wallet disabled", 403);
   const parsed = toolInput.safeParse(raw);
   if (!parsed.success) throw new Error(parsed.error.issues.some(issue => issue.path[0] === "domain") ? localizedCopy.invalidDomain : localizedCopy.invalidTool);
   const input = parsed.data;

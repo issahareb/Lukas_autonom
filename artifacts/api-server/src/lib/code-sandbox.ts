@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./sensitive-profile";
 import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
 import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
@@ -39,6 +40,8 @@ const lastUsed = new Map<string, number>();
 
 export function executionBackend(): ExecutionBackend {
   const value = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
+  if (sensitiveProfile !== "legacy" &&
+      (sensitiveProfile !== "sandbox" || !["docker", "railway"].includes(value))) return "disabled";
   if (value === "" || value === "docker") return "docker";
   if (value === "railway" || value === "disabled" || value === "ssh" || value === "host") return value;
   if (value === "e2b") {
@@ -399,6 +402,7 @@ export async function executeCommand(
 // The tool dispatcher handles approval. Check transport permissions again
 // just before contacting the remote host, including on the Docker backend.
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
+  if (sensitiveProfile !== "legacy") throw Error(DISABLED);
   if (executionBackend() === "disabled") throw Error(DISABLED);
   if (directSshBlocked("execute_on_host")) throw new Error(DIRECT_SSH_DENIAL);
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
