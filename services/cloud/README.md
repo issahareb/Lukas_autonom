@@ -138,6 +138,36 @@ Run `LUKAS_CLOUD=your.host node apps/ios/scripts/check-computers.mjs` before the
 This reads health and plan information only. Separately verify actual provisioning, stop, account isolation
 and recovery with approved test accounts before rollout. These operations incur Railway usage.
 
+### PDF reports and checked text changes
+
+On accounts with an available computer, the model composes each PDF from the brief.
+The renderer accepts page dimensions and individually positioned text, tables, rectangles
+and ellipses with stable IDs. Draw backgrounds first. Western European text must fit.
+The server stores the plan with the attachment and counts it against account storage.
+For a follow-up, inspect the chosen page with `computer_pdf_inspect` and give
+`computer_pdf_revise` the source, a new filename and only the changed properties,
+for example `[{"id":"venue","anchor":"bottom-left","margin":32,"color":"#105247"}]`.
+Only committed files in the same account and chat qualify. For unchanged attachments,
+refer to the existing file. Inspection reads the plan without fetching the PDF bytes.
+Revisions compare properties before starting the computer, including resolved anchors,
+default styles, table rows and case-insensitive RGB colors. Empty or redundant changes
+produce no new file. Batch related changes in one call. A real revision still renders
+a complete copy and checks all pages. The offline worker compares
+rendered pages at 1,200 pixels and rejects changes outside the original and new boxes
+(with two pixels of tolerance). This checks the affected area, not aesthetic quality.
+The original file remains available. Downloading and re-uploading loses the internal plan.
+
+For an imported PDF with a small correction, give `computer_pdf_edit` the exact filename in this chat, page number
+(starting at 1), original phrase, replacement and a new filename. It works on a copy of the
+stored attachment. It compares word positions on the target page and renders every page
+at 1,200 pixels on the long edge. Differences outside the phrase fail the check. The original
+remains available. PDF creation and editing tools deliver directly and use the normal time and storage budgets.
+
+This path supports up to 150 pages and a single, unique, visible text run in a supported
+WinAnsi font that fits the existing space. Scans, forms, protected files, ambiguous matches
+and changes that need reflow require a different approach. Visual comparison cannot certify
+hidden content, metadata or accessibility. Never use this for secure redaction.
+
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with

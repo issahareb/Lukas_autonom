@@ -4196,3 +4196,67 @@ test("IDE: an invitation unlocks the same guest account, a new account or an exi
     await computers.tick();
   }
 });
+
+test("PDF tools require a computer, the exact chat attachment and a new filename", async () => {
+  const who = await pro("layout@example.com"), other = await pro("other-layout@example.com");
+  const chat = await who.chat(), signal = AbortSignal.timeout(10_000);
+  const bytes = Buffer.from("%PDF-1.4\n% synthetic\n%%EOF\n");
+  let calls = 0;
+  const desk = { conversation: chat, most: 10000, storage: 50000, computers: {
+    run: async (account, command, options) => {
+      calls++;
+      assert.equal(account, who.id);
+      assert.match(command, /unshare --net/);
+      assert.ok(!command.includes("Example string"));
+      return { code: 0, out: bytes, micros: 1 };
+    },
+  } };
+  const make = (account, setup) => new m.Toolbox(pool, account, "PDF", {}, "en", false, undefined, setup);
+  const box = make(who.id, desk), render = "computer_pdf_create", edit = "computer_pdf_edit";
+  const job = { filename: "Proof.pdf", layout: JSON.stringify({ width: 400, height: 600, elements: [{ id: "caption", kind: "text", x: 20, y: 30, w: 200, h: 40, color: "#222222", text: "Example string" }] }) };
+  const change = { source: "Proof.pdf", page: 1, before: "Sample", after: "Result", filename: "Updated.pdf" };
+  assert.equal((await make(who.id).run(render, job, signal)).ok, false);
+  assert.equal((await box.run(render, { ...job, filename: "../test.pdf" }, signal)).ok, false);
+  assert.equal((await box.run(edit, change, signal)).ok, false);
+  assert.equal(calls, 0);
+  assert.equal((await box.run(render, job, signal)).ok, true);
+  assert.equal(box.given[0].name, job.filename);
+  const msg = (await pool.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,'assistant','') RETURNING id", [chat])).rows[0];
+  const attach = () => pool.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data) VALUES($1,$2,'Proof.pdf','application/pdf',$3,$4)", [chat, msg.id, bytes.length, bytes]);
+  await attach();
+  assert.equal((await make(other.id, desk).run(edit, change, signal)).ok, false);
+  assert.equal((await make(who.id, { ...desk, conversation: await who.chat() }).run(edit, change, signal)).ok, false);
+  assert.equal((await box.run(edit, { ...change, filename: "Proof.pdf" }, signal)).ok, false);
+  const identical = await box.run(edit, { ...change, after: change.before }, signal);
+  assert.equal(identical.ok, true);
+  assert.match(identical.text, /No new file/);
+  assert.equal(calls, 1);
+  assert.equal((await box.run(edit, change, signal)).ok, true);
+  await pool.query("UPDATE files SET pdf_layout=$1 WHERE conversation_id=$2", [box.given[0].layout, chat]);
+  const inspect = "computer_pdf_inspect", revise = "computer_pdf_revise";
+  const request = { source: "Proof.pdf", page: 1 };
+  assert.match((await box.run(inspect, request, signal)).text, /caption/);
+  assert.equal((await make(other.id, desk).run(inspect, request, signal)).ok, false);
+  assert.equal((await box.run(edit, { ...change, filename: "New.pdf" }, signal)).ok, false);
+  const modify = patch => box.run(revise, { ...request, filename: "Next.pdf", changes: JSON.stringify(patch) }, signal);
+  for (const patch of [[{ id: "absent" }], [{ id: "caption", kind: "rect" }], [{ id: "caption" }, { id: "caption" }]]) {
+    assert.equal((await modify(patch)).ok, false);
+  }
+  const fileCount = box.given.length;
+  for (const patch of [[], [{ id: "caption", x: 20, y: 30, text: "Example string" }],
+    [{ id: "caption", font: "Helvetica", size: 12, padding: 0, align: "left", radius: 0 }]]) {
+    const unchanged = await modify(patch);
+    assert.equal(unchanged.ok, true);
+    assert.equal(unchanged.micros, 0);
+    assert.match(unchanged.text, /No new file/);
+  }
+  assert.equal(box.given.length, fileCount);
+  assert.equal(calls, 2);
+  assert.equal((await modify([{ id: "caption", anchor: "bottom-left", margin: 20, color: "#556677" }])).ok, true);
+  const first = JSON.parse(job.layout).elements[0];
+  assert.deepEqual(JSON.parse(box.given.at(-1).layout).elements[0], { ...first, y: 540, color: "#556677" });
+  assert.equal(box.given[0].layout, job.layout);
+  await attach();
+  assert.equal((await make(who.id, desk).run(edit, change, signal)).ok, false);
+  assert.equal(calls, 3);
+});

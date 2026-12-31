@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS files (
   message_id int REFERENCES messages ON DELETE CASCADE, filename text NOT NULL, mime_type text NOT NULL,
   size_bytes int NOT NULL, data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS files_conversation ON files(conversation_id);
+ALTER TABLE files ADD COLUMN IF NOT EXISTS pdf_layout text;
 CREATE TABLE IF NOT EXISTS learned_skills (
   id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   title text NOT NULL, keywords text[] NOT NULL, items text[] NOT NULL, trace text[] NOT NULL DEFAULT '{}',

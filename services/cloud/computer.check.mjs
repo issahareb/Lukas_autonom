@@ -18,8 +18,8 @@ const dir = mkdtempSync(path.join(service, ".computer-check-"));
 const own = process.argv.indexOf("--"), here = own > 0 ? process.argv.slice(own + 1) : undefined;
 let container;
 try {
-  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["pg", "pino", "pino-pretty"], stdin: { resolveDir: service, loader: "ts", contents: "export * from \"./src/computer\";" } });
-  const { SETUP, install, offline, meter } = await import(pathToFileURL(path.join(dir, "m.mjs")));
+  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["pg", "pino", "pino-pretty"], stdin: { resolveDir: service, loader: "ts", contents: "export * from \"./src/computer\"; export {pdfCommand} from \"./src/pdf\";" } });
+  const { SETUP, install, offline, meter, pdfCommand } = await import(pathToFileURL(path.join(dir, "m.mjs")));
   // A container needs the right to open namespaces. The virtual machine at Railway has it by itself.
   container = here ? undefined : execFileSync("docker", ["run", "-d", "--privileged", "ubuntu:24.04", "sleep", "infinity"], { encoding: "utf8" }).trim();
   const shell = here ?? ["docker", "exec", "-i", container, "bash", "-c"];
@@ -36,6 +36,48 @@ try {
   const started = Date.now();
   await good(root(SETUP), "The set-up");
   console.log(`Set up in ${Math.round((Date.now() - started) / 1000)} s`);
+
+  // Exercise the same offline worker as the model, with the packages installed by SETUP.
+  const pdf = async (job, source = Buffer.alloc(0)) => {
+    const input = Buffer.concat([Buffer.from(JSON.stringify({ max: 2_000_000, ...job }) + "\n"), source]);
+    const ran = await root("set -o pipefail; " + pdfCommand + " | base64 -w0", input);
+    return { code: ran.code, data: Buffer.from(ran.out, "base64") };
+  };
+  const caption = { id: "when", kind: "text", text: "Überblick 12.30", x: 35, y: 20, w: 210, h: 40, color: "#992233" };
+  const old = { width: 410, height: 540, elements: [caption, { ...caption, id: "second", page: 2, text: "Unchanged" }] };
+  const original = await pdf({ mode: "create", layout: old });
+  assert.equal(original.code, 0);
+  assert.equal(original.data.subarray(0, 5).toString(), "%PDF-");
+  const revised = { ...caption, y: 465, color: "#337788" };
+  const move = (item, other = old.elements[1]) => pdf({ mode: "revise", old, changed: ["when"],
+    layout: { ...old, elements: [item, other] } }, original.data);
+  const result = await move(revised);
+  assert.equal(result.code, 0);
+  assert.notDeepEqual(result.data, original.data);
+  assert.equal((await move(caption)).code, 2);
+  assert.equal((await move(revised, { ...old.elements[1], text: "Other" })).code, 2);
+  assert.equal((await move(revised, { ...old.elements[1], page: 1, y: 450 })).code, 2);
+  for (const invalid of [{ x: -1 }, { y: 510 }, { w: 5 }, { color: "red" }, { text: "🤖" }])
+    assert.equal((await move({ ...revised, ...invalid })).code, 2);
+  const edit = { mode: "edit", page: 1, before: "12.30", after: "12.45" };
+  const checked = await pdf(edit, original.data);
+  assert.equal(checked.code, 0);
+  assert.equal(checked.data.subarray(0, 5).toString(), "%PDF-");
+  assert.notEqual((await pdf(edit, checked.data)).code, 0, "old text must be gone");
+  const elements = Array.from({ length: 5 }, (_, i) => ({
+    id: "items" + i, page: i + 1, kind: "table", x: 40, y: 50, w: 320, h: 440, color: "#112233",
+    rows: Array.from({ length: 19 }, (_, j) => ["Item", String(100 + i*19 + j)]),
+  }));
+  const long = await pdf({ mode: "create", layout: { ...old, elements } });
+  assert.equal(long.code, 0);
+  const change = { mode: "edit", page: 1, before: "100", after: "900" };
+  assert.equal((await pdf(change, long.data)).code, 0);
+  for (const invalid of [{ before: "Item" }, { after: "90000000" }, { page: 149 }, { before: "absent" }]) {
+    const result = await pdf({ ...change, ...invalid }, long.data);
+    assert.equal(result.code, 2);
+    assert.match(result.data.toString().trim(), /^[A-Z_]+$/);
+  }
+  assert.notEqual((await pdf(change, Buffer.from("invalid"))).code, 0);
 
   // Work: a table, a chart, a document, a server and its client on the machine itself.
   await good(user("cat > a.py <<'X'\nimport pandas as pd, matplotlib.pyplot as plt, docx\nd = pd.DataFrame({'a': [1, 2, 3]}); d.to_excel('a.xlsx'); d.plot(); plt.savefig('a.png'); docx.Document().save('a.docx')\nX\npython3 a.py && file a.xlsx a.png a.docx"), "Python with files");
