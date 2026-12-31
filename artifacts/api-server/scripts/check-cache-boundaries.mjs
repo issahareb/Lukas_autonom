@@ -260,6 +260,15 @@ try {
     check("Terra still remembers its own rejection", !c.sum.requests.at(-1).body.prompt_cache_options);
     await ask({ providerKey: "synthetic-account" });
     check("a platform refusal leaves another credential enabled", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    const platform = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    try {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "test-rotated-key";
+      await ask();
+      check("a rotated platform key does not inherit refusals", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    } finally {
+      if (platform === undefined) delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+      else process.env.AI_INTEGRATIONS_OPENAI_API_KEY = platform;
+    }
     const now = Date.now;
     try {
       Date.now = () => now() + 3_600_001;

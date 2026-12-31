@@ -4,7 +4,7 @@ import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
 import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
 import { filterCall } from "../prompt-filter";
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
@@ -594,9 +594,12 @@ const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.
 // credential. Bound memory and periodically retry after gateway upgrades.
 type OptionalField = "boundaries" | "later";
 const refusedFields = new Map<string, number>();
+// The credential is a MAC key. Only the tag is used for lookup, and the
+// random challenge expires along with this process and its in-memory map.
+const cacheChallenge = randomBytes(32);
 function fieldKey(input: CallInput, field: OptionalField): string {
   const credential = input.providerKey || process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
-  const account = credential ? createHash("sha256").update(credential).digest("hex") : "platform";
+  const account = credential ? createHmac("sha256", credential).update(cacheChallenge).digest("hex") : "platform";
   return JSON.stringify([input.route.provider, input.route.model, account, field]);
 }
 function available(input: CallInput, field: OptionalField): boolean {
