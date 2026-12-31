@@ -107,3 +107,8 @@ network segmentation or compliance on a customer's installation.
 - Revoke previously exposed credentials at their issuers and rotate any
   dependent services. Confirm a tested alternate login before changing SSH
   access. This review has not changed either system.
+
+## External assessment
+
+The [independent assessment handoff](EXTERNAL-ASSESSMENT.md) is an unfilled
+scope and publication template. No third-party finding or sign-off is implied.
