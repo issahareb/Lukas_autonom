@@ -603,3 +603,29 @@ extension LukasCloud {
         _ = try? await line.transport.load(request, limit: 8192)
     }
 }
+
+extension LukasCloud {
+    public struct ImageEditOffer: Decodable, Sendable {
+        public let own: Bool
+        public let model: String
+        public let reserveMicros: Int
+    }
+    public func imageEditOffer() async throws -> ImageEditOffer {
+        try await line.get("/cloud/image-edit")
+    }
+    public func editArea(image: Data, mask: Data, prompt: String, requestID: UUID, approved: ImageEditOffer) async throws -> Data {
+        var request = line.request("POST","/cloud/image-edit")
+        guard request.url?.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        request.timeoutInterval = 120
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        let body: [String:Any] = ["approved":true, "own":approved.own, "model":approved.model,
+            "reserveMicros":approved.reserveMicros, "requestID":requestID.uuidString,
+            "image":image.base64EncodedString(), "mask":mask.base64EncodedString(), "prompt":prompt]
+        request.httpBody = try JSONSerialization.data(withJSONObject:body)
+        let (head,data) = try await line.transport.load(request,limit:6_000_000)
+        try ServerLine.check(head,data)
+        guard head.mimeType == "image/png" else { throw URLError(.cannotDecodeContentData) }
+        return data
+    }
+}

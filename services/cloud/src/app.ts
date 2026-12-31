@@ -17,6 +17,7 @@ import { logger } from "@workspace/lukas-core/logger";
 import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-content";
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
+import { editRoutes } from "./image-edit";
 import { videoRoutes } from "./video";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
@@ -182,6 +183,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { plan, until } = await planOf(pool, who(req), config.grants);
     res.json({ plan: plan.name, title: plan.title, until: until?.toISOString() ?? null });
   });
+  editRoutes(app, pool, config, chats, keys, who, limit(6, MINUTE, "image-edit"));
   videoRoutes(app, pool, config, chats, who, limit(150, MINUTE, "video"), limit(10, MINUTE, "video-question"));
   deskRoutes(app, pool, chats, who, limit(75, MINUTE, "desk"), limit(5, 15 * MINUTE, "chat-unlock"));
   learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
