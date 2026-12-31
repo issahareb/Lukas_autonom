@@ -10,6 +10,8 @@ import SwiftUI
 @MainActor @Observable
 final class AppState {
     static let shared = AppState()
+    private(set) var diagnostics = LocalDiagnostics()
+    let reviewCadence = ReviewCadence()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -284,6 +286,9 @@ final class AppState {
     }
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
+        diagnostics.enable(false)
+        diagnostics = LocalDiagnostics()
+        reviewCadence.resetSession()
         self.service = service
         self.address = address
         self.cloud = cloud
@@ -308,12 +313,17 @@ final class AppState {
     private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
         if choosesModel { model.choice = choice }
+        if !service.isDemo {
+            model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
+        }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
         return model
     }
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        diagnostics.enable(false)
+        reviewCadence.resetSession()
         chat?.close()
         brain.forget()
         Keychain.delete()

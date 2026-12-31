@@ -43,7 +43,7 @@ struct ConversationView: View {
     @Bindable var chat: ChatModel
     @State private var preview: URL?
     @State private var previewFailed = false
-    @State private var reported: Message?
+    @State private var reported: LukasKit.Message?
     /// The view stays with the answer that is being written, until a finger takes over.
     @State private var follows = false
     @State private var isWriting = false
@@ -122,6 +122,7 @@ struct ConversationView: View {
         .task { await chat.load() }
         .task { if !app.isHosted { await chat.readHelpers() } }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        .modifier(ChatReviewPrompt(chat: chat, quiet: reviewIsQuiet))
         // A thumbs up or a finished answer. The server says whether it is the moment.
         .task(id: Moment(praised: chat.ratings.values.count { $0 }, isDone: chat.turn == nil && chat.messages.last?.role == .assistant)) {
             guard !app.asksForNews, isCalm, chat.messages.last?.role == .assistant else { return }
@@ -150,6 +151,12 @@ struct ConversationView: View {
     private struct Moment: Equatable { let praised: Int; let isDone: Bool }
     /// Nothing else waits for an answer here.
     private var isCalm: Bool { !chat.isBusy && chat.problem == nil && chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil }
+
+    private var reviewIsQuiet: Bool {
+        isCalm && !isWriting && !chat.isLoading && !chat.isUploading &&
+        chat.draft.isEmpty && chat.waiting.isEmpty && chat.pending.isEmpty &&
+        reported == nil && wheel == nil && preview == nil && !previewFailed
+    }
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 

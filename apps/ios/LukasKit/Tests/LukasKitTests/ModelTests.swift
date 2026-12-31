@@ -118,6 +118,26 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(AgentCall("/agent writer") == nil && AgentCall("/agent @Writer  two  words ")?.agent == "writer" && AgentCall("Say /agent x y") == nil)
     }
 
+    @Test func onlyNewConfirmedRepliesCountAndNoTextLeavesTheTurn() async {
+        let service = Shaky(), chat = model(service)
+        let journal = LocalDiagnostics()
+        journal.enable(true)
+        chat.onFlow = { journal.record($0) }
+        chat.draft = "Private customer 12345"
+        chat.send()
+        await until("confirmed reply") { !chat.isBusy }
+        await chat.load()
+        #expect(chat.confirmedAnswers == 1)
+        #expect(journal.steps.map(\.event) == [.started, .answerSaved])
+        #expect(!journal.report.contains("Private"))
+        service.cut = .refused
+        chat.draft = "Private customer 54321"
+        chat.send()
+        await until("failure") { !chat.isBusy }
+        #expect(chat.confirmedAnswers == 1)
+        #expect(journal.steps.last?.event == .failed)
+    }
+
     @Test func emptyMessagesAreNotSent() {
         let service = Shaky(), chat = model(service)
         chat.draft = " \n"

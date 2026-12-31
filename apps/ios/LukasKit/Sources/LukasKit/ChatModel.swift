@@ -56,6 +56,9 @@ public final class ChatModel {
     /// The words of the running answer, in an even flow.
     public let writing = WritingText()
 
+    @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
+    @ObservationIgnored private var stopRequested = false
+    public private(set) var confirmedAnswers = 0
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -237,6 +240,8 @@ public final class ChatModel {
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
+        stopRequested = false
+        onFlow?(.started)
         sent = (files, notice)
         let start = ChatTurn(question: text)
         live = start
@@ -267,6 +272,7 @@ public final class ChatModel {
 
         let result = live ?? ChatTurn(question: message.text)
         if let failure = result.failure {
+            onFlow?(.failed)
             finishTurn()
             problem = .failed(failure)
             if !result.isSaved { giveBack() } else { await load() }
@@ -282,6 +288,7 @@ public final class ChatModel {
             if case .server? = broken { certain = true } else { certain = broken == .unauthorized || conversationId == nil }
             if certain {
                 giveBack()
+                onFlow?(.failed)
                 problem = .notSent(broken ?? .offline)
             } else if let id = conversationId, let detail = try? await service.conversation(id),
                       let last = detail.messages.last(where: { $0.role == .user }), last.content == message.text, last.id > newestBefore {
@@ -290,6 +297,7 @@ public final class ChatModel {
                 catchUp(after: last.id)
             } else {
                 giveBack()
+                onFlow?(.unconfirmed)
                 problem = .notConfirmed
             }
         }
@@ -355,13 +363,19 @@ public final class ChatModel {
 
     private func finishSaved() async {
         guard let id = conversationId else { return finishTurn() }
+        let key = turnKey, saved = live?.savedMessageId
         if let detail = try? await service.conversation(id) {
             let sides = await sides(id)
             await writing.finish()
-            guard conversationId == id else { return }
+            guard conversationId == id, key == turnKey else { return }
             finishTurn()
             take(detail)
             take(sides)
+            if let saved, let last = messages.last, last.role == .assistant, last.id > saved,
+               !last.content.isEmpty, !stopRequested {
+                onFlow?(.answerSaved)
+                confirmedAnswers += 1
+            }
         } else {
             let answered = live
             finishTurn()
@@ -371,6 +385,8 @@ public final class ChatModel {
 
     public func stop() {
         guard let id = conversationId, isBusy else { return }
+        stopRequested = true
+        onFlow?(.stopRequested)
         let key = turnKey, service = service
         // After a stop nothing goes out by itself any more. What was handed over is looked up once more.
         waiting = waiting.map { var item = $0; if item.state != .sending { item.state = item.state == .adding ? .sending : .held }; return item }
@@ -380,6 +396,7 @@ public final class ChatModel {
 
     /// When the screen goes away. Lukas keeps working on the server.
     public func close() {
+        if isBusy { onFlow?(.leftWhileBusy) }
         finishTurn()
         isCatchingUp = false
         work?.cancel()
@@ -402,6 +419,7 @@ public final class ChatModel {
 
     private func catchUp(after saved: Int) {
         guard let id = conversationId else { return }
+        onFlow?(.reconnecting)
         isCatchingUp = true
         work = Task { [weak self] in
             var quiet = 0
@@ -418,6 +436,7 @@ public final class ChatModel {
                             await self.loadSides(id)
                             self.isCatchingUp = false
                             if !answered { self.problem = .noAnswer }
+                            self.onFlow?(answered ? .answerSaved : .unconfirmed)
                             self.continueWaiting()
                             return
                         }
@@ -448,6 +467,7 @@ public final class ChatModel {
             }
             continueWaiting()
         } catch {
+            onFlow?(.approvalFailed)
             problem = .decisionFailed
             if let id = conversationId { await refreshApprovals(id) }
         }
@@ -497,12 +517,17 @@ public final class ChatModel {
 
     public func attach(_ files: [FileToSend]) async {
         guard !files.isEmpty, !isUploading else { return }
+        onFlow?(.uploadStarted)
         isUploading = true
         defer { isUploading = false }
         do {
             let id = try await conversation()
             pending += try await service.upload(Array(files.prefix(5)), to: id)
-        } catch { problem = .notSent(Self.reason(error)) }
+            onFlow?(.uploaded)
+        } catch {
+            onFlow?(.uploadFailed)
+            problem = .notSent(Self.reason(error))
+        }
     }
 
     public func detach(_ attachment: ChatFile) async {

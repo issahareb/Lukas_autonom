@@ -49,6 +49,9 @@ struct SettingsView: View {
                         }
                     }
                     Section(t("About the app", "Über die App")) {
+                        if !app.isDemo {
+                            NavigationLink(t("Diagnostics", "Diagnose")) { DiagnosticsView(journal: app.diagnostics) }
+                        }
                         link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
                         link(t("Privacy", "Datenschutz"), Links.privacy)
                         link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
