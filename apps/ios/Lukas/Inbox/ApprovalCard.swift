@@ -47,11 +47,11 @@ struct ApprovalCard: View {
             Button { act(.once) } label: {
                 if isDeciding || isBusy { ProgressView().tint(.onAction) } else { Text(t("Allow", "Erlauben")) }
             }
-            .buttonStyle(.actionWide).overlay { ApprovalEdge(pending: !isDeciding && !isBusy) }.accessibilityIdentifier("allow")
+            .buttonStyle(.actionWide).accessibilityIdentifier("allow")
             HStack(spacing: 9) {
                 Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
                 if approval.offersTaskGrant {
-                    Button(t("For the whole task", "Für den ganzen Auftrag")) { act(.task) }.buttonStyle(.quietWide).overlay { ApprovalEdge(pending: !isDeciding && !isBusy) }
+                    Button(t("For the whole task", "Für den ganzen Auftrag")) { act(.task) }.buttonStyle(.quietWide)
                 }
             }
         }
@@ -144,46 +144,5 @@ private struct LongText: View {
         }
         .padding(13).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
-    }
-}
-
-/// Only a pending, enabled decision draws a moving edge. The overlay never handles touches.
-struct ApprovalEdge: View {
-    @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.isEnabled) private var enabled
-    var pending = true
-
-    var body: some View {
-        Group {
-            if pending && enabled && phase == .active {
-                if still {
-                    Capsule().strokeBorder(Color.glow.opacity(0.7), lineWidth: 1.5)
-                } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 24)) { clock in
-                        let time = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2) / 3.2
-                        let pulse = 0.58 + 0.29 * sin(time * 2 * Double.pi)
-                        Capsule().strokeBorder(Color.glow.opacity(pulse), lineWidth: 1.5)
-                            .shadow(color: Color.glow.opacity(pulse * 0.65), radius: 5)
-                            .overlay {
-                                Canvas { context, size in
-                                    let path = Capsule().path(in: CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1))
-                                    for index in 0..<18 {
-                                        let end = (CGFloat(time) + 1 - CGFloat(index) * 0.01).truncatingRemainder(dividingBy: 1)
-                                        let tint = index == 0 ? Color.white : Color.glow.opacity(1 - Double(index) / 18)
-                                        let style = StrokeStyle(lineWidth: 2, lineCap: .round)
-                                        context.stroke(path.trimmedPath(from: max(0, end - 0.01), to: end), with: .color(tint), style: style)
-                                        if end < 0.01 {
-                                            context.stroke(path.trimmedPath(from: end + 0.99, to: 1), with: .color(tint), style: style)
-                                        }
-                                    }
-                                }
-                            }
-                    }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

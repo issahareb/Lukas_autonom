@@ -58,8 +58,13 @@ CREATE TABLE IF NOT EXISTS learned_skills (
   saved_at timestamptz NOT NULL DEFAULT now(),
   scope text NOT NULL DEFAULT 'private' CHECK (scope IN ('private','link','public')), token uuid UNIQUE,
   CHECK ((scope='private')=(token IS NULL)), UNIQUE(account_id,source));
+ALTER TABLE learned_skills ADD COLUMN IF NOT EXISTS automatic boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS learned_title ON learned_skills(account_id,lower(title));
 CREATE INDEX IF NOT EXISTS learned_gallery ON learned_skills(saved_at DESC) WHERE scope='public';
+CREATE TABLE IF NOT EXISTS skill_uses (
+  message int PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+  skill uuid NOT NULL REFERENCES learned_skills ON DELETE CASCADE ON UPDATE CASCADE);
+CREATE INDEX IF NOT EXISTS skill_uses_by_skill ON skill_uses(skill);
 CREATE TABLE IF NOT EXISTS learning_drafts (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   message int NOT NULL REFERENCES messages ON DELETE CASCADE,
@@ -184,9 +189,9 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
-  await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
   await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");

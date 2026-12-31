@@ -207,7 +207,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
       account: (await list("SELECT name, email, profile, created_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
-      skills: await list("SELECT title,keywords,items,trace,shared_title,shared_items,imported,note,scope,saved_at FROM learned_skills WHERE account_id=$1"),
+      skills: await list("SELECT title,keywords,items,trace,shared_title,shared_items,imported,automatic,note,scope,saved_at FROM learned_skills WHERE account_id=$1"),
       conversations: await list(`SELECT c.id, c.title, c.created_at,
           (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files

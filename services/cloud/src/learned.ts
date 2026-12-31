@@ -17,11 +17,17 @@ const editor = (row: Skill) => ({
   sharedTitle: row.shared_title,
   sharedSteps: row.shared_items,
   imported: row.imported,
+  automatic: !row.imported || row.automatic,
+  confirmed: row.confirmed,
   scope: row.scope,
   token: row.token,
   note: row.note,
 });
-const cardFor = (row: Skill) => ({ title: row.shared_title, steps: row.shared_items, token: row.token });
+const cardFor = (row: Skill) => ({
+  title: row.shared_title,
+  steps: row.shared_items,
+  token: row.token,
+});
 const validMessage = (id: number) => Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
 const html = (s: string) =>
   s
@@ -31,7 +37,11 @@ const html = (s: string) =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-type Draft = Lesson & { previous: string | null; oldToken: string | null; note: string };
+type Draft = Lesson & {
+  previous: string | null;
+  oldToken: string | null;
+  note: string;
+};
 type Ticket = { proof: string; fingerprint: string; draft: Draft | null };
 const show = (draft: Draft, proof: string) => ({
   title: draft.title,
@@ -43,7 +53,7 @@ const show = (draft: Draft, proof: string) => ({
   proof,
 });
 async function propose(pool: pg.Pool, account: string, message: number, de: boolean, manual: boolean, model: Teacher) {
-  const data = await evidence(pool, account, message, manual);
+  const data = await evidence(pool, account, message);
   if (!data || data === "oversize") return data;
   // A single producer across workers. The short lease survives network retries and expires on a crash.
   const proof = randomUUID();
@@ -51,8 +61,9 @@ async function propose(pool: pg.Pool, account: string, message: number, de: bool
     `INSERT INTO learning_drafts(account_id,message,proof,fingerprint,expires_at)
     VALUES($1,$2,$3,$4,now()+interval '2 minutes')
     ON CONFLICT(account_id,message) DO UPDATE SET proof=$3,fingerprint=$4,draft=NULL,expires_at=EXCLUDED.expires_at
-    WHERE learning_drafts.expires_at<=now() OR learning_drafts.fingerprint<>$4 RETURNING proof`,
-    [account, message, proof, data.fingerprint],
+    WHERE learning_drafts.expires_at<=now() OR learning_drafts.fingerprint<>$4
+      OR ($5 AND learning_drafts.draft IS NULL AND learning_drafts.expires_at>now()+interval '3 minutes') RETURNING proof`,
+    [account, message, proof, data.fingerprint, manual],
   );
   if (!claim.rowCount) {
     const {
@@ -63,21 +74,28 @@ async function propose(pool: pg.Pool, account: string, message: number, de: bool
     );
     return existing?.draft ? show(existing.draft, existing.proof) : undefined;
   }
-  const task = data.history
-    .filter((m) => m.role === "user")
-    .map((m) => m.text)
-    .join(" ");
-  const prior = await matchSkill(pool, account, task);
+  const task = data.history.filter((m) => m.role === "user").map((m) => m.text);
+  const prior = await matchSkill(pool, account, task.at(-1) ?? "", task.slice(0, -1).join("\n"), model, true);
   const lesson = await teach(account, data, prior?.imported ? undefined : prior, de, model).catch(() => undefined);
-  if (!lesson) return;
+  if (!lesson) {
+    // Reopening the same response must not keep paying for a negative decision.
+    await pool.query("UPDATE learning_drafts SET expires_at=now()+interval '1 day' WHERE proof=$1", [proof]);
+    return;
+  }
   const {
     rows: [same],
   } = await pool.query<Skill>("SELECT * FROM learned_skills WHERE account_id=$1 AND lower(title)=lower($2)", [
     account,
     lesson.title,
   ]);
+  if (same && (same.imported || same.id !== prior?.id)) return;
   if (same && same.items.join("\n") === lesson.items.join("\n")) return;
-  const draft: Draft = { ...lesson, previous: same?.id ?? null, oldToken: same?.token ?? null, note: same?.note ?? "" };
+  const draft: Draft = {
+    ...lesson,
+    previous: same?.id ?? null,
+    oldToken: same?.token ?? null,
+    note: same?.note ?? "",
+  };
   const saved = await pool.query(
     "UPDATE learning_drafts SET draft=$2, expires_at=now()+interval '30 minutes' WHERE proof=$1 AND expires_at>now()",
     [proof, JSON.stringify(draft)],
@@ -140,7 +158,8 @@ export function learnedRoutes(
   });
   app.get(root, async (req, res) => {
     const { rows } = await pool.query<Skill>(
-      "SELECT * FROM learned_skills WHERE account_id=$1 ORDER BY saved_at DESC",
+      `SELECT s.*, (SELECT count(*)::int FROM skill_uses u JOIN messages m ON m.id=u.message
+        WHERE u.skill=s.id AND m.rating=true) AS confirmed FROM learned_skills s WHERE account_id=$1 ORDER BY saved_at DESC`,
       [who(req)],
     );
     res.json(rows.map(editor));
@@ -182,7 +201,7 @@ export function learnedRoutes(
         [a, msg, proof],
       );
       if (!ticket?.draft) return;
-      const current = await evidence(db, a, msg, true);
+      const current = await evidence(db, a, msg);
       if (!current || current === "oversize" || current.fingerprint !== ticket.fingerprint) return;
       const d = ticket.draft;
       if (
@@ -279,6 +298,19 @@ export function learnedRoutes(
       return;
     }
     res.json(editor(rows[0]));
+  });
+  app.post(root + "/automatic/:id", async (req, res) => {
+    const id = String(req.params.id),
+      action = req.body?.action;
+    if (!uuid(id) || (action !== "allow-suggestions" && action !== "manual-only")) {
+      res.sendStatus(400);
+      return;
+    }
+    const result = await pool.query(
+      "UPDATE learned_skills SET automatic=$3 WHERE id=$1 AND account_id=$2 AND imported",
+      [id, who(req), action === "allow-suggestions"],
+    );
+    res.sendStatus(result.rowCount ? 204 : 404);
   });
   app.delete(root + "/:id", async (req, res) => {
     const id = String(req.params.id);
