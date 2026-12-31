@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./sensitive-profile";
 import { libBrowserMessages as localizedCopy } from "../locales/de";
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
 import { sshExec, shQuote } from "./code-sandbox";
@@ -63,6 +64,7 @@ async function startContainer(): Promise<void> {
 
   // First try to restart an existing one. Throw away and rebuild it means paying for the browser
   // installation once again.
+  if (sensitiveProfile !== "legacy") throw Error("A separate browser service is required");
   if ((await state()) === "gestoppt") {
     const an = await sshExec(`docker start ${CONTAINER}`, 60000);
     if (an.code === 0 && (await browserReady())) return;

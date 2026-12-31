@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks } from "./sensitive-profile";
 import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
 import { reviewTool, type ConnectorReview } from "./mcp-contract";
@@ -55,7 +56,7 @@ export async function mcpFindTool(query: string): Promise<string> {
   const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name));
+  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name) && !profileBlocks(t.function.name));
   for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);

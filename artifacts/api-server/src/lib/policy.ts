@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks } from "./sensitive-profile";
 import { libPolicyMessages as localizedCopy } from "../locales/de";
 import { WALLET_TENANT, needsWalletStamp, walletStamp } from "./wallet-scope";
 import { APPROVAL_REVISION } from "./approval-revision";
@@ -460,6 +461,7 @@ export async function checkPolicy(
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
+  if (profileBlocks(tool)) return {allow:false, message:localizedCopy.unknownToolDenied};
   if (!classifiedTool(tool, input, connector)) return {allow:false, message:localizedCopy.unknownToolDenied};
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
   const outbound = OUTBOUND_TOOLS.has(tool) || tool.startsWith("mcp__") ||

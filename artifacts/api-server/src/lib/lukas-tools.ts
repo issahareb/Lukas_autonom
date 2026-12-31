@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks, sensitiveProfile } from "./sensitive-profile";
 import { libLukasToolsMessages as localizedCopy, motionVideoMessages as motionCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
@@ -655,7 +656,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
        * surrounding area) and go straight into the container — Lukas never sees them, and what he
        * doesn't know can't elicit a foreign website from him.
        */
-      const access = await accessFor(session);
+      const access: Record<string, string> = sensitiveProfile === "legacy" ? await accessFor(session) : {};
       const { walletForPlan, WalletError } = await import("./wallet");
       let fromWallet: Awaited<ReturnType<typeof walletForPlan>>;
       try { fromWallet = await walletForPlan(input, ctx.walletVersion ?? null); }
@@ -759,7 +760,7 @@ export function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
   // Recheck after merging the stable prefix with discovered tools.
-  return tools.filter(t => t.type !== "function" || !directSshBlocked(t.function.name)).map((t) => {
+  return tools.filter(t => t.type !== "function" || (!directSshBlocked(t.function.name) && !profileBlocks(t.function.name))).map((t) => {
     if (t.type !== "function") return t;
     const f = (t as any).function;
     const hint = policyHint(String(f.name));

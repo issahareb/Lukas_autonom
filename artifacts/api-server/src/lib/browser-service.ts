@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./sensitive-profile";
 import { createHash } from "node:crypto";
 import { WALLET_TENANT } from "./wallet-scope";
 import { libBrowserServiceMessages as localizedCopy } from "../locales/de";
@@ -9,6 +10,8 @@ export function browserServiceConfigured(): boolean {
 }
 
 export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz" | "watch" | "takeover" | "control" | "study" | "film", input?: unknown): Promise<T> {
+  if (sensitiveProfile !== "legacy" && ["operate", "watch", "takeover", "control"].includes(operation) &&
+      sensitiveProfile !== "browser") throw Error("Interactive browsing is disabled");
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();
   if (!endpoint || !token) throw new Error(localizedCopy.browserServiceCallRailwayBrowserNotFullyConfigured);
@@ -17,13 +20,16 @@ export async function browserServiceCall<T>(operation: "render" | "operate" | "s
   const payload = input as { sitzung?: unknown; tresor?: unknown; eingaben?: { art: string }[] } | undefined;
   const protectedCall = (operation === "operate" && Boolean(payload?.tresor)) ||
     (operation === "control" && payload?.eingaben?.some(e => e.art === "einsetzen"));
+  if (sensitiveProfile !== "legacy" && (protectedCall ||
+      (operation === "operate" && Object.keys((input as {zugang?: object})?.zugang ?? {}).length)))
+    throw Error("Credential transfer is disabled");
   if (protectedCall && base.protocol !== "https:" && !["127.0.0.1", "[::1]", "localhost"].includes(base.hostname))
     throw new Error(localizedCopy.browserServiceCallInvalidBrowserConfiguration);
   // All four session operations share a server-derived namespace. Use a fresh
   // profile namespace so old unguarded profiles cannot reopen wallet content.
   if (typeof payload?.sitzung === "string") {
     if (!payload.sitzung || payload.sitzung.length > 200) throw new Error(localizedCopy.browserServiceCallInvalidBrowserConfiguration);
-    input = { ...payload, sitzung: createHash("sha256").update(JSON.stringify(["v2", WALLET_TENANT, payload.sitzung])).digest("hex") };
+    input = { ...payload, sitzung: createHash("sha256").update(JSON.stringify([sensitiveProfile === "legacy" ? "v2" : "isolated-v1", WALLET_TENANT, payload.sitzung])).digest("hex") };
   }
   const controller = AbortSignal.timeout(operation === "healthz" ? 10000 : ["watch", "takeover", "control"].includes(operation) ? 45000 : 165000);
   try {
