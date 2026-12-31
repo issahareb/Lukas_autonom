@@ -26,6 +26,7 @@ import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
+import { PhoneRequests, application, decision, validId } from "./phone-requests";
 import { Invites } from "./invites";
 import { News, newsPage } from "./news";
 import type { Jobs } from "./jobs";
@@ -51,6 +52,8 @@ function zoneOf(req: Request): string {
 }
 
 export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), push = new Push(pool, config), pulse: every = 15_000 }: Parts): express.Express {
+  const lines = new PhoneRequests(pool);
+  const acceptsLines = config.owners.size > 0;
   const invites = new Invites(pool, identity, config.owners, config.invitations);
   if (config.store) recipients(config);
   const app = express(), limited = createRateLimiter();
@@ -164,7 +167,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);
@@ -212,6 +215,35 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!isOwnProvider(req.params.provider)) throw missing(req);
     await keys.remove(who(req), req.params.provider);
     res.json(await keys.list(who(req)));
+  });
+
+  // The account comes exclusively from authentication. A request never orders a line.
+  const conflict = (req:Request) => new Declined(409, language(req)==="de"
+    ? "Antrag nicht verfügbar. Bitte aktualisieren." : "Request unavailable. Please refresh.");
+  app.get("/api/cloud/phone-request", async (req,res)=>{
+    res.json({request:await lines.current(who(req))});
+  });
+  app.post("/api/cloud/phone-request",limit(5,60*MINUTE,"phone-request"),async(req,res)=>{
+    if(!acceptsLines) throw missing(req);
+    const input=application(req.body);
+    if(!input) throw new Declined(400,language(req)==="de"?"Land und Vorwahl prüfen.":"Check the country and area code.");
+    const result=await lines.submit(who(req),input);
+    if(!result) throw conflict(req);
+    res.status(201).json(result);
+  });
+  app.delete("/api/cloud/phone-request/:id",async(req,res)=>{
+    const id=req.params.id;
+    if(!validId(id) || !await lines.cancel(who(req),id)) throw missing(req);
+    res.status(204).end();
+  });
+  app.use("/api/cloud/phone-review",async(req,_res,next)=>next(
+    acceptsLines && await invites.isOwner(who(req)) ? undefined : missing(req)));
+  app.get("/api/cloud/phone-review",async(_req,res)=>{res.json(await lines.queue());});
+  app.put("/api/cloud/phone-review/:id",limit(60,60*MINUTE,"phone-review"),async(req,res)=>{
+    const answer=decision(req.body), id=req.params.id;
+    if(!answer || !validId(id)) throw new Declined(400,language(req)==="de"?"Zuweisung prüfen.":"Check the assignment.");
+    if(!await lines.resolve(id,answer)) throw conflict(req);
+    res.status(204).end();
   });
 
   // --- Invitations ------------------------------------------------------------------------------------
@@ -264,6 +296,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      phoneRequest: await lines.current(who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
       conversations: await list(`SELECT c.id, c.title, c.created_at,
           (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps,'rating',m.rating,'note',m.note) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,

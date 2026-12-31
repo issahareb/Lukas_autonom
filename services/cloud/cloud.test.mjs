@@ -4107,3 +4107,24 @@ test("Store recipients disclose each configured route and omit credentials and e
     for (const [k,v] of prior) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });
+
+test("number requests are private and only the verified operator can decide",async()=>{
+  const path="/cloud/phone-request",review="/cloud/phone-review",body={country:"DE",area:"0201"};
+  const a=await signIn("request@example.com"), b=await signIn("other-number@example.com"), owner=await signIn("chef@example.com");
+  assert.equal((await phone().ask("GET",path)).status,401);
+  assert.equal((await a.get("/cloud/account")).data.phoneRequests,true);
+  assert.equal((await a.ask("POST",path,{...body,account:"someone"})).status,400);
+  const sent=await Promise.all([a.ask("POST",path,body),a.ask("POST",path,body)]);
+  assert.deepEqual(sent.map(r=>r.status).sort(),[201,409]);
+  const id=sent.find(r=>r.status===201).data.id;
+  assert.equal((await b.get(path)).data.request,null);
+  assert.equal((await b.ask("DELETE",path+"/"+id)).status,404);
+  assert.equal((await b.ask("GET",review)).status,404);
+  assert.equal((await b.ask("PUT",review+"/"+id,{status:"declined"})).status,404);
+  assert.ok((await owner.get(review)).data.some(item=>item.id===id));
+  assert.equal((await owner.ask("PUT",review+"/"+id,{status:"assigned",number:"+12025550198"})).status,400);
+  const ends=await Promise.all([a.ask("DELETE",path+"/"+id),owner.ask("PUT",review+"/"+id,{status:"declined"})]);
+  assert.equal(ends.filter(r=>r.status===204).length,1);
+  assert.ok(["cancelled","declined"].includes((await a.get(path)).data.request.status));
+  assert.equal((await a.get("/cloud/export")).data.phoneRequest.id,id);
+});
