@@ -421,7 +421,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.delete(chat + "/:id", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id);
     chats.stop(who(req), id);
-    await pool.query("DELETE FROM conversations WHERE id=$1 AND account_id=$2", [id, who(req)]);
+    await pool.query("DELETE FROM conversations WHERE id=$1 AND account_id=$2 AND lock_hash IS NULL", [id, who(req)]);
     res.status(204).end();
   });
   app.post(chat + "/:id/messages", async (req, res) => {
@@ -462,7 +462,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.post(chat + "/:id/messages/:message/feedback", async (req, res) => {
     const done = await pool.query(
-      `UPDATE messages m SET rating=$4, note=$5 FROM conversations c WHERE m.id=$1 AND c.id=$2 AND m.conversation_id=c.id AND c.account_id=$3 AND m.role='assistant'`,
+      `UPDATE messages m SET rating=$4, note=$5 FROM conversations c WHERE m.id=$1 AND c.id=$2 AND m.conversation_id=c.id AND c.account_id=$3 AND c.lock_hash IS NULL AND m.role='assistant'`,
       [positiveId(req.params.message) ?? 0, positiveId(req.params.id) ?? 0, who(req), req.body?.gut === true, String(req.body?.notiz ?? "").slice(0, 2000)]);
     if (!done.rowCount) throw missing(req);
     res.json({ ok: true });

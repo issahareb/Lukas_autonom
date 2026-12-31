@@ -140,25 +140,34 @@ struct DeskLibrary: View {
                         Button(t("Unlock chat #","Gespräch entsperren #") + String(item.id)) {
                             manage = DeskAction(id:item.id, op:"unlock", title:"")
                         }
+                    } else if let conversation = item.conversation {
+                        NavigationLink {
+                            SearchContext(cloud: cloud, conversation: conversation, hit: item.id, title: item.title) {
+                                guard app.cloud === cloud, !app.isLocked, !app.isSignedOut else { return }
+                                app.open(conversation, matching: item.id)
+                                dismiss()
+                                close()
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.title).font(.headline)
+                                if let excerpt = item.excerpt { Text(excerpt).font(.subheadline).foregroundStyle(.secondary) }
+                            }
+                        }
                     } else {
                         HStack {
                             Button {
-                                let target = item.conversation ?? item.id
-                                app.open(target, matching: item.conversation == nil ? nil : item.id)
+                                guard app.cloud === cloud, !app.isLocked, !app.isSignedOut else { return }
+                                app.open(item.id)
                                 dismiss()
                                 close()
                             } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.title).font(.headline)
-                                    if let excerpt = item.excerpt { Text(excerpt).font(.subheadline).foregroundStyle(.secondary) }
-                                }
+                                Text(item.title).font(.headline)
                             }.buttonStyle(.plain)
-                            if item.conversation == nil {
-                                Spacer()
-                                Menu {
-                                    DeskCommands(id:item.id,title:item.title,pinned:item.pinned == true,archived:item.archived == true) { manage = $0 }
-                                } label: { Image(systemName: "ellipsis.circle") }
-                            }
+                            Spacer()
+                            Menu {
+                                DeskCommands(id:item.id,title:item.title,pinned:item.pinned == true,archived:item.archived == true) { manage = $0 }
+                            } label: { Image(systemName: "ellipsis.circle") }
                         }
                     }
                 }
@@ -182,7 +191,8 @@ struct DeskLibrary: View {
             }
         }
         .onChange(of: app.isLocked) { _, locked in if locked { work?.cancel(); dismiss() } }
-        .onChange(of: app.cloud.map { ObjectIdentifier($0) }) { _,_ in dismiss() }
+        .onChange(of: app.cloud.map { ObjectIdentifier($0) }) { _,_ in work?.cancel(); dismiss() }
+        .onChange(of: app.isSignedOut) { _, expired in if expired { work?.cancel(); dismiss() } }
         .onDisappear { work?.cancel() }
     }
 
@@ -229,5 +239,62 @@ struct DeskLibrary: View {
                 more = mode != "projects" && chunk.count == 50
             }
         } catch { if request == key && !Task.isCancelled { failed = true } }
+    }
+}
+
+
+private struct SearchContext: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var phase
+    let cloud: LukasCloud
+    let conversation: Int
+    let hit: Int
+    let title: String
+    let openChat: () -> Void
+    @State private var lines: [LukasCloud.DeskLine] = []
+    @State private var failed = false
+    @State private var retry = UUID()
+
+    var body: some View {
+        ScrollViewReader { reader in
+            List {
+                if failed {
+                    Button(t("Reload context","Kontext neu laden")) { retry = UUID() }
+                } else if lines.isEmpty {
+                    ProgressView()
+                }
+                ForEach(lines) { line in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(line.role == "user" ? t("You","Du") : "Lukas").font(.caption.bold())
+                            if line.id == hit {
+                                Label(t("Match","Treffer"), systemImage:"magnifyingglass").font(.caption).foregroundStyle(.tint)
+                            }
+                        }
+                        Text(verbatim: line.content).textSelection(.enabled)
+                    }
+                    .id(line.id)
+                    .listRowBackground(line.id == hit ? Color.accentColor.opacity(0.10) : Color.clear)
+                }
+            }
+            .task(id: retry) {
+                guard phase == .active, app.cloud === cloud, !app.isLocked, !app.isSignedOut else { return }
+                failed = false
+                do {
+                    let result = try await cloud.context(conversation: conversation, hit: hit)
+                    guard !Task.isCancelled, phase == .active, app.cloud === cloud,
+                          !app.isLocked, !app.isSignedOut else { return }
+                    lines = result
+                    await Task.yield()
+                    if !Task.isCancelled { reader.scrollTo(hit, anchor: .top) }
+                } catch { if !Task.isCancelled { failed = true } }
+            }
+            .onChange(of: phase) { _, _ in lines.removeAll(); retry = UUID() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button(t("Open chat","Chat öffnen"), action: openChat).disabled(lines.isEmpty)
+            }
+        }
     }
 }

@@ -558,6 +558,15 @@ extension LukasCloud {
         public let pinned: Bool?
         public let archived: Bool?
     }
+    public struct DeskLine: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let role: String
+        public let content: String
+    }
+    public func context(conversation: Int, hit: Int) async throws -> [DeskLine] {
+        try ServerLine.decoded([DeskLine].self, await line.call("POST", "/cloud/desk/context",
+            body: ["conversation":conversation, "hit":hit]))
+    }
     public struct ProjectBook: Decodable, Identifiable, Sendable {
         public let id: Int
         public var title: String
