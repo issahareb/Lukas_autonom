@@ -47,7 +47,7 @@ node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   
 `.github/workflows/ios.yml` builds the app on a Mac for every pull request and runs the UI tests
 in German and English, light and dark. `scripts/plan-walks.mjs` picks the ones a change needs: tests that have not
 passed yet, that failed last time, or whose files have changed since. Started by hand, the workflow runs all of them
-and keeps a picture of every screen. Six of them become App
+and keeps a picture of every screen. Four hosted views per language become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates every shade from it and does the same
@@ -87,9 +87,9 @@ under every purchase.
 - The access code is stored in the keychain of this iPhone, not in backups and not in iCloud.
 - Address, settings and the names of the AI providers you agreed to are stored in the app.
 - Files from conversations are kept temporarily and removed with the next start.
-- Photos from the library and the camera are sent as a new JPEG without place, time and camera.
-  Files you pick under *Files* are sent as they are.
-- Requests go only to the server you chose. Signing in with Google or X also asks them. Which AI providers the server uses is shown before the first
+- Photos from the library and the camera are sent as a new JPEG without place, time and camera when still images are selected.
+  Files you pick under *Files* and moving images with a server of one's own can retain metadata.
+- Requests go only to the server you chose. Account data goes to the hosted service and its approved processors. Signing in with Google or X also asks them. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.

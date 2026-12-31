@@ -39,8 +39,16 @@ final class AppState {
         name = UserDefaults.standard.string(forKey: "LukasCloud") ?? name
         if name == "off" { return nil }
         #endif
+        #if !DEBUG
+        guard let address = try? ServerAddress(name), address.isEncrypted else { return nil }
+        return address
+        #else
         return try? ServerAddress(name)
+        #endif
     }()
+
+    /// Built for the public listing and not for testers (scripts/upload.sh).
+    static let isStoreBuild = Bundle.main.object(forInfoDictionaryKey: "LukasStore") as? String == "1"
 
     private(set) var workbench = Workbench()
     private(set) var service: (any LukasService)?
@@ -113,6 +121,8 @@ final class AppState {
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
+    /// The sound goes directly to OpenAI. The app asks once for each server.
+    var agreedToVoice = false { didSet { defaults.set(agreedToVoice, forKey: "voiceAgreed") } }
     /// His Lukas rings the phone himself, instead of the app looking from time to time.
     var ringsAtOnce = false { didSet { defaults.set(ringsAtOnce, forKey: "ringsAtOnce") } }
 
@@ -133,6 +143,7 @@ final class AppState {
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
         ringsAtOnce = defaults.bool(forKey: "ringsAtOnce")
+        agreedToVoice = defaults.bool(forKey: "voiceAgreed")
         if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
         newColour = defaults.bool(forKey: "colourIsNew") ? colour : nil
@@ -244,6 +255,8 @@ final class AppState {
     func loadOffer() async throws {
         guard !offerIsNew, let address = Self.hosted else { return }
         let now = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        // The build for the App Store talks only to a service that asks each account before anything goes to an AI.
+        guard !Self.isStoreBuild || now.storePolicy == 1 && now.signIn.invite != true && (now.signIn.apple || now.signIn.google == nil && now.signIn.x == nil) else { throw LukasError.notLukas }
         offerIsNew = true
         if now != offer { withAnimation(.smooth) { offer = now } }
         defaults.set(try? JSONEncoder().encode(now), forKey: "offer")
@@ -255,12 +268,14 @@ final class AppState {
         defaults.set(candidate.address.url.absoluteString, forKey: "server")
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
+        defaults.removeObject(forKey: "agreed")
+        agreedToVoice = false
         agree(to: candidate.providers)
         // Another server has other models.
         choice = ModelChoice()
         providers = candidate.providers
         // A guest came to ask something. They introduce themselves when they sign in.
-        let isNew = candidate.account?.met == false && candidate.account?.guest == nil, isOnStage = service == nil, before = cloud
+        let isNew = candidate.account?.met == false && candidate.account?.guest == nil && candidate.account?.aiAllowed != false, isOnStage = service == nil, before = cloud
         // Whoever signs in after their first questions goes on in the same conversation.
         let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
         guest = nil
@@ -350,7 +365,7 @@ final class AppState {
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
-        ringsAtOnce = false; Push.end()
+        ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
         providers = []; newProviders = []
@@ -381,7 +396,12 @@ final class AppState {
 
     func readAccount() async {
         guard let cloud else { return }
-        do { account = try await cloud.account(); isSignedOut = false }
+        do {
+            let latest = try await cloud.account()
+            guard self.cloud === cloud else { return }
+            account = latest
+            isSignedOut = false
+        }
         catch LukasError.unauthorized { isSignedOut = true }
         catch {}
     }
@@ -412,7 +432,15 @@ final class AppState {
         defaults.set(known.union(providers.filter { !$0.own }.map(\.id)).sorted(), forKey: "agreed")
         newProviders = []
     }
-    func agreeToNewProviders() { agree(to: newProviders) }
+    func agreeToNewProviders() async throws {
+        let current = providers
+        if let cloud {
+            try await cloud.allowAI(current)
+            guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+            await readAccount()
+        }
+        agree(to: current)
+    }
 
     /// Runs on every return to the app and before a new conversation.
     func refresh() async {

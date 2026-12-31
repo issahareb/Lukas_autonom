@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ai_scope text, ADD COLUMN IF NOT EXISTS ai_allowed_at timestamptz;
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','x','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),

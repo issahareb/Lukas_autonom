@@ -139,6 +139,7 @@ struct ConsentView: View {
     let candidate: AppState.Candidate
     var accepted: () -> Void = {}
     @State private var failed = false
+    @State private var saving = false
 
     var body: some View {
         ScrollView {
@@ -148,7 +149,7 @@ struct ConsentView: View {
                 if !candidate.address.isEncrypted {
                     ProblemNote(text: t("The connection stays in your home network and is not encrypted.", "Die Verbindung bleibt in deinem Heimnetz und ist nicht verschlüsselt."))
                 }
-                if failed { ProblemNote(text: t("The access code could not be stored on this iPhone.", "Der Zugangscode ließ sich auf diesem iPhone nicht speichern.")) }
+                if failed { ProblemNote(text: t("Could not save your choice. Reconnect and try again.", "Deine Auswahl ließ sich nicht speichern. Verbinde dich erneut.")) }
             }
             .padding(24)
         }
@@ -156,9 +157,29 @@ struct ConsentView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 2) {
                 Button(candidate.account == nil ? t("Agree and connect", "Zustimmen und verbinden") : t("Agree and start", "Zustimmen und loslegen")) {
-                    if app.accept(candidate) { accepted() } else { failed = true }
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        var confirmed = candidate
+                        if let account = candidate.account {
+                            guard !AppState.isStoreBuild || account.aiAllowed != nil else { failed = true; return }
+                            if account.aiAllowed != nil {
+                                do {
+                                    let service = LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code)
+                                    try await service.allowAI(candidate.providers)
+                                    confirmed.account?.aiAllowed = true
+                                } catch { failed = true; return }
+                            }
+                        }
+                        if app.accept(confirmed) { accepted() } else { failed = true }
+                    }
                 }
-                .buttonStyle(.actionWide).accessibilityIdentifier("agree")
+                .buttonStyle(.actionWide).disabled(saving).accessibilityIdentifier("agree")
+                if candidate.account?.aiAllowed == false {
+                    Button(t("Open account without AI", "Konto ohne KI öffnen")) {
+                        if app.accept(candidate) { accepted() } else { failed = true }
+                    }.disabled(saving).frame(minHeight: 44).accessibilityIdentifier("without-ai")
+                }
                 HStack(spacing: 6) {
                     small(t("Privacy policy", "Datenschutzerklärung"), Links.privacy)
                     if candidate.account != nil { small(t("Terms of use", "Nutzungsbedingungen"), Links.terms) }
@@ -177,7 +198,7 @@ struct Recipients: View {
     let host: String
     let providers: [AIProvider]
     var isHosted = false
-    private var others: [AIProvider] { providers.filter { !$0.own } }
+    private var others: [AIProvider] { providers.filter { !$0.own && !["search-brave", "compute-railway", "cloud-v1"].contains($0.id) } }
 
     var body: some View {
         if isHosted { hosted } else { own }
@@ -185,22 +206,24 @@ struct Recipients: View {
 
     private var hosted: some View {
         VStack(alignment: .leading, spacing: 18) {
-            row("person.crop.circle", "Hareb Digital", t("Runs this Lukas. Your account, conversations, files and what Lukas remembers are stored there, so that you find them on every device. You can export and delete all of it in the app.",
-                                                        "Betreibt diesen Lukas. Dein Konto, deine Gespräche, deine Dateien und was sich Lukas merkt, liegen dort, damit du sie auf jedem Gerät findest. In der App kannst du alles exportieren und löschen."))
+            row("person.crop.circle", "Hareb Digital", t("Runs this Lukas. Stores your account, profile, chats, files, memories, tasks, reports, purchases and usage. Manage your data and AI permission under Lukas.",
+                                                        "Betreibt diesen Lukas. Speichert Konto, Profil, Chats, Dateien, Erinnerungen, Aufträge, Meldungen, Käufe und Verbrauch. Daten und KI-Freigabe verwaltest du unter Lukas."))
             if !others.isEmpty {
                 row("sparkles", others.map(\.name).joined(separator: ", "),
-                    t("To answer, these AI providers receive your messages and files and what Lukas remembers about you. Simple questions can also be answered by models on our own servers.",
-                      "Für die Antwort bekommen diese KI-Anbieter deine Nachrichten und Dateien und was sich Lukas über dich gemerkt hat. Einfache Fragen können auch Modelle auf eigenen Servern beantworten."))
+                    t("I allow these AI providers to process messages, files, memories, profile details (including name and optional birthday), website text and tool results to answer me and run scheduled jobs, even when the app is closed.",
+                      "Ich erlaube diesen KI-Anbietern, Nachrichten, Dateien, Erinnerungen, Profilangaben (auch Name und freiwilliger Geburtstag), Webtexte und Werkzeugergebnisse für Antworten und geplante Aufträge zu verarbeiten, auch bei geschlossener App."))
             }
-            row("magnifyingglass", t("The web", "Das Netz"), t("When Lukas looks something up, the search service gets the words he searches for, not your name.",
-                                                              "Schlägt Lukas etwas nach, bekommt der Suchdienst die Suchwörter, nicht deinen Namen."))
+            row("magnifyingglass", t("Web and tools", "Web und Werkzeuge"),
+                t("I allow sites to receive requested URLs, Brave Search to receive queries if enabled, and Railway to process code and work files if the cloud computer is enabled. Queries can contain personal details. Signing out does not stop jobs.",
+                  "Ich erlaube die Übermittlung aufgerufener Adressen an Websites, bei aktiver Suche der Suchbegriffe an Brave Search und beim Cloud-Computer von Code und Arbeitsdateien an Railway. Suchbegriffe können persönliche Angaben enthalten. Abmelden stoppt keine Aufträge."))
         }
     }
 
     private var own: some View {
         VStack(alignment: .leading, spacing: 18) {
-            row("server.rack", host, t("Your server receives your messages, files and decisions and stores them there. The maker of the app receives nothing.",
-                                       "Dein Server bekommt deine Nachrichten, Dateien und Entscheidungen und speichert sie dort. Der Hersteller der App bekommt nichts."))
+            row("globe", t("Remote browser", "Entfernter Browser"), t("If you take control, input including passwords goes to your server and the destination site. Check both before typing.", "Wenn du steuerst, gehen Eingaben einschließlich Passwörtern an deinen Server und die Zielseite. Prüfe beide vor der Eingabe."))
+            row("server.rack", host, t("Your server receives your messages, files and decisions and stores them there. Reports you send by email go to the developer.",
+                                       "Dein Server bekommt deine Nachrichten, Dateien und Entscheidungen und speichert sie dort. Per E-Mail gesendete Berichte erreichen den Entwickler."))
             if others.isEmpty {
                 row("lock.shield", t("No outside AI provider", "Kein fremder KI-Anbieter"),
                     t("Your server uses only models of its own.", "Dein Server nutzt nur eigene Modelle."))
@@ -226,19 +249,21 @@ struct Recipients: View {
 
 /// The user agreed to certain providers. When the server adds one, the app asks again.
 struct NewProvidersView: View {
+    @State private var failed = false
     @Environment(AppState.self) private var app
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(t("A new AI provider was added", "Ein neuer KI-Anbieter ist dazugekommen")).font(.title.weight(.heavy))
-                Recipients(host: app.address?.host ?? "", providers: app.newProviders, isHosted: app.isHosted)
+                Text(t("Review new recipients", "Neue Empfänger prüfen")).font(.title.weight(.heavy))
+                Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted)
             }
             .padding(24).padding(.top, 12)
         }
         .foregroundStyle(.ink)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                Button(t("Agree", "Zustimmen")) { app.agreeToNewProviders() }.buttonStyle(.actionWide)
+                if failed { Text(t("Please reconnect.", "Bitte neu verbinden.")) }
+                Button(t("Agree", "Zustimmen")) { Task { do { try await app.agreeToNewProviders() } catch { failed = true } } }.buttonStyle(.actionWide)
                 Button(app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen"), role: .destructive) { app.signOut() }.buttonStyle(.quietWide)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)

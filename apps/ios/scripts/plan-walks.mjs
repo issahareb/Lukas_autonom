@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Every walk is one Mac with one class of tests. */
-export const walks = { german: "DemoTests", english: "DemoTests", server: "ServerTests", account: "HostedTests" };
+export const walks = { german: "DemoTests", english: "DemoTests", server: "ServerTests", account: "HostedTests", media: "StoreMediaTests" };
 const folder = "apps/ios/LukasUITests/";
 const nothing = () => false;
 const only = (...names) => (test) => names.includes(test.split("/")[1]) || names.includes(test.split("/")[0]);
@@ -23,23 +23,24 @@ const only = (...names) => (test) => names.includes(test.split("/")[1]) || names
 // The first line that fits counts. A file that fits none of them can matter to every test.
 const rules = [
   [/^apps\/ios\/(README\.md$|store\/|LukasKit\/Tests\/)/, nothing],
-  [/^apps\/ios\/scripts\/(store-|upload\.sh|icon\.mjs|head|labels\.mjs|trace-|plan-walks)/, nothing],
+  [/^apps\/ios\/scripts\/(store-|check-|upload\.sh|icon\.mjs|head|labels\.mjs|trace-|plan-walks)/, nothing],
   [/^apps\/ios\/Lukas\/Brain\/|^apps\/ios\/LukasKit\/Sources\/LukasKit\/(Brain\w*|DemoBrain)\.swift$/, only("testBrain")],
   [/^apps\/ios\/Lukas\/Voice\/|^apps\/ios\/LukasKit\/Sources\/LukasKit\/(DemoVoice|Voice)\.swift$/, only("testVoice")],
   [/^apps\/ios\/Lukas\/Home\/ColourPage\.swift$/, only("testColour")],
   [/^apps\/ios\/Lukas\/Chat\/GoogleSheet\.swift$|^apps\/ios\/LukasKit\/Sources\/LukasKit\/GoogleText\.swift$/, only("testAnswerWithSourcesAndTable")],
-  [/^apps\/ios\/Lukas\/Goals\/|^apps\/ios\/LukasKit\/Sources\/LukasKit\/Goals\.swift$/, only("testGoalsToolsAndCommands", "HostedTests")],
-  [/^apps\/ios\/Lukas\/Home\/(InvitesView|MemoryImportView|NewsView|PlansView)\.swift$/, only("HostedTests")],
-  [/^apps\/ios\/Lukas\/App\/Shop\.swift$|^apps\/ios\/LukasKit\/Sources\/LukasKit\/(GoogleSignIn|LukasCloud|MemoryDraft|Meeting)\.swift$/, only("HostedTests")],
-  [/^apps\/ios\/Lukas\/Connect\/(MeetView|SignInView)\.swift$/, only("HostedTests")],
+  [/^apps\/ios\/Lukas\/Goals\/|^apps\/ios\/LukasKit\/Sources\/LukasKit\/Goals\.swift$/, only("testGoalsToolsAndCommands", "HostedTests", "StoreMediaTests")],
+  [/^apps\/ios\/Lukas\/Home\/(InvitesView|MemoryImportView|NewsView|PlansView)\.swift$/, only("HostedTests", "StoreMediaTests")],
+  [/^apps\/ios\/Lukas\/App\/Shop\.swift$|^apps\/ios\/LukasKit\/Sources\/LukasKit\/(GoogleSignIn|LukasCloud|MemoryDraft|Meeting)\.swift$/, only("HostedTests", "StoreMediaTests")],
+  [/^apps\/ios\/Lukas\/Connect\/(MeetView|SignInView)\.swift$/, only("HostedTests", "StoreMediaTests")],
   [/^apps\/ios\/Lukas\/Tools\/ServerPage\.swift$/, only("ServerTests")],
-  [/^apps\/ios\/scripts\/live-check\.mjs$/, only("ServerTests", "HostedTests")],
+  [/^apps\/ios\/LukasUITests\/CloudWalk\.swift$/, only("HostedTests", "StoreMediaTests")],
+  [/^apps\/ios\/scripts\/live-check\.mjs$/, only("ServerTests", "HostedTests", "StoreMediaTests")],
   // How a walk is started shows in any walk. The shortest one will do.
   [/^\.github\/workflows\/ios\.yml$|^apps\/ios\/scripts\/(ui-tests|build|simulator|calm)\.sh$/, only("testComposerRetapKeepsEditing")],
   [/^apps\/ios\//, () => true],
   [/^services\/cloud\/.*\.(test|check)\.\w+$|\.md$/, nothing],
-  [/^services\/cloud\//, only("HostedTests")],
-  [/^lib\/lukas-core\//, only("HostedTests", "ServerTests")],
+  [/^services\/cloud\//, only("HostedTests", "StoreMediaTests")],
+  [/^lib\/lukas-core\//, only("HostedTests", "StoreMediaTests", "ServerTests")],
   [/^(lib|artifacts\/api-server|artifacts\/lukas-ui)\//, only("ServerTests")],
   [/./, nothing],
 ];
@@ -127,6 +128,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const walk of Object.keys(walks)) console.log(`${walk}: ${needed[walk].length} of ${all[walk].length} ${needed[walk].join(" ")}`);
   const tests = Object.fromEntries(names.map((walk) => [walk, needed[walk].join(" ")]));
   // The pictures for the App Store need every screen.
-  const whole = ["german", "english"].every((walk) => needed[walk].length === all[walk].length);
+  const whole = ["german", "english", "media"].every((walk) => needed[walk].length === all[walk].length);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `walks=${JSON.stringify(names)}\ntests=${JSON.stringify(tests)}\nwhole=${whole}\n`);
 }

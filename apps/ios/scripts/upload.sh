@@ -18,12 +18,15 @@ else
   export LUKAS_CLOUD="${LUKAS_CLOUD:-$(sed -n 's/.*LUKAS_CLOUD = "\(.*\)";.*/\1/p' apps/ios/Lukas.xcodeproj/project.pbxproj | head -1)}"
   node apps/ios/scripts/check-computers.mjs
 fi
+python3 apps/ios/scripts/check-store.py --upload "${LUKAS_LISTING:?Select testers, cloud or self-hosted}" --cloud "${LUKAS_CLOUD:-}"
+node apps/ios/scripts/store-texts.mjs
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$ASC_KEY_P8" >"$work/key.p8")
 access=(-allowProvisioningUpdates -authenticationKeyPath "$work/key.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 
-bash apps/ios/scripts/build.sh device DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${LUKAS_CLOUD:+LUKAS_CLOUD="$LUKAS_CLOUD"}
+# The build of the public listing talks only to a service without private invitations (LUKAS_CLOUD_STORE=1).
+bash apps/ios/scripts/build.sh device LUKAS_STORE="$([[ "$LUKAS_LISTING" == cloud ]] && echo 1)" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" ${LUKAS_CLOUD:+LUKAS_CLOUD="$LUKAS_CLOUD"}
 
 if [[ -n "${LUKAS_CLOUD:-}" ]]; then
   built="$(plutil -extract LukasCloud raw -o - build/Lukas.xcarchive/Products/Applications/Lukas.app/Info.plist)"

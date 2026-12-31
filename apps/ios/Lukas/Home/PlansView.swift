@@ -119,7 +119,7 @@ struct PlansView: View {
             Text(t("The subscription renews on its own until you cancel it, at the latest 24 hours before it ends. Your Apple Account is charged. You cancel in the settings of your iPhone or under “Manage subscription”. When a limit is reached, Lukas says when it goes on. Nothing extra is ever charged.",
                    "Das Abo verlängert sich von selbst, bis du es kündigst, spätestens 24 Stunden vor dem Ende. Bezahlt wird über deinen Apple Account. Kündigen kannst du in den Einstellungen deines iPhones oder unter „Abo verwalten“. Ist ein Limit erreicht, sagt dir Lukas, wann es weitergeht. Mehr als das Abo wird nie berechnet."))
                 .font(.caption).foregroundStyle(.muted).multilineTextAlignment(.center)
-            if app.offer?.signIn.invite == true, app.account?.isFree == true {
+            if app.offer?.storePolicy == nil, app.offer?.signIn.invite == true, app.account?.isFree == true {
                 Button { asksForCode = true } label: { link(t("I have an invitation", "Ich habe eine Einladung")) }.buttonStyle(.plain).foregroundStyle(.glowText).disabled(busy != nil)
             }
             HStack(spacing: 4) {
@@ -168,7 +168,7 @@ struct PlansView: View {
         case .bought: thanks = t("Thank you. Your plan is active.", "Danke. Dein Plan ist aktiv.")
         case .waiting: problem = t("The purchase waits for a permission, for example from your family. The plan opens on its own afterwards.", "Der Kauf wartet auf eine Erlaubnis, zum Beispiel aus deiner Familie. Danach öffnet sich der Plan von selbst.")
         case .cancelled: break
-        case .failed(let text): problem = text ?? t("The purchase did not work. You were not charged.", "Der Kauf hat nicht geklappt. Es wurde nichts berechnet.")
+        case .failed(let text): problem = text ?? t("Purchase not confirmed. Check your subscriptions before trying again.", "Kauf nicht bestätigt. Prüfe vor einem neuen Versuch deine Abos.")
         }
     }
 }

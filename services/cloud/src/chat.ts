@@ -27,6 +27,7 @@ import { priceOf, rateFor, upperBound } from "@workspace/lukas-core/usage/prices
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
 import { ANSWER_FIGURES } from "../../../artifacts/api-server/src/lib/answer-figures";
+import { allowed } from "./permission";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
@@ -210,7 +211,7 @@ export class Chats {
     if (!own && (state.saving || state.left.background <= 0)) return "budget";
     const place = job.conversation ?? -job.id;
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
-    if (!person || person.stopped) return "closing";
+    if (!person || person.stopped || !await allowed(this.pool, this.config, job.account)) return "closing";
     if (this.turns.has(place)) return "busy";
     let done!: () => void;
     const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true, own,
@@ -301,6 +302,7 @@ export class Chats {
         }
       }
       for (let round = 1; ; round++) {
+        if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
         await hear();
         const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
         let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
@@ -334,6 +336,7 @@ export class Chats {
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
+          if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
           let outcome: ToolResult;
           if (call.name === "ask_helpers") {
             const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
@@ -465,6 +468,7 @@ export class Chats {
 
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   async aside(account: string, task: string, material: string): Promise<string | undefined> {
+    if (!await allowed(this.pool, this.config, account)) return;
     const own = await this.keys?.of(account), state = await standing(this.pool, account, this.config.grants, !own);
     if (!own && (state.goesOnAt || state.saving)) return;
     const route = own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));

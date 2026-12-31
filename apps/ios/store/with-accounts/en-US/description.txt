@@ -1,27 +1,20 @@
-L.U.K.A.S. is your personal assistant. Sign in with Apple, Google or your email address and start.
+Have a photo of a recipe? Send it to Lukas and tell him how many people are coming to dinner. Ask for a shopping list, then adjust it in the same conversation. You can also attach a PDF and ask for key dates and next steps.
 
-ASK
-Write what you need: an explanation, a translation, a plan for the week, a piece of code. Lukas looks up what is current on the web and names the source.
+WORK WITH LUKAS
+Shorten a draft, explore an idea or work through a piece of code. Attach photos, PDFs and text files to your questions. What Lukas can handle also depends on the available model.
 
-SHOW
-Send photos, PDFs and texts along. Lukas reads the letter, the invoice or the timetable and tells you what matters.
+MEMORY
+Tell Lukas which preferences to keep in mind. Review saved memories and delete individual entries. Deleting a memory leaves the original conversation intact.
 
-REMEMBER
-Tell Lukas what to remember. All of it stands on a page of its own, and you can delete every sentence.
+ACCOUNT AND SUBSCRIPTIONS
+Start with a Free cloud account. Pro and Max are optional paid monthly or annual subscriptions with larger usage budgets, more file storage and scheduled jobs. Pro includes 1 GB and up to 10 scheduled jobs. Max includes 5 GB and up to 25. More complex requests use more of your budget. Time windows and weekly limits apply. Notifications may arrive later.
 
-HONEST
-When a task is too demanding for the free version, Lukas says so before he answers. He still helps as well as he can.
+The App Store shows the price before purchase. Subscriptions renew automatically unless canceled at least 24 hours before the current period ends. Manage them in your Apple subscriptions. Deleting your account does not cancel a subscription.
 
-FREE, PRO AND MAX
-Free costs nothing and needs no payment details. Pro and Max use stronger models for demanding tasks and give you a lot more room in the week. The subscriptions renew on their own until you cancel them, at the latest 24 hours before they end. When a limit is reached, Lukas tells you when it goes on. Nothing is ever charged beyond the subscription.
+PRIVACY AND CONTROL
+Review the recipients before enabling AI. In the Lukas tab, withdraw AI permission, export account data as JSON or delete your account. The export lists files without their contents. AI replies require permission. You can also connect your own compatible L.U.K.A.S. server. Its features and any costs depend on your setup.
 
-YOUR DATA
-No ads, no tracking. Before you start, the app shows where your messages are stored and which AI providers receive them for the answer. Photos are sent without the place they were taken. You can export everything and delete your account in the app.
-
-RATHER RUN IT YOURSELF?
-The software is open source (AGPL-3.0). Connect the app to your own L.U.K.A.S. server. There he can do more: write emails, add appointments, make calls, and he asks you before every step that reaches the outside.
-
-AI answers can be wrong. Check what is important. You can report every answer in the app.
+AI can make mistakes. Check important information and use the thumbs-down button to report problems.
 
 Terms of use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
-Privacy: https://hareb.digital/lukas-app/datenschutz
+Privacy: https://hareb.digital/en/lukas-app/datenschutz/

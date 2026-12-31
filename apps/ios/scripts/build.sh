@@ -28,6 +28,12 @@ grep -E "(error|warning): |\*\* " "$log" | sort -u | head -80 || true
 grep -A 14 -E "Stack dump|LLVM ERROR|fatal error|Assertion failed" "$log" | cut -c1-600 | head -60 || true
 if [ "$1" = device ] && [ "$result" = 0 ]; then
   app="$archive/Products/Applications/Lukas.app"
+  # Without another host the one of the project counts.
+  expected="$(sed -n 's/.*LUKAS_CLOUD = "\(.*\)";.*/\1/p' apps/ios/Lukas.xcodeproj/project.pbxproj | head -1)"
+  for arg in "${@:2}"; do
+    if [[ "$arg" == LUKAS_CLOUD=* ]]; then expected="${arg#*=}"; fi
+  done
+  python3 apps/ios/scripts/check-store.py --archive "$archive" --cloud "$expected"
   codesign --verify --strict "$app"
   codesign --display --entitlements - "$app"
   plutil -extract ApplicationProperties json -o - "$archive/Info.plist"

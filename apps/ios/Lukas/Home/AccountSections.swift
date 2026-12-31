@@ -22,7 +22,7 @@ struct AccountSections: View {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(t("Keep your Lukas", "Behalte deinen Lukas")).font(.headline)
-                    Text(t("So far he lives only on this iPhone. Add a sign-in, and you find him again on every device.", "Bisher gibt es ihn nur auf diesem iPhone. Füge eine Anmeldung hinzu, dann findest du ihn auf jedem Gerät wieder.")).font(.subheadline).foregroundStyle(.muted)
+                    Text(t("This cloud account is currently accessible only from this iPhone. Add a sign-in, and you find him again on every device.", "Bisher erreichst du dieses Cloud-Konto nur von diesem iPhone. Füge eine Anmeldung hinzu, dann findest du ihn auf jedem Gerät wieder.")).font(.subheadline).foregroundStyle(.muted)
                     SignInChoices()
                 }
                 .buttonStyle(.borderless).padding(.vertical, 6)
@@ -46,7 +46,7 @@ struct AccountSections: View {
                 }
                 Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
-                if account.met == false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+                if account.met == false, account.aiAllowed != false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
@@ -57,7 +57,25 @@ struct AccountSections: View {
             MemoryImportLink()
             if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
             // A sheet on a whole section would belong to each of its rows.
-            Button(t("Export everything", "Alles exportieren")) { load() }
+            if let granted = app.account?.aiAllowed {
+                if granted {
+                    Button(t("Withdraw AI permission", "KI-Freigabe widerrufen"), role: .destructive) {
+                        work { try await app.cloud?.withdrawAI(); await app.readAccount() }
+                    }.accessibilityIdentifier("withdraw-ai")
+                } else {
+                    NavigationLink(t("Review AI permission", "KI-Freigabe prüfen")) {
+                        ScrollView {
+                            Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: true)
+                            if let problem { ProblemNote(text: problem) }
+                            if app.account?.aiAllowed == true { Text(t("Permission saved", "Freigabe gespeichert")) }
+                            else { Button(t("Agree", "Zustimmen")) { work { try await app.agreeToNewProviders() } }.disabled(isBusy || app.providers.isEmpty).buttonStyle(.actionWide) }
+                        }.padding()
+                    }.accessibilityIdentifier("review-ai")
+                }
+                Text(t("Without permission, AI replies and scheduled runs pause. Your data stays available. A JSON export lists files without their contents or computer disk.",
+                       "Ohne Freigabe pausieren KI-Antworten und geplante Ausführungen. Deine Daten bleiben verfügbar. Der JSON-Export listet Dateien ohne Inhalt und enthält kein Computerlaufwerk.")).font(.footnote)
+            }
+            Button(t("Export account data", "Kontodaten exportieren")) { load() }
                 .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), document: export, contentType: .json, defaultFilename: "lukas-export") { _ in export = nil }
             if let computer = app.account?.computer {
                 Button(t("Empty Lukas’ computer", "Lukas’ Computer leeren"), role: .destructive) { asksToClear = true }.accessibilityIdentifier("clear-computer")
@@ -71,8 +89,8 @@ struct AccountSections: View {
                 .confirmationDialog(t("Delete your account?", "Konto löschen?"), isPresented: $asksToDelete, titleVisibility: .visible) {
                     Button(t("Delete for good", "Endgültig löschen"), role: .destructive) { delete() }.accessibilityIdentifier("delete-for-good")
                 } message: {
-                    Text(t("Conversations, files and everything Lukas remembers about you are deleted at once and cannot be brought back.", "Gespräche, Dateien und alles, was sich Lukas über dich gemerkt hat, werden sofort gelöscht und lassen sich nicht zurückholen.")
-                         + (app.account?.renews == true ? t(" Your subscription does not end with it. Please cancel it first under “Manage subscription”.", " Dein Abo endet damit nicht. Kündige es bitte vorher unter „Abo verwalten“.") : ""))
+                    Text(t("Deletion is permanent. Cloud computer cleanup follows separately. Usage and purchase records remain without the account link.", "Das Löschen ist endgültig. Das Cloud-Laufwerk wird separat gelöscht. Verbrauchs- und Kaufdaten bleiben ohne Kontoverknüpfung erhalten.")
+                         + (app.account?.isFree == false ? t(" Your subscription does not end with it. Please cancel it first under “Manage subscription”.", " Dein Abo endet damit nicht. Kündige es bitte vorher unter „Abo verwalten“.") : ""))
                 }
         }
         .disabled(isBusy)
@@ -108,7 +126,7 @@ struct AccountSections: View {
             }
             let wasApple = app.account?.signIn.contains("apple") == true
             let forgotten = try await app.deleteAccount(appleCode: code)
-            app.farewell = t("Your account and everything in it are deleted.", "Dein Konto und alles darin sind gelöscht.")
+            app.farewell = t("Your account has been deleted.", "Dein Konto wurde gelöscht.")
                 + (wasApple && !forgotten ? t(" Apple still lists the sign-in. You remove it in the settings of your iPhone under your name → Sign in with Apple.", " Apple führt die Anmeldung noch. Du entfernst sie in den Einstellungen deines iPhones unter deinem Namen → Mit Apple anmelden.") : "")
         }
     }

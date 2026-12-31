@@ -441,9 +441,9 @@ struct WelcomePanel: View {
 enum Links {
     static let setup = URL(string: "https://github.com/issahareb/Lukas_autonom#readme")!
     static let source = URL(string: "https://github.com/issahareb/Lukas_autonom")!
-    static let privacy = URL(string: "https://hareb.digital/lukas-app/datenschutz")!
+    static let privacy = URL(string: t("https://hareb.digital/en/lukas-app/datenschutz/", "https://hareb.digital/lukas-app/datenschutz/"))!
     /// Apple's standard terms for apps. The App Store asks for them beside every subscription.
     static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let support = URL(string: "https://hareb.digital/lukas-app")!
+    static let support = URL(string: t("https://hareb.digital/en/lukas-app/", "https://hareb.digital/lukas-app/"))!
     static let mail = "kontakt@hareb.digital"
 }
