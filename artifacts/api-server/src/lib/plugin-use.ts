@@ -7,6 +7,7 @@
  */
 import type { McpServer } from "@workspace/db";
 import { pluginAppFor, pluginApps } from "@workspace/lukas-core/plugin-apps";
+import { enabledAdapters } from "./optional-tools";
 import { telnyxReady } from "./telnyx";
 import { twilioAccess } from "./phone";
 import { browserServiceConfigured } from "./browser-service";
@@ -65,7 +66,7 @@ export function rankPluginUse(
 export function builtInReady(env: NodeJS.ProcessEnv = process.env): string[] {
   const has = (...names: string[]) => names.every(name => env[name]?.trim());
   return [
-    ...(has("GITHUB_TOKEN") ? ["github"] : []),
+    ...(has("GITHUB_TOKEN") && enabledAdapters(env.LUKAS_OPTIONAL_TOOLS).has("github") ? ["github"] : []),
     ...(has("EMAIL_USER", "EMAIL_APP_PASSWORD") ? ["mail"] : []),
     ...(telnyxReady() || (twilioAccess() && has("TWILIO_NUMMER")) ? ["phone"] : []),
     ...(browserServiceConfigured() ? ["browser"] : []),

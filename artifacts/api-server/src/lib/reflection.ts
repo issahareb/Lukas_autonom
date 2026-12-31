@@ -16,7 +16,7 @@ import {
   evolveCharacter,
 } from "./emotion-engine";
 import { openEpisode, closeEpisode, upsertClaim } from "./memory-writer";
-import { queryRows } from "./vps-db";
+import { adapterEnabled } from "./optional-tools";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
@@ -30,6 +30,8 @@ export type DiaryRow = typeof diaryTable.$inferSelect;
 // → offense).
 async function feelTradingResults(since: Date): Promise<string> {
   try {
+    if (!adapterEnabled("trading")) return "";
+    const {queryRows} = await import("./vps-db");
     const rows = await queryRows<{ pnl: string | null; cnt: string }>(
       `SELECT SUM(pnl)::text AS pnl, COUNT(*)::text AS cnt
        FROM trades WHERE closed_at IS NOT NULL AND closed_at >= $1`,

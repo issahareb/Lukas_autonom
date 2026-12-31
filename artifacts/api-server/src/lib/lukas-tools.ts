@@ -18,10 +18,9 @@ import { goalsTable, diaryTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
-import { queryRows } from "./vps-db";
+import { toolEnabled } from "./optional-tools";
 import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
-import { githubListRepos, githubReadPath, githubSearchCode, proposeCodeChange, readCodeProposal } from "./github-tools";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
 import { directTools, type ConnectorReview } from "./mcp-contract";
 import { connectorFor, mcpFindTool } from "./connector-discovery";
@@ -92,34 +91,6 @@ async function readDiagnose(hours: number): Promise<string> {
 }
 
 
-async function getTradingStats(): Promise<string> {
-  const stats = await queryRows<{ status: string; count: string; total_pnl: string | null }>(
-    `SELECT status, COUNT(*)::text AS count, SUM(pnl)::text AS total_pnl
-     FROM trades GROUP BY status`,
-  );
-  const bankroll = await queryRows<{
-    bot: string;
-    balance: string;
-    pnl: string | null;
-    recorded_at: string | null;
-  }>(
-    `SELECT DISTINCT ON (bot) bot, balance::text, pnl::text, recorded_at::text
-     FROM bankroll_history ORDER BY bot, recorded_at DESC`,
-  );
-  if (stats.length === 0 && bankroll.length === 0) {
-    return localizedCopy.getTradingStatsNoTradingDataExistsTables;
-  }
-  const lines: string[] = [localizedCopy.linesGetTradingTradesStatus];
-  for (const row of stats) {
-    lines.push(`- ${row.status}: ${row.count} Trades, PnL: ${row.total_pnl ?? "0"}`);
-  }
-  lines.push("", "AKTUELLE BANKROLL JE BOT:");
-  for (const row of bankroll) {
-    lines.push(`- ${row.bot}: ${row.balance} (PnL: ${row.pnl ?? "0"}, Stand: ${row.recorded_at ?? "?"})`);
-  }
-  return lines.join("\n");
-}
-
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
 type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
@@ -128,6 +99,9 @@ export async function executeLukasTool(
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
+  if (!toolEnabled(name) ||
+      (name === "mcp_call" && !input.server && typeof input.tool === "string" && !toolEnabled(input.tool.trim())))
+    throw Error("This built-in adapter is disabled by the installation");
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   // Only the authenticated dashboard route can set this flag. Discovery and
   // model-supplied arguments cannot authorize access to private proposals.
@@ -530,9 +504,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await getMoltbookActivitySummary(typeof input.query === "string" ? input.query : undefined);
     }
     case "get_trading_stats":
-      return await getTradingStats();
+      return await (await import("./trading-tools")).getTradingStats();
     case "github_list_repos":
-      return await githubListRepos();
+      return await (await import("./github-tools")).githubListRepos();
     case "ruf_an":
       return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true,record);
     case "telefon_hinweis": {
@@ -547,7 +521,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "telefon_kontakte":
       return await phoneContacts(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
-      return await githubReadPath(
+      return await (await import("./github-tools")).githubReadPath(
         String(input.repo),
         Array.isArray(input.paths)
           ? input.paths.map(String)
@@ -556,7 +530,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
             : [],
       );
     case "github_search_code":
-      return await githubSearchCode(String(input.repo), String(input.query));
+      return await (await import("./github-tools")).githubSearchCode(String(input.repo), String(input.query));
     case "ask_subagent":
       return await runSubagent(String(input.agent), String(input.auftrag ?? ""), {
         schema: input.resultSchema,
@@ -593,7 +567,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         zweck: typeof input.zweck === "string" ? input.zweck : undefined,
       });
     case "read_code_proposal":
-      return readCodeProposal(input);
+      return (await import("./github-tools")).readCodeProposal(input);
     case "propose_code_change": {
       // The model is not believed here: the arguments come from a generation and are checked before
       // the write access.
@@ -611,7 +585,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         }
         return { path: entry.path, content: entry.content };
       });
-      return await proposeCodeChange(
+      return await (await import("./github-tools")).proposeCodeChange(
         String(input.repo),
         String(input.title ?? "").trim() || localizedCopy.runToolImplementationProposalLukas,
         String(input.summary ?? ""),
