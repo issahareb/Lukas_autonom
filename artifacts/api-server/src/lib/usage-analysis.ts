@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libUsageAnalysisMessages as localizedCopy } from "../locales/de";
 import { createHash } from 'node:crypto';
+import { taskCost, costSummary } from "./solution-cost";
 import { METHODOLOGY } from './usage-methodology';
 import { usagePeriod } from './usage-period';
 import { matchRequests, reconcileRequests, storedRequests } from "@workspace/lukas-core/usage/reconcile";
-type Measurement = { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: { serie: string; fall: string; abnahme: string } };
+type Measurement = { version: number; revision: string | null; aufgabenart: string; meter?: { attempts: number; children: number; searches: number; compactResults: number }; promptHash?: string; fallstudie?: { serie: string; fall: string; abnahme: string } };
 export type Job = { id: string; rootId: string; parentId: string | null; quelle: string; status: string; gestartetAt: Date; beendetAt: Date | null; messung: Measurement | null };
-export type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
+export type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; gemeldetesModell?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
 export type Review = { id: string; rootId: string; ergebnis: string; beleg: string; pruefer: string; erstelltAt: Date };
 export function receiptSerialisation(value: unknown): string {
   return JSON.stringify(value,(_key,v)=>v && typeof v==='object' && !Array.isArray(v)
@@ -85,6 +86,7 @@ export function analyzeUsage(jobs: Job[], rawCalls: Call[], reviews: Review[], s
     const complete = Boolean(a.beendetAt && a.beendetAt <= z.bisExklusiv && children.every(c => c.beendetAt && c.beendetAt <= z.bisExklusiv));
     const fullMeasured = cs.length > 0 && cs.every(c => callMeasured(c) && c.nachweis?.version === 2 && !c.nachweis.nurBeleg && c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
     return { ...a, aufrufIds: cs.map(c=>c.id).sort(), ...measuredUsage(cs),
+      kosten: taskCost(children, cs, complete && fullMeasured),
       abgeschlossen: complete, vollGemessen: fullMeasured, abnahme: review, modelle: [...new Set(cs.map(c=>`${c.provider}:${c.model}`))].sort(),
       dauerMs: a.beendetAt ? a.beendetAt.getTime()-a.gestartetAt.getTime() : null };
   });
@@ -100,13 +102,19 @@ export function analyzeUsage(jobs: Job[], rawCalls: Call[], reviews: Review[], s
     const checked = as.filter(a=>a.abnahme).length;
     const tokens = as.reduce((s,a)=>s+a.gesamt,0);
     const completeValue = as.every(a=>a.abgeschlossen && a.vollGemessen && a.abnahme);
-    return { key, kanal: a.quelle, aufgabenart: a.messung?.aufgabenart ?? 'unbekannt', serie: f?.serie ?? null, fall: f?.fall ?? null,
+    return { key, kosten: costSummary(as), kanal: a.quelle, aufgabenart: a.messung?.aufgabenart ?? 'unbekannt', serie: f?.serie ?? null, fall: f?.fall ?? null,
       abnahme: f?.abnahme ?? null, auftraege: as.length, bestaetigt: confirmed, geprueft: checked, vollstaendig: completeValue,
       kontrollierterFall: Boolean(f && a.messung?.promptHash), tokens, tokensJeErfolg: confirmed && completeValue ? tokens/confirmed : null,
       erfolgsquote: checked ? confirmed/checked : null, medianDauerMs: median(as.map(a=>a.dauerMs).filter((x): x is number=>x!==null)),
       modelle: [...new Set(as.flatMap(a=>a.modelle))].sort(), auftragIds: as.map(a=>a.id).sort() };
   });
-  return { zeitraum: z, reconciliation, bereiche: [...rows.values()].sort((a,b)=>b.gesamt-a.gesamt), gruppen: groupsValue, auftraege: details,
+  const reviewed = details.filter(a => a.abnahme);
+  const kosten = {
+    all: costSummary(details),
+    reviewed: costSummary(reviewed),
+    discovery: costSummary(reviewed.filter(a => (a.kosten.searches ?? 0) > 0)),
+  };
+  return { zeitraum: z, kosten, reconciliation, bereiche: [...rows.values()].sort((a,b)=>b.gesamt-a.gesamt), gruppen: groupsValue, auftraege: details,
     abdeckung: { aufrufe: calls.length, gemessen: calls.filter(callMeasured).length, ohneMesswert: calls.filter(c=>!callMeasured(c)).length,
       ohneAuftrag: calls.filter(c=>!jobsById.has(c.auftragId)).length, ohneNachweis: calls.filter(c=>c.nachweis?.version!==2).length,
       nurBeleg: calls.filter(c=>c.nachweis?.nurBeleg).length, auftraege: roots.length, abgenommen: details.filter(a=>a.abnahme).length,
@@ -129,7 +137,11 @@ export function compareUsage(current: ReturnType<typeof analyzeUsage>, before: R
       if (newValue!.erfolgsquote! < oldValue!.erfolgsquote!) { rating='schlechter'; reasons.push('Niedrigere Erfolgsquote trotz gleicher Abnahme.'); }
       else rating = delta < -5 ? 'besser' : delta > 5 ? 'schlechter' : 'aehnlich';
     }
-    return { key, kanal: (newValue??oldValue)!.kanal, aufgabenart:(newValue??oldValue)!.aufgabenart, serie:(newValue??oldValue)!.serie, fall:(newValue??oldValue)!.fall,
+    const oldPrice = oldValue?.kosten.estimatedUsdPerSolved;
+    const newPrice = newValue?.kosten.estimatedUsdPerSolved;
+    const costChangePct = !reasons.length && oldPrice != null && oldPrice > 0 && newPrice != null
+      ? 100 * (newPrice / oldPrice - 1) : null;
+    return { key, costChangePct, kanal: (newValue??oldValue)!.kanal, aufgabenart:(newValue??oldValue)!.aufgabenart, serie:(newValue??oldValue)!.serie, fall:(newValue??oldValue)!.fall,
       bewertung: rating, gruende: reasons, aenderungProzent: delta, aktuell:newValue, vorher:oldValue,
       aussage: localizedCopy.aussageCompareUsageObservationTheseTestedCasesNo };
   });

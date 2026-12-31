@@ -78,8 +78,8 @@ export async function reviewFromChatRating(conversationId: number, messageId: nu
 }
 export function formatCaseStudy(b: Awaited<ReturnType<typeof caseStudiesReport>>) {
   return JSON.stringify({stand:b.stand,zeitzone:'UTC',methodik:b.methodik,nachweis:b.nachweis,
-    aktuell:{zeitraum:b.aktuell.zeitraum,bereiche:b.aktuell.bereiche,abdeckung:b.aktuell.abdeckung},
-    vorher:{zeitraum:b.vorher.zeitraum,bereiche:b.vorher.bereiche,abdeckung:b.vorher.abdeckung},vergleich:b.vergleich,abgleich:b.abgleich,
+    aktuell:{kosten:b.aktuell.kosten,zeitraum:b.aktuell.zeitraum,bereiche:b.aktuell.bereiche,abdeckung:b.aktuell.abdeckung},
+    vorher:{kosten:b.vorher.kosten,zeitraum:b.vorher.zeitraum,bereiche:b.vorher.bereiche,abdeckung:b.vorher.abdeckung},vergleich:b.vergleich,abgleich:b.abgleich,
     hinweis:localizedCopy.hinweisFormatCaseExportRawDocumentsOverGet});
 }
 

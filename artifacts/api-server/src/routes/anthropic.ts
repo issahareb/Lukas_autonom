@@ -21,7 +21,7 @@ import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
-import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, compactLoadedMatch } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
 import { Router } from "express";
 import type OpenAI from "openai";
@@ -995,6 +995,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           for (const name of discoveredToolNames(String(message.content))) if (discoveredNames.size < 8) discoveredNames.add(name);
         }
         if (discoveredNames.size) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [...discoveredNames]), blockedTools);
+        for (const message of toolMessages) {
+          if (message.role === "tool" && ids.has(message.tool_call_id) && typeof message.content === "string") {
+            message.content = compactLoadedMatch(message.content, offeredTools, blockedTools);
+          }
+        }
       }
 
       /*

@@ -179,8 +179,32 @@ export function stableToolSet(key: string | undefined, selected: string[], max =
   return sentence;
 }
 
+// Only accept complete records from mcp_find_tool. A description, a schema
+// property or a list of alternatives must never act as a load instruction.
+function singleMatch(result: string): { mcp_match: string; args: unknown } | undefined {
+  if (!result.startsWith('{"mcp_match":') || result.length > 10000) return;
+  try {
+    const row = JSON.parse(result);
+    if (typeof row.mcp_match === "string" && /^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(row.mcp_match)
+        && row.via === "mcp_call" && row.args && typeof row.args === "object" && !Array.isArray(row.args)) return row;
+  } catch { /* An incomplete result stays visible, without loading anything. */ }
+  return undefined;
+}
+
+export function compactLoadedMatch(result: string, offered: OpenAI.Chat.Completions.ChatCompletionTool[], blocked: Set<string>): string {
+  const match = singleMatch(result);
+  if (!match || blocked.has(match.mcp_match)) return result;
+  const loaded = offered.some(t => t.type === "function" && t.function.name === match.mcp_match
+    && JSON.stringify(t.function.parameters) === JSON.stringify(match.args));
+  return loaded ? JSON.stringify({ loaded: match.mcp_match }) : result;
+}
+
 /** Names come only from the controlled discovery tool's output. */
 export function discoveredToolNames(result: string): string[] {
+  if (result.startsWith("{")) {
+    const match = singleMatch(result);
+    return match ? [match.mcp_match] : [];
+  }
   // A broad catalogue without schemas is for browsing, not an eager load.
   if (!result.includes("Schema:")) return [];
   return [...new Set([...result.matchAll(/■ ([a-zA-Z0-9_-]+)\s+\[/g)].map(match => match[1]))].slice(0, 8);

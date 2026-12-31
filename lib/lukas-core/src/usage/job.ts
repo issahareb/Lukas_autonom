@@ -11,7 +11,7 @@ import { logger } from "../logger";
 import { hasUsageTables } from "../hooks";
 import { MEASUREMENT_VERSION, measurementRevision, typeOfTask, checkCaseStudy, type CaseStudy } from "./methodology";
 
-type Job = { id: string; rootId: string; parentId: string | null; quelle: string; conversationId?: number; status: string; gestartetAt: Date; beendetAt?: Date; messung: { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: CaseStudy } };
+type Job = { id: string; rootId: string; parentId: string | null; quelle: string; conversationId?: number; status: string; gestartetAt: Date; beendetAt?: Date; messung: { version: number; revision: string | null; aufgabenart: string; meter?: { attempts: number; children: number; searches: number; compactResults: number }; promptHash?: string; fallstudie?: CaseStudy } };
 const jobValue = new AsyncLocalStorage<Job>();
 type Usage = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
 type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: number; schemaFormat: "openai-responses" };
@@ -66,9 +66,10 @@ async function writeJob(a: Job) {
 export async function withUsageJob<T>(source: string, conversationId: number | undefined, fn: () => Promise<T>): Promise<T> {
   const inherited = jobValue.getStore();
   const parent = inherited?.beendetAt ? undefined : inherited; const id = randomUUID();
+  if (parent?.messung.meter) parent.messung.meter.children++;
   const a: Job = { id, rootId: parent?.rootId ?? id, parentId: parent?.id ?? null, quelle: source,
     conversationId, status: "laeuft", gestartetAt: new Date(),
-    messung: { version: MEASUREMENT_VERSION, revision: measurementRevision(), aufgabenart: "unbekannt", ...(parent?.messung.fallstudie ? { fallstudie: parent.messung.fallstudie } : {}) } };
+    messung: { version: MEASUREMENT_VERSION, revision: measurementRevision(), aufgabenart: "unbekannt", meter: { attempts: 0, children: 0, searches: 0, compactResults: 0 }, ...(parent?.messung.fallstudie ? { fallstudie: parent.messung.fallstudie } : {}) } };
   // Serialize start/end writes: a late start write must never overwrite completion.
   const start = writeJob({ ...a }).catch(() => logger.warn("Order start not stored"));
   save(start);
@@ -77,6 +78,14 @@ export async function withUsageJob<T>(source: string, conversationId: number | u
     catch (err) { a.status = err instanceof Error && err.name === "AbortError" ? "abgebrochen" : "fehler"; throw err; }
     finally { a.beendetAt = new Date(); save(start.then(() => writeJob({ ...a }))); }
   }));
+}
+
+/** Count completed searches, never the query or the connector name. */
+export function recordToolSearch(compact: boolean): void {
+  const job = jobValue.getStore();
+  if (!job || job.beendetAt || !job.messung.meter) return;
+  job.messung.meter.searches++;
+  if (compact) job.messung.meter.compactResults++;
 }
 
 export function currentJobId(): string | undefined { return jobValue.getStore()?.rootId; }
@@ -127,6 +136,7 @@ type TextCounts = { inputTextChars: number; compactedTextChars: number; windowTe
 export async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts; settle?: (outcome: AttemptOutcome) => Promise<void> }, phase: string, fn: () => Promise<T>): Promise<T> {
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
+  if (a.messung.meter) a.messung.meter.attempts++;
   const attemptId = randomUUID();
   const c: Measurement = { nachweis: { version: MEASUREMENT_VERSION, revision: measurementRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok"; let failure: unknown;
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;

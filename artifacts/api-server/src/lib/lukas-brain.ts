@@ -11,7 +11,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot} from "./child-results";
 import { isFailure } from "./tool-result";
 import { markJob, withUsageJob, jobStatus } from "./usage-job";
-import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, compactLoadedMatch } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
@@ -418,6 +418,11 @@ export async function runLukasTurn(opts: {
         for (const name of discoveredToolNames(String(message.content))) if (discoveredNames.size < 8) discoveredNames.add(name);
       }
       if (discoveredNames.size) tools = mergeDiscoveredTools(tools, await allLukasTools(undefined, [...discoveredNames]), blockedTools);
+      for (const message of toolMessages) {
+        if (message.role === "tool" && ids.has(message.tool_call_id) && typeof message.content === "string") {
+          message.content = compactLoadedMatch(message.content, tools, blockedTools);
+        }
+      }
     }
 
     /*
