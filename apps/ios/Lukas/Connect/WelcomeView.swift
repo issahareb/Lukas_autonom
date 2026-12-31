@@ -31,7 +31,7 @@ struct WelcomeStage: View {
             let floor = edges
             ZStack(alignment: .topLeading) {
                 Color.paper.opacity(scene == .landing ? 0 : 1)
-                light(size)
+                light(size).opacity(scene == .landing ? 0 : 1)
                 // Measure in place during the greeting, before the head moves.
                 // Neither the scroll content nor the slot is inserted mid-flight.
                 if scene == .hello || scene == .choices {
@@ -167,7 +167,7 @@ struct WelcomeStage: View {
         case .arriving: return (CGPoint(x: size.width / 2, y: size.height * 0.4), large, true)
         case .landing:
             guard let place = app.portraitFrame else { return (CGPoint(x: size.width / 2, y: size.height * 0.34), 60, false) }
-            // The head stands in its circle like in Portrait.
+            // Match the home portrait as the welcome light fades.
             return (CGPoint(x: place.midX, y: place.midY + place.width * 0.04), place.width * 0.72, true)
         }
     }
