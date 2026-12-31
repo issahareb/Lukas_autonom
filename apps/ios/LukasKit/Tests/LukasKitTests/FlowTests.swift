@@ -37,6 +37,7 @@ import Testing
     @MainActor @Test func theAnswerIsCompleteBeforeItIsReplaced() async {
         let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
         chat.writing.flows = true
+        chat.writing.beat = 1 / 30
         chat.draft = "How much revenue did we have in November?"
         // Told about every change, right before it. Looking from time to time would miss some.
         let steps = Steps(chat.writing)
