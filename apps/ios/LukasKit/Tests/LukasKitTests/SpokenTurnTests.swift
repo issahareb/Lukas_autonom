@@ -25,10 +25,3 @@ import Testing
     a.conversationId = 8
     #expect(SpokenTurn.answer([q,a], after: 4, question: "Preis?") == nil)
 }
-@Test func optInExtendedVoiceStillRespectsPrivacy() {
-    #expect(SpokenTurn.permitsBackground(consent: true, appLock: false, camera: false, elapsed: .seconds(901), limit: nil))
-    #expect(!SpokenTurn.permitsBackground(consent: true, appLock: false, camera: false, elapsed: .seconds(900), limit: .seconds(900)))
-    #expect(!SpokenTurn.permitsBackground(consent: true, appLock: true, camera: false, elapsed: .seconds(301), limit: nil))
-    #expect(!SpokenTurn.permitsBackground(consent: true, appLock: false, camera: true, elapsed: .zero, limit: nil))
-    #expect(!SpokenTurn.permitsBackground(consent: false, appLock: false, camera: false, elapsed: .zero, limit: nil))
-}

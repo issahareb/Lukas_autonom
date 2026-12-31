@@ -64,7 +64,7 @@ struct SpokenChatPage: View {
                         Text(talk.answer).multilineTextAlignment(.leading)
                     }
                     if talk.running {
-                        Text(talk.useBackground ? durationLabel : t("Only while open", "Nur bei geöffneter App"))
+                        Text(talk.useBackground ? t("Background audio on · up to 5 minutes", "Hintergrundton aktiv · bis zu 5 Minuten") : t("Only while open", "Nur bei geöffneter App"))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -101,11 +101,6 @@ struct SpokenChatPage: View {
         .onDisappear { talk.stop() }
     }
 
-    private var durationLabel: String {
-        if talk.backgroundMinutes == 0 { return t("Background · while talking","Hintergrund · solange wir sprechen") }
-        return t("Background · up to ","Hintergrund · bis zu ") + String(talk.backgroundMinutes) + " min"
-    }
-
     private var setup: some View {
         @Bindable var control = talk
         return VStack(spacing: 16) {
@@ -135,14 +130,8 @@ struct SpokenChatPage: View {
                     .disabled(talk.source == .screen).multilineTextAlignment(.leading)
             }
             if talk.useBackground {
-                Picker(t("Background duration","Dauer im Hintergrund"), selection: $control.backgroundMinutes) {
-                    Text("5 min").tag(5)
-                    Text("15 min").tag(15)
-                    Text("30 min").tag(30)
-                    Text(t("While talking","Solange wir sprechen")).tag(0)
-                }
-                Text(t("Microphone and playback remain active. People nearby may be heard. Say “stop” while listening. After 30 seconds without speech the session ends.",
-                       "Mikrofon und Wiedergabe bleiben aktiv. Personen in der Nähe können mitgehört werden. Sage beim Zuhören „Stopp“. Nach 30 Sekunden ohne Sprache endet die Sitzung.")).font(.footnote)
+                Text(t("Microphone and playback stay on for up to five minutes in the background. Others nearby may be heard. Say “stop” while listening to end.",
+                       "Mikrofon und Wiedergabe bleiben im Hintergrund bis zu fünf Minuten aktiv. Personen in der Nähe können mitgehört werden. Sage beim Zuhören „Stopp“, um zu beenden.")).font(.footnote)
             }
             Button { talk.start(app, chat: chat) } label: {
                 Label(talk.live ? t("Agree and start video", "Zustimmen und Video starten") : t("Agree and start", "Zustimmen und starten"), systemImage: talk.live ? "video.fill" : "mic.fill")

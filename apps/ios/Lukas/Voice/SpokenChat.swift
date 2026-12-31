@@ -11,7 +11,6 @@ final class SpokenChat {
     private(set) var phase = Phase.ready
     private(set) var source = Source.microphone
     var useBackground = false
-    var backgroundMinutes = 5
     var live = false
     private(set) var transmitting = false
     private var streamID: UUID?
@@ -20,7 +19,6 @@ final class SpokenChat {
     private var videoTurn = 0
     private var lastUpload: ContinuousClock.Instant?
     private var leaseAt: ContinuousClock.Instant?
-    private var maxBackground: Duration? { backgroundMinutes == 0 ? nil : .seconds(backgroundMinutes * 60) }
     var question = ""
     var answer = ""
     var notice: String?
@@ -33,7 +31,7 @@ final class SpokenChat {
     private let screen = ScreenQuestion()
     private var run: Task<Void, Never>?
     private var limit: Task<Void, Never>?
-    private var backgroundStart: ContinuousClock.Instant?
+    private var backgroundDeadline: ContinuousClock.Instant?
     private var revision = UUID()
     private var lastChange = ContinuousClock.now
     private var final = false
@@ -65,10 +63,10 @@ final class SpokenChat {
                 stop(t("Conversation stopped in the background.", "Gespräch im Hintergrund beendet."))
                 return
             }
-            if backgroundStart == nil { backgroundStart = .now }
+            backgroundDeadline = .now + .seconds(300)
         } else if now == .active {
-            if let start = backgroundStart, let duration = maxBackground, ContinuousClock.now - start >= duration { stop() }
-            backgroundStart = nil
+            if let deadline = backgroundDeadline, ContinuousClock.now >= deadline { stop() }
+            backgroundDeadline = nil
         }
     }
 
@@ -76,9 +74,9 @@ final class SpokenChat {
         guard app.chat === chat, !app.isDemo, !app.isSignedOut, !app.isLocked,
               app.service != nil, app.newProviders.isEmpty, app.voice == nil,
               !app.isHosted || (app.account != nil && app.account?.guest != 0 && app.account?.aiAllowed != false) else { return false }
-        if let start = backgroundStart {
+        if let deadline = backgroundDeadline {
             return SpokenTurn.permitsBackground(consent: useBackground, appLock: app.locksWithFaceID, camera: source == .camera,
-                                                elapsed: ContinuousClock.now - start, limit: maxBackground)
+                                                elapsed: ContinuousClock.now - (deadline - .seconds(300)))
         }
         if UIApplication.shared.applicationState == .background {
             return useBackground && !app.locksWithFaceID && source != .camera
@@ -352,9 +350,8 @@ final class SpokenChat {
         reviewApproved = false
         question = ""
         answer = ""
-        backgroundStart = nil
+        backgroundDeadline = nil
         useBackground = false
-        backgroundMinutes = 5
         phase = .stopped
         notice = message
     }
