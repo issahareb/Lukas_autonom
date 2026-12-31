@@ -45,7 +45,7 @@ try {
   await build({
     stdin: { contents: 'export { default as router } from "./src/routes/lukas.ts";\nexport { lukasAuth } from "./src/middlewares/auth.ts";', resolveDir: process.cwd(), sourcefile: "live-owner-test-entry.ts", loader: "ts" },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
-    plugins: [{ name: "owner-live-test-adapters", setup(b) { b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => args.path === "../lib/attachment-link" ? undefined : ({ path: stub })); } }],
+    plugins: [{ name: "owner-live-test-adapters", setup(b) { b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => ["../lib/attachment-link","../lib/modules"].includes(args.path) ? undefined : ({ path: stub })); } }],
   });
   const { router, lukasAuth } = await import(pathToFileURL(out).href);
   const app = express(); app.use(express.json({ limit: "96kb" })); app.use("/api", lukasAuth, router);

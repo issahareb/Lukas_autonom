@@ -65,12 +65,14 @@ export async function toolHarness({baselineRef,live=false}={}) {
     // Older baselines predate the stable tool set.
     const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
+    import {moduleEnabled,toolEnabled} from '../src/lib/modules';
+    import {profileBlocks} from '../src/lib/sensitive-profile';
     import {ordneMcpWerkzeuge} from '../src/lib/mcp-selection';
     const chooseTools=waehleWerkzeuge, stableToolSet=stabilerWerkzeugsatz, policyHint=policyHinweis;
     const MCP_TOOL_PREFIX='mcp__'; const MCP_TOOLS_PER_SERVER=18;
     const activeServers=async()=>globalThis.__toolBenchServers??[];
     const logger={info(){},warn(){}};
-    ${['LUKAS_TOOLS','sanitizeToolSchema',toolsSource.includes('function withPolicyHint(')?'withPolicyHint':'mitPolicyHinweis','allLukasTools','mcpFindTool'].map(n=>declaration(n==='LUKAS_TOOLS'?schemaSource:toolsSource,n)).join('\n')}
+    ${['catalog','LUKAS_TOOLS','sanitizeToolSchema',toolsSource.includes('function withPolicyHint(')?'withPolicyHint':'mitPolicyHinweis','allLukasTools','mcpFindTool'].map(n=>declaration(['catalog','LUKAS_TOOLS'].includes(n)?schemaSource:toolsSource,n)).join('\n')}
     export {waehleWerkzeuge};
     export {riskFor} from '../src/lib/policy';
     export * from '../src/lib/ai/model-client';

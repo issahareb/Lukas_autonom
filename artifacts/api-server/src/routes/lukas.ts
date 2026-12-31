@@ -8,7 +8,7 @@ import { mergeNotifications } from "../lib/merge-notifications";
 import { NoticeUnavailable } from "../lib/notification-policy";
 import { noticeIsStale } from "../lib/notification-status";
 import { usageReport } from "../lib/usage-report";
-import { Router, type Request } from "express";
+import { Router, type Request, type RequestHandler } from "express";
 import { db, usageReports } from "@workspace/db";
 import {
   memoriesTable,
@@ -45,7 +45,13 @@ for (const [group, paths] of [
   ["inbox", ["/lukas/meldungen"]],
   ["browser", ["/lukas/zugaenge"]],
 ] as const) {
-  if (!moduleEnabled(group)) router.use([...paths], (_req,res)=>{ res.sendStatus(404); });
+  if (moduleEnabled(group)) continue;
+  const moduleGuard: RequestHandler = (req, res, next) => {
+    const path = req.path.toLowerCase();
+    if (paths.some(prefix => path === prefix || path.startsWith(prefix + "/"))) res.sendStatus(404);
+    else next();
+  };
+  router.use(moduleGuard);
 }
 
 // ── STATUS ─────────────────────────────────────────────────────────────────

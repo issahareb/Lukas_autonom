@@ -79,10 +79,10 @@ export async function executeLukasTool(
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   if (!toolEnabled(name) || (name === "mcp_call" && !input.server &&
       typeof input.tool === "string" && !toolEnabled(input.tool.trim())))
     throw Error("Tool disabled by installation");
-  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   // Only the authenticated dashboard route can set this flag. Discovery and
   // model-supplied arguments cannot authorize access to private proposals.
   if (name === "read_code_proposal" && ctx.ownerDashboard !== true)

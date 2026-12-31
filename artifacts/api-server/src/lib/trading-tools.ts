@@ -29,4 +29,3 @@ export async function getTradingStats(): Promise<string> {
   }
   return lines.join("\n");
 }
-

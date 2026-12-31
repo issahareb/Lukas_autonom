@@ -11,7 +11,7 @@ import { routesPhoneMessages as localizedCopy } from "../locales/de";
 import multer from "multer";
 import { toFile } from "openai";
 import { phoneHint, getActiveCallForHint } from "../lib/phone-notice";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isTelnyx, telnyxReady, telnyxSignature, telnyxXml, telnyxStatus, checkPhoneContext } from "../lib/telnyx";
@@ -42,11 +42,12 @@ import { handleCallMonitoring, handleMonitorTicket } from "../lib/call-monitor";
 
 export const phoneWebhookRouter = Router();
 
-phoneWebhookRouter.use((req,res,next) => {
+const phoneModuleGuard: RequestHandler = (req,_res,next) => {
   const sms = /^\/(?:lukas\/)?sms(?:\/|$)/i.test(req.path);
   if (!moduleEnabled(sms ? "sms" : "phone")) return next("router");
   next();
-});
+};
+phoneWebhookRouter.use(phoneModuleGuard);
 phoneWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!isTelnyx() || !telnyxSignature(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
@@ -267,12 +268,7 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
 // Management (behind LUKAS_API_TOKEN)
 
 const router = Router();
-router.use((req,res,next) => {
-  const sms = /^\/(?:lukas\/)?sms(?:\/|$)/i.test(req.path);
-  if (!moduleEnabled(sms ? "sms" : "phone")) return next("router");
-  next();
-});
-
+router.use(phoneModuleGuard);
 
 const serialize = (r: typeof phoneNumbers.$inferSelect) => ({
   id: r.id,

@@ -41,33 +41,81 @@ router.post("/development/:id/revise", developmentRoute);
 router.post("/development/:id/discard", developmentRoute);
 router.post("/development/:id/download", developmentRoute);
 }
-if (moduleEnabled("analytics")) router.use(lazy(() => import("./website-analytics")));
+if (moduleEnabled("analytics")) {
+  const handler = lazy(() => import("./website-analytics"));
+  router.use(handler);
+}
 router.use(einrichtungRouter);
 router.use(lukasRouter);
 router.use(replyCorrectionsRouter);
-if (moduleEnabled("media")) router.use(lazy(() => import("./higgsfield")));
+if (moduleEnabled("media")) {
+  const handler = lazy(() => import("./higgsfield"));
+  router.use(handler);
+}
 router.use(anthropicRouter);
-if (moduleEnabled("trading")) router.use(lazy(() => import("./trades")));
-if (moduleEnabled("publicChat")) router.use(lazy(() => import("./public")));
-if (moduleEnabled("publicChat")) router.use(lazy(() => import("./public-brain")));
+if (moduleEnabled("trading")) {
+  const handler = lazy(() => import("./trades"));
+  router.use(handler);
+}
+if (moduleEnabled("publicChat")) {
+  const handler = lazy(() => import("./public"));
+  router.use(handler);
+}
+if (moduleEnabled("publicChat")) {
+  const handler = lazy(() => import("./public-brain"));
+  router.use(handler);
+}
 router.use(attachmentsRouter);
-if (moduleEnabled("media")) router.use(lazy(() => import("./media-export")));
-if (moduleEnabled("whatsapp")) router.use(lazy(() => import("./whatsapp")));
+if (moduleEnabled("media")) {
+  const handler = lazy(() => import("./media-export"));
+  router.use(handler);
+}
+if (moduleEnabled("whatsapp")) {
+  const handler = lazy(() => import("./whatsapp"));
+  router.use(handler);
+}
 router.use(approvalsRouter);
-if (moduleEnabled("github")) router.use(lazy(() => import("./proposals")));
-if (moduleEnabled("mcp")) router.use(lazy(() => import("./mcp")));
-if (moduleEnabled("phone")) router.use(lazy(() => import("./phone-enquiries")));
+if (moduleEnabled("github")) {
+  const handler = lazy(() => import("./proposals"));
+  router.use(handler);
+}
+if (moduleEnabled("mcp")) {
+  const handler = lazy(() => import("./mcp"));
+  router.use(handler);
+}
+if (moduleEnabled("phone")) {
+  const handler = lazy(() => import("./phone-enquiries"));
+  router.use(handler);
+}
 router.use(notstoppRouter);
 router.use(plaeneRouter);
 router.use(goalsRouter);
 router.use(workBudgetRouter);
 router.use(usageCardRouter);
 router.use(promptSuggestionsRouter);
-if (moduleEnabled("browser")) router.use(lazy(() => import("./browser-view")));
-if (moduleEnabled("web")) router.use(lazy(() => import("./google-research")));
-if (sensitiveProfile !== "broker" && moduleEnabled("wallet")) router.use(lazy(() => import("./wallet")));
-if (moduleEnabled("push")) router.use(lazy(() => import("./push")));
-if (moduleEnabled("phone")) router.use(lazy(() => import("./callbacks")));
-if (moduleEnabled("phone") || moduleEnabled("sms")) router.use(lazy(() => import("./phone")));
+if (moduleEnabled("browser")) {
+  const handler = lazy(() => import("./browser-view"));
+  router.use(handler);
+}
+if (moduleEnabled("web")) {
+  const handler = lazy(() => import("./google-research"));
+  router.use(handler);
+}
+if (sensitiveProfile !== "broker" && moduleEnabled("wallet")) {
+  const handler = lazy(() => import("./wallet"));
+  router.use(handler);
+}
+if (moduleEnabled("push")) {
+  const handler = lazy(() => import("./push"));
+  router.use(handler);
+}
+if (moduleEnabled("phone")) {
+  const handler = lazy(() => import("./callbacks"));
+  router.use(handler);
+}
+if (moduleEnabled("phone") || moduleEnabled("sms")) {
+  const handler = lazy(() => import("./phone"));
+  router.use(handler);
+}
 
 export default router;

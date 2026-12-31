@@ -87,7 +87,7 @@ await build({
       name: "attrappen",
       setup(b) {
         b.onResolve({ filter: /^\.\// }, (args) =>
-          args.importer.endsWith("/phone.ts") && !["./telnyx", "./owner-call-grant", "./phone-owner", "./phone-number", "./current-call", "./business-phone", "./operator"].includes(args.path) ? { path: mock } : undefined,
+          args.importer.endsWith("/phone.ts") && !["./modules", "./telnyx", "./owner-call-grant", "./phone-owner", "./phone-number", "./current-call", "./business-phone", "./operator"].includes(args.path) ? { path: mock } : undefined,
         );
       },
     },

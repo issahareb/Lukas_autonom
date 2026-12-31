@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-const groups = ["computer", "web", "news", "push", "media", "keys"] as const;
+const groups = ["web", "news", "computer", "keys", "push", "media"] as const;
 type Group = typeof groups[number];
 export function cloudModules(raw?: string): Set<Group> {
   if (raw === undefined || raw === "all") return new Set(groups);
