@@ -66,8 +66,8 @@ app shows all jobs above the memories, with new results, and deletes them with o
 - After a failure Lukas tries twice more. A job whose last 14 results nobody opened pauses until somebody looks.
 - The emergency stop holds jobs too, in every instance, up to the moment before a result is kept. A web page cannot plan or delete one.
 
-The app asks the server now and then whether a result is there, and iOS decides when. The notification can
-therefore come later than the result.
+With [notifications](#notifications) the phone hears of a result at once. Without them the app asks now and then,
+and iOS decides when, so it can come later than the result.
 
 ## A computer for every account
 
@@ -147,6 +147,18 @@ limited, and every wrong code gets the same answer. The owner can end an invitat
 
 Whoever came by invitation can add Apple, Google or an e-mail address later and keeps everything. Without
 that, the account exists only on that phone.
+
+## Notifications
+
+A phone that wants notifications registers here and gets a ticket. The service tells it when a job is done or when
+an answer is there that somebody closed the app on. It also rings for every Lukas that runs somewhere else, because
+Apple takes notifications only from whoever holds the key of the app.
+
+- Whoever holds a ticket can ring this one phone, at most 60 times an hour. The service keeps only its digest.
+- The words come from this service: "Something is waiting for your decision." A server cannot send its own.
+- It uses the Apple key above, with *Apple Push Notifications service* switched on for it. At the start it asks Apple whether the
+  key is good for that. If not, it says so in the log, offers no notifications, and the app keeps looking from time to time.
+- A phone that has not come by for 90 days is forgotten, and at once when Apple says that the app is gone.
 
 ## Without an account
 
@@ -237,6 +249,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_INVITES_USD` | no | What all invitations of 31 days may cost together, for example `100`. A code that would go over it is refused |
 | `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
 | `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |
+| `LUKAS_CLOUD_PUSH_URL` | no | For builds straight from Xcode: `https://api.sandbox.push.apple.com`. TestFlight and the App Store use the default |
 | `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |

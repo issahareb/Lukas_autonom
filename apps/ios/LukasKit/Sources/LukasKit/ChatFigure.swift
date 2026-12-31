@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 
-/// The pictures inside an answer: a chart, and a calculator with sliders. A model wrote them, so everything
+/// The pictures inside an answer: a chart, a calculator with sliders and a route. A model wrote them, so everything
 /// is checked and limited here, and a formula is read, never executed. The dashboard does the same in
 /// artifacts/lukas-ui/src/lib/chat-figures.ts, and the server asks for them in api-server/src/lib/answer-figures.ts.
 public enum ChatFigure: Equatable, Hashable, Sendable {
     case chart(Chart)
     case calculator(Calculator)
+    case route(Route)
 
     public struct Chart: Equatable, Hashable, Sendable {
         public enum Kind: String, Sendable { case bar, line, share }
@@ -70,7 +71,33 @@ public enum ChatFigure: Equatable, Hashable, Sendable {
         }
     }
 
-    public static let languages = ["chart", "calculator"]
+    /// A way to a place. The maps app knows where the person is and shows the time and the distance itself.
+    public struct Route: Equatable, Hashable, Sendable {
+        public enum Way: String, Sendable { case car, transit, walk, bike }
+        public var to: String
+        /// Empty: from where the person is.
+        public var from: String
+        public var by: Way
+
+        /// The names of the ways at Apple and at Google. Apple has none for a bicycle, there the person chooses it in the app.
+        private var names: (apple: String, google: String) {
+            switch by {
+            case .car: ("d", "driving")
+            case .transit: ("r", "transit")
+            case .walk: ("w", "walking")
+            case .bike: ("", "bicycling")
+            }
+        }
+        public var apple: URL? { link("https://maps.apple.com/", [("daddr", to), ("saddr", from), ("dirflg", names.apple)]) }
+        public var google: URL? { link("https://www.google.com/maps/dir/", [("api", "1"), ("destination", to), ("origin", from), ("travelmode", names.google)]) }
+        private func link(_ address: String, _ fields: [(String, String)]) -> URL? {
+            // URLComponents leaves "+" as it is, and a server reads it as a space.
+            let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+            return URL(string: address + "?" + fields.filter { !$0.1.isEmpty }.map { $0.0 + "=" + ($0.1.addingPercentEncoding(withAllowedCharacters: safe) ?? "") }.joined(separator: "&"))
+        }
+    }
+
+    public static let languages = ["chart", "calculator", "route"]
 
     /// nil: this is not such a picture, or not yet a complete one.
     public init?(language: String, _ source: String) {
@@ -78,6 +105,10 @@ public enum ChatFigure: Equatable, Hashable, Sendable {
         switch language {
         case "chart": guard let chart = Chart(data) else { return nil }; self = .chart(chart)
         case "calculator": guard let one = Calculator(data) else { return nil }; self = .calculator(one)
+        case "route":
+            let to = Self.text(data["to"], 200)
+            guard !to.isEmpty else { return nil }
+            self = .route(Route(to: to, from: Self.text(data["from"], 200), by: Route.Way(rawValue: data["by"] as? String ?? "") ?? .car))
         default: return nil
         }
     }

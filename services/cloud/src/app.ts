@@ -29,11 +29,12 @@ import { News, newsPage } from "./news";
 import type { Jobs } from "./jobs";
 import { isOwnProvider, KeyRefused, Keys, OWN } from "./keys";
 import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
+import { Push } from "./push";
 import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts, type Language } from "./texts";
 import { MAX_FACTS, remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; pulse?: number };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; push?: Push; pulse?: number };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -47,7 +48,7 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), pulse: every = 15_000 }: Parts): express.Express {
+export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), push = new Push(pool, config), pulse: every = 15_000 }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners, config.invitations);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
@@ -67,7 +68,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- Without an account ---------------------------------------------------------------------
   app.get("/api/cloud", (_req, res) => {
     res.json({
-      service: "lukas-cloud",
+      service: "lukas-cloud", push: push.ready,
       signIn: { apple: !!config.apple, google: config.google?.client ?? null, x: config.x ? { client: config.x.client, redirect: xReturn(config.x.address) } : null, email: !!config.mail, invite: config.owners.size > 0, guest: config.guests?.questions ?? 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
@@ -107,6 +108,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/sign-in/email", limit(10, 10 * MINUTE, "mail"), async (req, res) => { await identity.sendCode(req.body ?? {}, language(req)); res.status(204).end(); });
   app.post("/api/cloud/sign-in/code", entry, async (req, res) => enter(req, res, await identity.withCode(req.body ?? {}, await loose(req))));
   app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}); res.json({}); });
+
+  // Notifications: a phone fetches its ticket here, whatever Lukas it belongs to, and a Lukas that runs somewhere else rings it.
+  app.post("/api/cloud/push", limit(20, 10 * MINUTE, "push"), async (req, res) => { res.json(await push.register(req.body ?? {}, language(req))); });
+  app.delete("/api/cloud/push", limit(20, 10 * MINUTE, "push"), async (req, res) => { await push.remove(req.body?.ticket); res.status(204).end(); });
+  app.post("/api/cloud/push/send", limit(300, 10 * MINUTE, "push-send"), async (req, res) => { res.status({ sent: 204, gone: 404, tooMany: 429 }[await push.relay(req.body ?? {})]).end(); });
 
   // The links in a mail. A look at the page changes nothing, the button does. A mail program that offers
   // "unsubscribe" itself sends the same request without the page.
@@ -330,6 +336,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { id } = await conversationOf(req, req.params.id), upTo = req.body?.messageId === undefined ? 2147483647 : typeof req.body.messageId === "number" && positiveId(String(req.body.messageId));
     if (!upTo) throw missing(req);
     await pool.query("UPDATE conversations SET seen_message_id=greatest(seen_message_id, least((SELECT coalesce(max(id),0) FROM messages WHERE conversation_id=$1), $2::int)) WHERE id=$1", [id, upTo]);
+    res.status(204).end();
+  });
+  // The same addresses as at the personal Lukas.
+  app.put("/api/lukas/push", async (req, res) => { if (!await push.bind(req.body?.ticket, who(req))) throw missing(req); res.status(204).end(); });
+  app.post("/api/lukas/push/follow", async (req, res) => {
+    const { id } = await conversationOf(req, String(req.body?.conversation ?? ""));
+    if (!await push.follow(req.body?.ticket, who(req), id)) throw missing(req);
     res.status(204).end();
   });
   app.delete(chat + "/:id", async (req, res) => {

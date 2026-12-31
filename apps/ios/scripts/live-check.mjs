@@ -11,6 +11,7 @@
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { createServer as createHttp2Server } from "node:http2";
 import { createServer as createSocket } from "node:net";
 import { createInterface } from "node:readline";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -125,6 +126,14 @@ const browser = createServer((request, response) => {
 });
 await new Promise((ready) => browser.listen(0, "127.0.0.1", ready));
 
+// Apple's side of the notifications: it knows every phone except the one that asks whether the key is good.
+const apns = createHttp2Server();
+apns.on("stream", (stream, headers) => {
+  const probe = /^\/3\/device\/0+$/.test(headers[":path"]);
+  stream.resume().on("end", () => { stream.respond({ ":status": probe ? 400 : 200 }); stream.end(probe ? JSON.stringify({ reason: "BadDeviceToken" }) : ""); });
+});
+await new Promise((ready) => apns.listen(0, "127.0.0.1", ready));
+
 let received = 0;
 const log = [], models = `http://127.0.0.1:${model.address().port}/v1`;
 const basics = { PATH: process.env.PATH, HOME: folder, PORT: String(port) };
@@ -136,8 +145,8 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
         LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com",
         LUKAS_CLOUD_NEWS_FROM: "L.U.K.A.S. <post@example.com>", LUKAS_CLOUD_NEWS_IMPRINT: "Test", LUKAS_CLOUD_ADDRESS: "https://lukas.example.com", LUKAS_CLOUD_SECRET: randomBytes(32).toString("base64"),
         LUKAS_CLOUD_APPLE_TEAM: "TEST", LUKAS_CLOUD_APPLE_KEY_ID: "TEST", LUKAS_CLOUD_APPLE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }),
-        LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, "") }
-    : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
+        LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, ""), LUKAS_CLOUD_PUSH_URL: `http://127.0.0.1:${apns.address().port}` }
+    : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_PUSH_RELAY: "off", LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
         LUKAS_BROWSER_URL: `http://127.0.0.1:${browser.address().port}`, LUKAS_BROWSER_TOKEN: "test",
         NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}` },
   stdio: ["ignore", "pipe", "pipe"],
@@ -193,6 +202,7 @@ try {
   model.close();
   mails.close();
   browser.close();
+  apns.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });
 }
 process.exitCode = result ?? 1;

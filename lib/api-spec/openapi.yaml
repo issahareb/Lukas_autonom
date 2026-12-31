@@ -1041,6 +1041,70 @@ paths:
         "409": { description: "Emergency stop, or another research is running" }
         "429": { description: "Google is busy" }
         "502": { description: "Google refused or did not answer. Without an answer it may have been billed." }
+  /lukas/push:
+    put:
+      operationId: ringPhone
+      tags: [lukas]
+      summary: "Ring the iPhone that holds this ticket when something waits"
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: { type: string, minLength: 43, maxLength: 43, description: "From the service that holds Apple's key" }
+      responses:
+        "204": { description: "Done" }
+        "400": { description: "Invalid ticket" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Notifications unavailable" }
+    delete:
+      operationId: stopRingingPhone
+      tags: [lukas]
+      summary: "Stop ringing the iPhone that holds this ticket"
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: { type: string, minLength: 43, maxLength: 43, description: "From the service that holds Apple's key" }
+      responses:
+        "204": { description: "Done" }
+        "400": { description: "Invalid ticket" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Notifications unavailable" }
+  /lukas/push/follow:
+    post:
+      operationId: ringWhenAnswered
+      tags: [lukas]
+      summary: "Ring once when the running answer of this conversation is done"
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket, conversation]
+              properties:
+                ticket: { type: string, minLength: 43, maxLength: 43, description: "From the service that holds Apple's key" }
+                conversation: { type: integer }
+      responses:
+        "204": { description: "Done" }
+        "400": { description: "Invalid ticket" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "This phone or conversation is not known" }
+        "503": { description: "Notifications unavailable" }
   /lukas/browser/sicht:
     post:
       operationId: watchBrowser

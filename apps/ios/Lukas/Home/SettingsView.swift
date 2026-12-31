@@ -25,12 +25,13 @@ struct SettingsView: View {
                     if app.isHosted {
                         AccountSections()
                         NewsSection()
-                        Section(t("On this iPhone", "Auf diesem iPhone")) {
+                        Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                            if app.account?.isFree == false || app.reminds {
-                                Toggle(t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
+                            if app.account?.isFree == false || app.reminds || app.offer?.push == true {
+                                Toggle(app.offer?.push == true ? t("Tell me when an answer or a job is done", "Bescheid geben, wenn eine Antwort oder ein Auftrag fertig ist")
+                                    : t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
                             }
-                        }
+                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: { if app.ringsAtOnce { Text(atOnce) } }
                         Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
                         OwnSection()
                     } else if !app.isDemo {
@@ -40,8 +41,8 @@ struct SettingsView: View {
                             Toggle(t("Face ID for money, access data and deleting", "Face ID bei Geld, Zugangsdaten und Löschen"), isOn: $app.confirmsWithFaceID)
                             Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
                         } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                            Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
-                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
+                            if app.ringsAtOnce { Text(atOnce) } else { Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
+                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht.")) }
                         }
                         Section(t("Connection", "Verbindung")) {
                             LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
@@ -69,7 +70,7 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
             .navigationTitle(t("Settings", "Einstellungen")).navigationBarTitleDisplayMode(.inline)
-            .task(id: app.tab) { if app.tab == .settings { await app.readAccount(); await app.readNews() } }
+            .task(id: app.tab) { if app.tab == .settings { try? await app.loadOffer(); await app.readAccount(); await app.readNews() } }
         }
         .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
             Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -103,6 +104,10 @@ struct SettingsView: View {
         }
     }
 
+    private var atOnce: String {
+        t("Arrives at once, over the L.U.K.A.S. service and Apple. The notification does not say what it is about.",
+          "Kommt sofort, über den L.U.K.A.S.-Dienst und Apple. Der Hinweis verrät nicht, worum es geht.")
+    }
     private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
 
     private var version: String {
@@ -111,9 +116,9 @@ struct SettingsView: View {
     }
 
     private func remind(_ wanted: Bool) {
-        guard wanted else { app.reminds = false; Reminders.cancel(); return }
+        guard wanted else { app.reminds = false; app.ringsAtOnce = false; Reminders.cancel(); Push.end(); return }
         Task {
-            if await Reminders.allow() { app.reminds = true; Reminders.plan() } else { asksForNotifications = true }
+            if await Reminders.allow() { app.reminds = true; Reminders.plan(); Push.begin() } else { asksForNotifications = true }
         }
     }
 }

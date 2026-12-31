@@ -39,7 +39,8 @@ enum Reminders {
               let waiting = try? await HTTPLukas(address: address, code: code, language: AppLanguage.code).waiting() else { return }
         let before = defaults.integer(forKey: "seen")
         showBadge(waiting.count)
-        guard waiting.count > before else { return }
+        // Whoever is rung at once has heard of it already.
+        guard waiting.count > before, !defaults.bool(forKey: "ringsAtOnce") else { return }
         let content = UNMutableNotificationContent()
         content.title = "L.U.K.A.S."
         content.body = waiting.gesamt.freigaben > 0
@@ -51,13 +52,18 @@ enum Reminders {
     }
 }
 
-/// A tap on the notification opens the inbox.
+/// A tap on the notification opens the inbox, or the conversation with the answer.
 @MainActor
 final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationTaps()
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        Task { @MainActor in AppState.shared.tab = AppState.shared.isHosted ? .goals : .inbox }
+        let content = response.notification.request.content.userInfo, conversation = content["kind"] as? String == "answer" ? content["conversation"] as? Int : nil
+        Task { @MainActor in
+            let app = AppState.shared
+            guard let conversation else { app.tab = app.isHosted ? .goals : .inbox; return }
+            if app.chat?.conversationId == conversation { app.tab = .chat } else { app.open(conversation) }
+        }
         done()
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {

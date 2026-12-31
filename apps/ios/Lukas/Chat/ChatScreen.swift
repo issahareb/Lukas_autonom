@@ -79,12 +79,13 @@ struct ConversationView: View {
                     }
                     if let problem = chat.problem { note(problem) }
                     if app.asksForNews, isCalm, let question = app.letters?.question { NewsCard(question: question).transition(.offset(y: 18).combined(with: .opacity)) }
-                    if app.account?.guest == 0, !chat.isBusy { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
+                    if app.account?.guest == 0, !app.closedGuestEnd, !chat.isBusy, !chat.messages.isEmpty { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
                 .animation(still ? nil : .smooth(duration: 0.4), value: chat.openApprovals.map(\.id))
                 .animation(still ? nil : .smooth(duration: 0.4), value: app.asksForNews && isCalm)
+                .animation(still ? nil : .smooth(duration: 0.3), value: app.closedGuestEnd)
                 .animation(still ? nil : .smooth(duration: 0.4), value: [chat.handover?.id, chat.clarification?.id, browser?.view?.offen == true ? browser?.session : nil])
             }
             .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
@@ -111,7 +112,7 @@ struct ConversationView: View {
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let left = app.account?.guest, left > 0, !app.isSignedOut { GuestNote(left: left) }
+            if let left = app.account?.guest, left > 0 || app.closedGuestEnd || chat.messages.isEmpty, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
                 ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
                             : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
@@ -225,8 +226,8 @@ struct DemoNote: View {
         HStack(spacing: 10) {
             Text(t("Demo with invented data", "Demo mit erfundenen Daten")).font(.footnote.weight(.medium)).foregroundStyle(.muted)
             Spacer(minLength: 0)
-            Button(t("Connect", "Verbinden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
-                .accessibilityLabel(t("Connect my Lukas", "Meinen Lukas verbinden"))
+            Button(AppState.hosted == nil ? t("Connect", "Verbinden") : t("Sign in", "Anmelden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
+                .accessibilityLabel(AppState.hosted == nil ? t("Connect my Lukas", "Meinen Lukas verbinden") : t("Sign in", "Anmelden"))
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
@@ -240,7 +241,7 @@ private struct GuestNote: View {
     var body: some View {
         Button { app.isConnecting = true } label: {
             HStack(spacing: 6) {
-                Text(left == 1 ? t("1 question left without an account", "Noch 1 Frage ohne Anmeldung") : t("\(left) questions left without an account", "Noch \(left) Fragen ohne Anmeldung")).foregroundStyle(.muted).contentTransition(.numericText(countsDown: true))
+                Text(left == 0 ? t("No questions left without an account", "Keine Fragen mehr ohne Anmeldung") : left == 1 ? t("1 question left without an account", "Noch 1 Frage ohne Anmeldung") : t("\(left) questions left without an account", "Noch \(left) Fragen ohne Anmeldung")).foregroundStyle(.muted).contentTransition(.numericText(countsDown: true))
                 Text(t("Sign in", "Anmelden")).fontWeight(.semibold).foregroundStyle(.glowText)
             }
             .font(.footnote).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
@@ -251,9 +252,15 @@ private struct GuestNote: View {
 
 /// The questions of a guest are used up. The conversation stays and goes on after the sign-in.
 private struct GuestEnd: View {
+    @Environment(AppState.self) private var app
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(t("Shall we go on?", "Machen wir weiter?")).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(t("Shall we go on?", "Machen wir weiter?")).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { app.closedGuestEnd = true } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.muted).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).padding(.trailing, -12).padding(.vertical, -10).accessibilityLabel(t("Not now", "Später")).accessibilityIdentifier("guest-end-close")
+            }
             Text(t("Sign in, it is free. This conversation stays, and I remember what matters to you.", "Melde dich an, das kostet nichts. Dieses Gespräch bleibt, und ich merke mir, was dir wichtig ist.")).font(.subheadline).foregroundStyle(.muted)
             SignInChoices()
         }

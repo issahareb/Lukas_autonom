@@ -816,6 +816,52 @@ export const ResearchWithGoogleResponse = zod.unknown()
 
 
 /**
+ * @summary Ring the iPhone that holds this ticket when something waits
+ */
+export const ringPhoneBodyTicketMin = 43;
+export const ringPhoneBodyTicketMax = 43;
+
+
+
+export const RingPhoneBody = zod.object({
+  "ticket": zod.string().min(ringPhoneBodyTicketMin).max(ringPhoneBodyTicketMax).describe('From the service that holds Apple\'s key')
+})
+
+export const RingPhoneResponse = zod.void()
+
+
+/**
+ * @summary Stop ringing the iPhone that holds this ticket
+ */
+export const stopRingingPhoneBodyTicketMin = 43;
+export const stopRingingPhoneBodyTicketMax = 43;
+
+
+
+export const StopRingingPhoneBody = zod.object({
+  "ticket": zod.string().min(stopRingingPhoneBodyTicketMin).max(stopRingingPhoneBodyTicketMax).describe('From the service that holds Apple\'s key')
+})
+
+export const StopRingingPhoneResponse = zod.void()
+
+
+/**
+ * @summary Ring once when the running answer of this conversation is done
+ */
+export const ringWhenAnsweredBodyTicketMin = 43;
+export const ringWhenAnsweredBodyTicketMax = 43;
+
+
+
+export const RingWhenAnsweredBody = zod.object({
+  "ticket": zod.string().min(ringWhenAnsweredBodyTicketMin).max(ringWhenAnsweredBodyTicketMax).describe('From the service that holds Apple\'s key'),
+  "conversation": zod.int()
+})
+
+export const RingWhenAnsweredResponse = zod.void()
+
+
+/**
  * @summary See the page Lukas has open. Pictures are neither stored nor logged.
  */
 export const watchBrowserBodySitzungMax = 200;

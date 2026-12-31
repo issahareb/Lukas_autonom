@@ -32,6 +32,7 @@ import { startAutonomy, stopAutonomy } from "./lib/autonomy";
 import { startSchedule, stopSchedule } from "./lib/schedule";
 import { startGoalRuns, stopGoalRuns } from "./lib/goal-runs";
 import { startAlerts, stopAlerts } from "./lib/alarm";
+import { startPush, stopPush } from "./lib/push";
 import { startDailyReport, stopDailyReport } from "./lib/daily-report";
 import { startSelfRepair, stopSelfRepair } from "./lib/self-repair";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
@@ -219,6 +220,7 @@ const server = app.listen(bind, (err) => {
     startSchedule();
     startGoalRuns();
     startAlerts();
+    startPush();
     startDailyReport();
     startAdWatch();
   } else {
@@ -244,6 +246,7 @@ const server = app.listen(bind, (err) => {
     stopSchedule();
     stopGoalRuns();
     stopAlerts();
+    stopPush();
     stopDailyReport();
     return Promise.all([developmentStopped, stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});
   });

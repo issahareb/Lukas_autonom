@@ -3157,6 +3157,14 @@ export const EN: Record<string, string> = {
   // chat-figure.tsx
   "Lukas zeichnet …": "Lukas is drawing …",
   "Zahlen anzeigen": "Show the numbers",
+  "Route starten": "Start the route",
+  "Mit dem Auto": "By car",
+  "Mit Bus und Bahn": "By bus and train",
+  "Zu Fuß": "On foot",
+  "Mit dem Fahrrad": "By bicycle",
+  "ab {start}": "from {start}",
+  "In Google Maps": "In Google Maps",
+  "In Apple Karten": "In Apple Maps",
   "Zurücksetzen": "Reset",
   // work-budget.tsx, tokens
   "{n} Mio. Token": "{n} million tokens",

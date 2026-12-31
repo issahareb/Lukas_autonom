@@ -145,7 +145,9 @@ const machines = {
 };
 
 // --- The service ---------------------------------------------------------------------------------------
-let m, pool, news, ownKeys, chats, jobs, computers, base, listening, config, database, idTokens;
+/** Apple's side of the notifications. */
+const rung = { calls: [], jobs: [], answer: undefined, down: false };
+let m, pool, push, news, ownKeys, chats, jobs, computers, base, listening, config, database, idTokens;
 const post = { letters: [], down: false }, checks = [];
 /** X's side of a sign-in: a code belongs to one client, one address and one secret number. */
 const x = { calls: [], status: 200, person: { id: "4711", name: "Xaver <b>" } };
@@ -165,7 +167,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -189,10 +191,12 @@ before(async () => {
   };
   jobs = new m.Jobs(pool);
   computers = new m.Computers(pool, machines, config.grants);
+  push = new m.Push(pool, config, async (token, headers, body) => { rung.calls.push({ token, headers, ...JSON.parse(body) }); if (rung.down) throw Error("Apple is away"); return rung.answer ?? { status: 200 }; });
+  jobs.onKept = ({ account }) => { rung.jobs.push(account); };
   ownKeys = new m.Keys(pool, config.secret, async (address, init) => { checks.push([address, init.headers]); if (checks.down) throw Error("offline"); return new Response("{}", { status: JSON.stringify(init.headers).includes("wrong") ? 401 : JSON.stringify(init.headers).includes("narrow") ? 403 : 200 }); });
   chats = new m.Chats(pool, config, outside, jobs, computers, ownKeys);
   news = new m.News(pool, config.news, async (letter) => { if (post.down) throw Error("smtp"); if (letter.to === post.refused) throw new m.Undeliverable("no such user"); post.letters.push(letter); });
-  const app = m.createApp({ pool, config, identity, chats, jobs, computers, news, keys: ownKeys, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
+  const app = m.createApp({ pool, config, identity, chats, jobs, computers, news, push, keys: ownKeys, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
   await new Promise((ready) => { listening = app.listen(0, "127.0.0.1", ready); });
   base = `http://127.0.0.1:${listening.address().port}/api`;
 });
@@ -3475,4 +3479,126 @@ test("Chat style never copies free text into preferences or changes the shared p
   assert.equal(withStyle("Ich mag kurze, lockere Antworten ohne Emojis.").personal, casual.personal);
   assert.match(withStyle("I prefer short replies and no emojis").personal, /Kurz und direkt\. Keine Emojis\./);
   assert.doesNotMatch(m.instructions({ ...input, jobs: "now", styleFacts: [{ text: "Sieze mich" }] }).personal, /Gesprächsstil/);
+});
+
+// --- Notifications ----------------------------------------------------------------------------------------
+const iPhone = (n) => String(n).padStart(2, "0").repeat(32);
+/** What reached Apple while something was done. */
+async function rings(work, answer) {
+  rung.calls.length = 0; rung.answer = answer;
+  try { return [await work(), [...rung.calls]]; } finally { rung.answer = undefined; }
+}
+
+test("notifications exist only when Apple accepts the key for them", async () => {
+  const visitor = phone(), who = await signIn("push-off@example.com");
+  assert.equal((await visitor.ask("POST", "/cloud/push", { token: iPhone(1) })).status, 404);
+  assert.equal((await who.ask("PUT", "/lukas/push", { ticket: "a".repeat(43) })).status, 404);
+  for (const answer of [{ status: 403, reason: "InvalidProviderToken" }, { status: 400, reason: "TopicDisallowed" }]) assert.equal((await rings(() => push.probe(), answer))[0], false);
+  rung.down = true;
+  assert.equal(await push.probe(), false);
+  rung.down = false;
+  await push.tick(); await push.tellAccount(who.id, "job");
+  const [ready, [call]] = await rings(() => push.probe(), { status: 400, reason: "BadDeviceToken" });
+  assert.equal(ready, true);
+  assert.deepEqual([call.token, call.headers["apns-topic"], call.headers["apns-push-type"]], ["0".repeat(64), APP, "alert"]);
+  assert.match(call.headers.authorization, /^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+  assert.deepEqual((await rings(() => push.probe()))[1], [], "once is enough");
+  assert.equal(await new m.Push(pool, { app: APP }, async () => assert.fail()).probe(), false, "no key at all");
+});
+
+test("whoever has the ticket rings one phone, with words that nobody else chooses", async () => {
+  const visitor = phone(), register = async (body, language = "de") => (await visitor.ask("POST", "/cloud/push", body, { "accept-language": language })).data.ticket;
+  for (const token of [undefined, "abc", "zz".repeat(32), "a".repeat(63)]) assert.equal((await visitor.ask("POST", "/cloud/push", { token })).status, 400);
+  const ticket = await register({ token: iPhone(2).toUpperCase() });
+  assert.match(ticket, /^[\w-]{43}$/);
+  assert.equal((await pool.query("SELECT 1 FROM devices WHERE digest=$1", [ticket])).rowCount, 0, "only the digest is kept");
+  assert.equal(await register({ token: iPhone(2), ticket }), ticket);
+  const ring = (body) => rings(async () => (await visitor.ask("POST", "/cloud/push/send", { ticket, ...body })).status);
+  const [status, [call]] = await ring({ kind: "decision", badge: 3, text: "Dein Konto ist gesperrt", title: "Bank", conversation: 7 });
+  assert.equal(status, 204);
+  assert.deepEqual([call.token, call.aps, call.kind, call.conversation, call.headers["apns-collapse-id"]], [iPhone(2), { alert: { title: "L.U.K.A.S.", body: "Etwas wartet auf deine Entscheidung." }, sound: "default", badge: 3 }, "decision", 7, "decision-7"]);
+  assert.ok(!JSON.stringify(call).includes("Bank"));
+  await register({ token: iPhone(2), ticket }, "en");
+  const [, [english]] = await ring({ kind: "news", badge: -1, conversation: "7; DROP" });
+  assert.deepEqual([english.aps, english.conversation], [{ alert: { title: "L.U.K.A.S.", body: "There is news for you." }, sound: "default" }, undefined]);
+  for (const kind of [undefined, "advert", "constructor", 5]) assert.equal((await ring({ kind }))[0], 400);
+  for (const wrong of [undefined, "a".repeat(43), "x"]) assert.equal((await ring({ kind: "news", ticket: wrong }))[0], 404);
+  rung.down = true;
+  assert.equal((await ring({ kind: "news" }))[0], 204, "Apple is away for a moment, the phone stays");
+  rung.down = false;
+  assert.equal((await ring({ kind: "news", }))[0], 204);
+  await pool.query("UPDATE devices SET sent=60 WHERE token=$1", [iPhone(2)]);
+  assert.deepEqual((await ring({ kind: "news" }))[0], 429);
+  await pool.query("UPDATE devices SET sent_since=now()-interval '2 hours' WHERE token=$1", [iPhone(2)]);
+  assert.equal((await ring({ kind: "news" }))[0], 204);
+  const next = await register({ token: iPhone(2) });
+  assert.notEqual(next, ticket);
+  assert.equal((await ring({ kind: "news" }))[0], 404, "a new ticket ends the old one");
+  assert.equal((await rings(async () => (await visitor.ask("POST", "/cloud/push/send", { ticket: next, kind: "news" })).status, { status: 410, reason: "Unregistered" }))[0], 404);
+  assert.equal((await pool.query("SELECT 1 FROM devices WHERE token=$1", [iPhone(2)])).rowCount, 0, "the app is no longer there");
+  const last = await register({ token: iPhone(3) });
+  assert.equal((await visitor.ask("DELETE", "/cloud/push", { ticket: last })).status, 204);
+  assert.equal((await visitor.ask("POST", "/cloud/push/send", { ticket: last, kind: "news" })).status, 404);
+  assert.equal((await visitor.ask("DELETE", "/cloud/push", {})).status, 204);
+});
+
+test("an account hears of its jobs and of an answer it did not wait for, and of nobody else's", async () => {
+  const a = await signIn("push-a@example.com"), b = await signIn("push-b@example.com");
+  const ticket = (await a.ask("POST", "/cloud/push", { token: iPhone(4) })).data.ticket;
+  const id = await a.chat(), foreign = await b.chat(), follow = (who, conversation) => who.ask("POST", "/lukas/push/follow", { ticket, conversation });
+  assert.equal((await follow(a, String(id))).status, 404, "not bound yet");
+  assert.equal((await a.ask("PUT", "/lukas/push", { ticket: "a".repeat(43) })).status, 404);
+  assert.equal((await a.ask("PUT", "/lukas/push", { ticket })).status, 204);
+  assert.equal((await phone().ask("PUT", "/lukas/push", { ticket })).status, 401);
+  for (const conversation of [foreign, 0, "x"]) assert.equal((await follow(a, conversation)).status, 404);
+  assert.equal((await follow(b, foreign)).status, 404, "the phone belongs to somebody else");
+  const [, jobRing] = await rings(() => push.tellAccount(a.id, "job", { badge: 1 }));
+  assert.deepEqual(jobRing.map((call) => [call.token, call.aps.alert.body, call.aps.badge]), [[iPhone(4), "Ein Auftrag ist fertig.", 1]]);
+  assert.deepEqual((await rings(() => push.tellAccount(b.id, "job")))[1], []);
+
+  const write = async (role) => (await pool.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,$2,'x') RETURNING id", [id, role])).rows[0].id;
+  await write("user"); await write("assistant"); await write("user");
+  assert.equal((await follow(a, id)).status, 204);
+  assert.deepEqual((await rings(() => push.tick()))[1], [], "the answer is not there yet");
+  await write("assistant");
+  const [, answers] = await rings(() => Promise.all([push.tick(), push.tick()]));
+  assert.deepEqual(answers.map((call) => [call.aps.alert.body, call.conversation]), [["Ich habe dir geantwortet.", id]], "once, also with several instances");
+  assert.deepEqual((await rings(() => push.tick()))[1], []);
+  await write("user"); await follow(a, id);
+  const seen = await write("assistant");
+  assert.equal((await a.ask("POST", `/anthropic/conversations/${id}/seen`, { messageId: seen })).status, 204);
+  assert.deepEqual((await rings(() => push.tick()))[1], [], "it was looked at on another device");
+  await follow(a, id);
+  await pool.query("UPDATE devices SET follow_since=now()-interval '2 hours', seen_at=now()-interval '89 days' WHERE token=$1", [iPhone(4)]);
+  await m.sweep(pool);
+  assert.deepEqual((await pool.query("SELECT follow_id FROM devices WHERE token=$1", [iPhone(4)])).rows, [{ follow_id: null }]);
+  await pool.query("UPDATE devices SET seen_at=now()-interval '91 days' WHERE token=$1", [iPhone(4)]);
+  await m.sweep(pool);
+  assert.equal((await pool.query("SELECT 1 FROM devices WHERE token=$1", [iPhone(4)])).rowCount, 0);
+  assert.ok(rung.jobs.length > 0, "a job that is done says so");
+});
+
+test("the line to Apple is opened again after it broke", async () => {
+  const { createServer } = await import("node:http2"), seen = [], lines = [];
+  const apple = createServer();
+  apple.on("session", (session) => lines.push(session)).on("stream", (stream, headers) => {
+    let body = "";
+    stream.on("data", (part) => { body += part; }).on("end", () => {
+      seen.push([headers[":path"], headers["apns-topic"], body]);
+      const bad = headers[":path"].endsWith("bad");
+      stream.respond({ ":status": bad ? 400 : 200 }); stream.end(bad ? '{"reason":"BadDeviceToken"}' : "");
+    });
+  });
+  await new Promise((ready) => apple.listen(0, "127.0.0.1", ready));
+  const send = m.applePush("http://127.0.0.1:" + apple.address().port);
+  try {
+    assert.deepEqual(await Promise.all([send("one", { "apns-topic": APP }, "{}"), send("bad", {}, "{}")]), [{ status: 200 }, { status: 400, reason: "BadDeviceToken" }]);
+    assert.equal(lines.length, 1);
+    assert.deepEqual(seen[0], ["/3/device/one", APP, "{}"]);
+    lines[0].destroy();
+    await new Promise((soon) => setTimeout(soon, 50));
+    assert.deepEqual(await send("two", {}, "{}"), { status: 200 });
+    assert.equal(lines.length, 2);
+  } finally { send.close(); await new Promise((closed) => apple.close(closed)); }
+  await assert.rejects(send("three", {}, "{}"));
 });

@@ -288,6 +288,21 @@ struct HostedServer {
         #expect(again.messages.count == 4)
     }
 
+    @Test func hisLukasRingsThePhone() async throws {
+        guard case .signedIn(let token, _) = try await service().signIn(device: Data("another device".utf8)) else { throw LukasError.notLukas }
+        let cloud = try service(token), phone = Data(repeating: 10, count: 32)
+        // The service asks Apple in the background whether its key is good.
+        for _ in 0..<100 { if try await cloud.offer().push == true { break }; try await Task.sleep(for: .milliseconds(100)) }
+        let ticket = try await cloud.register(phone: phone, ticket: nil)
+        #expect(try await cloud.register(phone: phone, ticket: ticket) == ticket)
+        let lukas = HTTPLukas(address: cloud.address, code: token, language: "de"), talk = try await lukas.createConversation(title: "Neu")
+        try await lukas.ring(ticket)
+        try await lukas.ring(ticket, whenAnsweredIn: talk.id)
+        await #expect(throws: LukasError.self) { try await lukas.ring(ticket, whenAnsweredIn: 999_999) }
+        try await cloud.forget(ticket: ticket)
+        await #expect(throws: LukasError.self) { try await lukas.ring(ticket) }
+    }
+
     @Test func signingOutEndsTheSession() async throws {
         let (token, _) = try await signIn("carla@example.com")
         try await service(token).signOut()

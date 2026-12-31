@@ -248,13 +248,13 @@ struct WelcomeStage: View {
 
     private var choices: some View {
         VStack(spacing: 10) {
-            if AppState.hosted != nil { SignInChoices(takesGuests: app.takesGuests) }
+            if AppState.hosted != nil { SignInChoices() }
+            LaterButton()
             if app.offer?.signIn.invite == true {
                 Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }
                     .buttonStyle(.plain).foregroundStyle(.glowText).accessibilityIdentifier("invitation")
             }
             HStack(spacing: 6) {
-                if !app.takesGuests { Button { app.startDemo() } label: { small(t("Look around first", "Erst umsehen")) }.accessibilityIdentifier("demo") }
                 // For the few who run him themselves. Everybody else finds it in the settings later.
                 Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
                 Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }

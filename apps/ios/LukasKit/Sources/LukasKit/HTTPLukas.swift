@@ -126,6 +126,10 @@ public final class HTTPLukas: LukasService {
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
     public func wear(accent hex: UInt32) async throws { _ = try await call("PUT", "/lukas/betrieb", body: ["farbe": Accent.text(hex)]) }
     public func comfort() async throws -> LukasStatus.Feeling? { try JSONDecoder().decode(LukasStatus.Feeling.self, from: try await call("POST", "/lukas/comfort")) }
+    public func ring(_ ticket: String) async throws { _ = try await call("PUT", "/lukas/push", body: ["ticket": ticket]) }
+    public func ring(_ ticket: String, whenAnsweredIn conversation: Int) async throws {
+        _ = try await call("POST", "/lukas/push/follow", body: ["ticket": ticket, "conversation": conversation])
+    }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
     public func startHints() async throws -> StartHints { try await get("/lukas/prompt-suggestions") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }

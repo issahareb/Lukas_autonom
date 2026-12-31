@@ -77,6 +77,11 @@ public protocol LukasService: AnyObject, Sendable {
     func opensGoogle() async throws -> Bool
     /// What the start page can offer.
     func startHints() async throws -> StartHints
+
+    /// This Lukas may ring the phone when something waits, a job is done, or an answer is there.
+    func ring(_ ticket: String) async throws
+    /// The app goes away while he answers.
+    func ring(_ ticket: String, whenAnsweredIn conversation: Int) async throws
 }
 
 extension LukasService {
@@ -86,6 +91,8 @@ extension LukasService {
     public func see(message: Int, in conversation: Int) async throws {}
     public func opensGoogle() async throws -> Bool { true }
     public func startHints() async throws -> StartHints { .none }
+    public func ring(_ ticket: String) async throws { throw LukasError.server(status: 404, message: nil) }
+    public func ring(_ ticket: String, whenAnsweredIn conversation: Int) async throws {}
 }
 
 /// A Lukas without a browser of his own.

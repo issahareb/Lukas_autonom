@@ -57,6 +57,8 @@ public final class ChatModel {
     public let writing = WritingText()
 
     @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
+    /// Asked right before a message goes out. false: it stays in the field.
+    @ObservationIgnored public var mayAsk: () -> Bool = { true }
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
     @ObservationIgnored private var live: ChatTurn?
@@ -144,7 +146,7 @@ public final class ChatModel {
     }
 
     public func answer(_ question: Clarification, with answers: [String]) {
-        guard !isBusy, question.id == clarification?.id, answers.count == question.questions.count else { return }
+        guard !isBusy, question.id == clarification?.id, answers.count == question.questions.count, mayAsk() else { return }
         begin(Clarification.reply(answers, language: language), files: [], approval: nil, isDraft: false)
     }
 
@@ -218,7 +220,7 @@ public final class ChatModel {
 
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
+        guard canSend, mayAsk() else { return }
         // Files alone are allowed. The server needs a sentence with them.
         let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
         begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
@@ -232,7 +234,7 @@ public final class ChatModel {
 
     /// The same words once more, this time for one of the agents. The answer comes into this conversation.
     public func pass(_ message: Message, to agent: Agent) {
-        guard !isBusy, message.role == .user else { return }
+        guard !isBusy, message.role == .user, mayAsk() else { return }
         begin(AgentCall(agent: agent.id, task: AgentCall(message.content)?.task ?? message.content).text, files: [], approval: nil, isDraft: false)
     }
 

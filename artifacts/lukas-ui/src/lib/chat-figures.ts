@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * The pictures inside an answer: a chart, and a calculator with sliders. A model wrote them, so
+ * The pictures inside an answer: a chart, a calculator with sliders and a route. A model wrote them, so
  * everything is checked and limited here, and a formula is read, never executed. The iPhone app
  * does the same in apps/ios/LukasKit/Sources/LukasKit/ChatFigure.swift.
  */
@@ -10,9 +10,11 @@ export type Chart = { kind: "chart"; type: "bar" | "line" | "share"; title: stri
 export type Input = { id: string; name: string; unit: string; min: number; max: number; step: number; value: number };
 export type Result = { id: string; name: string; unit: string; main: boolean; formula: Formula };
 export type Calculator = { kind: "calculator"; title: string; inputs: Input[]; results: Result[] };
-export type Figure = Chart | Calculator;
+export type Way = "car" | "transit" | "walk" | "bike";
+export type Route = { kind: "route"; to: string; from: string; by: Way };
+export type Figure = Chart | Calculator | Route;
 
-export const figureLanguages = ["chart", "calculator"] as const;
+export const figureLanguages = ["chart", "calculator", "route"] as const;
 
 const text = (value: unknown, most = 80) => typeof value === "string" ? value.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, most) : "";
 const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 1e15 ? value : null;
@@ -23,7 +25,23 @@ export function readFigure(language: string, source: string): Figure | null {
   if (source.length > 20_000) return null;
   let data: Record<string, unknown>;
   try { data = Object(JSON.parse(source)); } catch { return null; }
-  return language === "chart" ? chart(data) : language === "calculator" ? calculator(data) : null;
+  return language === "chart" ? chart(data) : language === "calculator" ? calculator(data) : language === "route" ? route(data) : null;
+}
+
+function route(data: Record<string, unknown>): Route | null {
+  const to = text(data.to, 200), by = data.by;
+  return to ? { kind: "route", to, from: text(data.from, 200), by: by === "transit" || by === "walk" || by === "bike" ? by : "car" } : null;
+}
+
+/** The addresses that open the maps app with this way. On a computer the same page opens in the browser. */
+export function mapLinks({ to, from, by }: Route) {
+  const link = (address: string, fields: Record<string, string>) =>
+    address + Object.entries(fields).filter(([, value]) => value).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&");
+  return {
+    // Apple has no letter for a bicycle. There the person chooses it in the app.
+    apple: link("https://maps.apple.com/?", { daddr: to, saddr: from, dirflg: { car: "d", transit: "r", walk: "w", bike: "" }[by] }),
+    google: link("https://www.google.com/maps/dir/?api=1&", { destination: to, origin: from, travelmode: { car: "driving", transit: "transit", walk: "walking", bike: "bicycling" }[by] }),
+  };
 }
 
 function chart(data: Record<string, unknown>): Chart | null {

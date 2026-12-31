@@ -4,7 +4,7 @@ import Charts
 import LukasKit
 import SwiftUI
 
-/// A chart or a calculator inside an answer, as in the dashboard (lukas-ui/src/components/chat-figure.tsx).
+/// A chart, a calculator or a route inside an answer, as in the dashboard (lukas-ui/src/components/chat-figure.tsx).
 struct FigureView: View {
     let figure: ChatFigure
 
@@ -13,6 +13,7 @@ struct FigureView: View {
             switch figure {
             case .chart(let one): ChartedView(one: one)
             case .calculator(let one): CalculatorView(one: one)
+            case .route(let one): RouteView(one: one)
             }
         }
         .padding(18)
@@ -26,6 +27,39 @@ struct FigureComing: View {
     var body: some View {
         Label(t("Lukas is drawing …", "Lukas zeichnet …"), systemImage: "chart.xyaxis.line").font(.subheadline).foregroundStyle(.muted)
             .padding(18).frame(maxWidth: .infinity, alignment: .leading).cardSurface(22)
+    }
+}
+
+/// One tap and the maps app starts the navigation.
+private struct RouteView: View {
+    let one: ChatFigure.Route
+
+    private var way: (symbol: String, name: String) {
+        switch one.by {
+        case .car: ("car.fill", t("By car", "Mit dem Auto"))
+        case .transit: ("tram.fill", t("By bus and train", "Mit Bus und Bahn"))
+        case .walk: ("figure.walk", t("On foot", "Zu Fuß"))
+        case .bike: ("bicycle", t("By bicycle", "Mit dem Fahrrad"))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image(systemName: way.symbol).font(.headline).foregroundStyle(.glowText).frame(width: 44, height: 44).background(Color.sunken, in: .circle).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(one.to).font(.headline)
+                    Text((one.from.isEmpty ? "" : t("from \(one.from)", "ab \(one.from)") + " · ") + way.name).font(.subheadline).foregroundStyle(.muted)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let apple = one.apple {
+                Link(destination: apple) { Text(t("Start the route", "Route starten")).frame(maxWidth: .infinity) }.buttonStyle(.actionWide).accessibilityIdentifier("start-route")
+            }
+            if let google = one.google {
+                Link(t("Open in Google Maps", "In Google Maps öffnen"), destination: google).font(.footnote.weight(.semibold)).foregroundStyle(.muted).frame(maxWidth: .infinity, minHeight: 32)
+            }
+        }
     }
 }
 

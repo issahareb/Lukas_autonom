@@ -7,6 +7,7 @@ import UserNotifications
 @main
 struct LukasApp: App {
     @Environment(\.scenePhase) private var phase
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     private let app: AppState
 
     init() {
@@ -28,11 +29,13 @@ struct LukasApp: App {
             switch now {
             case .active:
                 app.chat?.resume()
+                Push.begin()
                 Task { await app.unlockOnReturn(); await app.refresh() }
             case .background:
                 StartupProbe.shared.stop()
                 app.lockIfNeeded()
                 Reminders.plan()
+                Push.leave()
             default: break
             }
         }

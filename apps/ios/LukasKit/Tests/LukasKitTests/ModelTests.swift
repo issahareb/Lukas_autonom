@@ -102,6 +102,19 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.title == "How much revenue?" && chat.problem == nil)
     }
 
+    @Test func whoeverMayNotAskKeepsTheText() async {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
+        var asked = 0, may = false
+        chat.mayAsk = { asked += 1; return may }
+        chat.draft = "What shall I cook tomorrow?"
+        chat.send(); chat.send()
+        #expect(asked == 2 && chat.draft == "What shall I cook tomorrow?" && chat.messages.isEmpty && !chat.isBusy)
+        may = true
+        chat.send()
+        await until("the answer") { !chat.isBusy }
+        #expect(chat.draft.isEmpty && chat.messages.map(\.role) == [.user, .assistant])
+    }
+
     @Test func aQuestionKnowsItsModelAndGoesToAnAgent() async throws {
         let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
         chat.draft = "Compare three ovens"

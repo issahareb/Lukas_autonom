@@ -15,12 +15,21 @@ English · [Deutsch](README.de.md)
 |---|---|
 | Try an approval without a model key | [Local checkout demo](#try-a-checkout) |
 | Use my own model and data on my server | [Personal](#personal-in-practice) |
+| Use Lukas on my iPhone | [iPhone app](#iphone-app) |
 | Sign in on my iPhone or use an invitation | [Cloud accounts](#cloud-accounts) |
 | Analyse files in an isolated Linux workspace | [Cloud computer](#cloud-computer) |
 | Set up a team with document permissions | [Enterprise](#enterprise-and-other-options) |
 | Build my own application | [Core modules under Apache-2.0](lib/lukas-core/PORTABLE.md) |
 
-The [iPhone app](apps/ios/README.md) connects to your Personal server. Builds configured for Cloud also offer account sign-in. The built-in demo uses fictional data.
+## iPhone app
+
+L.U.K.A.S. has a [native iPhone app](apps/ios/README.md) in English and German. It is in testing on TestFlight, by invitation, and **not in the App Store yet**. The source code is in this repository.
+
+- **Chat** with files, photos, charts, calculators with sliders and routes that open in the maps app.
+- **Decide** what Lukas may do. Approvals, his questions and the emergency stop are one tap away.
+- **Look into his memory** and plan goals or jobs. The other pages of the dashboard open inside the app.
+
+It connects to your own Personal server, or to an account if the build is [configured for Cloud](#cloud-accounts). You can look around before you sign in. The built-in demo uses fictional data.
 
 ## What it can do
 

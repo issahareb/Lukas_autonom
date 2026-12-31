@@ -50,6 +50,8 @@ public final class LukasCloud: Sendable {
         var service: String
         public var signIn: SignIn
         public var plans: [Plan]
+        /// Notifications that arrive at once.
+        public var push: Bool?
         /// The plan a product of the App Store belongs to.
         public func plan(of product: String) -> Plan? { plans.first { $0.products.contains(product) } }
     }
@@ -249,6 +251,16 @@ public final class LukasCloud: Sendable {
     public func signIn(invite code: String) async throws -> Entry { try await enter("invite", ["code": code]) }
     /// Opens a new, empty Lukas for a few questions. `device` is what Apple gives an app to recognise a device.
     public func signIn(device: Data) async throws -> Entry { try await enter("guest", ["device": device.base64EncodedString()]) }
+
+    /// The ticket with which a Lukas may ring this phone. Nobody has to be signed in for it. A ticket that still
+    /// fits comes back unchanged.
+    public func register(phone token: Data, ticket: String?) async throws -> String {
+        var body = ["token": token.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()]
+        if let ticket { body["ticket"] = ticket }
+        struct Answer: Decodable { var ticket: String }
+        return try ServerLine.decoded(Answer.self, await line.call("POST", "/cloud/push", body: body)).ticket
+    }
+    public func forget(ticket: String) async throws { _ = try await line.call("DELETE", "/cloud/push", body: ["ticket": ticket]) }
 
     private func enter(_ way: String, _ body: [String: String]) async throws -> Entry {
         var request = line.request("POST", "/cloud/sign-in/\(way)")

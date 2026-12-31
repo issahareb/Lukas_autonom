@@ -10,13 +10,11 @@ struct SignInChoices: View {
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var scheme
-    /// The way without an account stands below the others.
-    var takesGuests = false
     @State private var sheet: AccountSheet.Start?
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
-    private enum Way { case apple, google, x, guest }
+    private enum Way { case apple, google, x }
 
     var body: some View {
         VStack(spacing: 11) {
@@ -44,10 +42,6 @@ struct SignInChoices: View {
                 if ways.email {
                     Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
-                }
-                if takesGuests {
-                    Button { tryOut() } label: { label(t("Try it without an account", "Ohne Anmeldung ausprobieren"), busy == .guest) {} }
-                        .buttonStyle(.quietWide).accessibilityIdentifier("guest")
                 }
             } else if isOffline {
                 ProblemNote(text: t("Signing in is not possible right now. Check your connection.", "Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Verbindung."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
@@ -92,15 +86,6 @@ struct SignInChoices: View {
                 case .confirm(let email, let ticket): open(.code(email: email, ticket: ticket))
                 }
             } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
-        }
-    }
-
-    private func tryOut() {
-        busy = .guest
-        problem = nil
-        Task {
-            defer { busy = nil }
-            do { open(.consent(try await app.openAsGuest())) } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
         }
     }
 
@@ -157,7 +142,45 @@ enum AppleID {
     }
 }
 
-/// For somebody who looks around in the demo or whose session has ended.
+/// Straight into the app, as elsewhere: a few real questions first, and the sign-in when they are used up.
+/// Where nobody can ask without an account, or this phone already did, one looks around with invented data.
+struct LaterButton: View {
+    @Environment(AppState.self) private var app
+    @State private var problem: String?
+    @State private var isBusy = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button { goOn() } label: {
+                HStack(spacing: 8) {
+                    if isBusy { ProgressView() }
+                    Text(t("Not now, just look around", "Erst mal ohne Anmeldung"))
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.muted)
+                .padding(.horizontal, 20).frame(minHeight: 44).background(Color.sunken, in: .capsule).contentShape(.capsule)
+            }
+            .buttonStyle(.plain).disabled(isBusy)
+            .accessibilityIdentifier(app.takesGuests ? "guest" : "demo")
+            if let problem { ProblemNote(text: problem, action: (t("Just look around", "Nur umsehen"), { app.startDemo() })) }
+        }
+    }
+
+    private func goOn() {
+        isBusy = true
+        problem = nil
+        Task {
+            defer { isBusy = false }
+            // The service may not have said yet whether it takes guests.
+            try? await app.loadOffer()
+            guard app.service == nil, app.signIn == nil else { return }
+            guard app.takesGuests else { return app.startDemo() }
+            do { app.signIn = .init(step: .consent(try await app.openAsGuest())) }
+            catch { if !SignInChoices.isCancelled(error) { problem = SignInChoices.explain(error) } }
+        }
+    }
+}
+
+/// For somebody who looks around in the demo, whose questions are used up or whose session has ended.
 struct SignInView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -168,7 +191,11 @@ struct SignInView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     Portrait(size: 148).padding(.top, 18)
-                    Text(app.isSignedOut ? t("Please sign in again", "Bitte melde dich neu an") : t("Your own Lukas", "Dein eigener Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+                    Text(app.isSignedOut ? t("Please sign in again", "Bitte melde dich neu an") : wasGuest ? t("Shall we go on?", "Machen wir weiter?") : t("Your own Lukas", "Dein eigener Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+                    if wasGuest {
+                        Text(t("Sign in, it is free. Your conversation stays, and so does what you have just written.", "Melde dich an, das kostet nichts. Dein Gespräch bleibt, und was du gerade geschrieben hast, auch."))
+                            .foregroundStyle(.muted).multilineTextAlignment(.center)
+                    }
                     SignInChoices()
                     if !app.isHosted {
                         Button(t("I have my own server", "Ich habe einen eigenen Server")) { ownServer = true }
@@ -178,10 +205,12 @@ struct SignInView: View {
                 .padding(.horizontal, 24)
             }
             .background(Color.paper).foregroundStyle(.ink)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(wasGuest ? t("Not now", "Später") : t("Cancel", "Abbrechen")) { dismiss() }.accessibilityIdentifier("sign-in-later") } }
         }
         .sheet(isPresented: $ownServer) { ConnectView() }
     }
+
+    private var wasGuest: Bool { !app.isSignedOut && app.account?.guest != nil }
 }
 
 /// E-mail address, code, consent: one sheet for the whole way.

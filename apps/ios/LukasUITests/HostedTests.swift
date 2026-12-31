@@ -223,6 +223,16 @@ final class HostedTests: XCTestCase {
         find(app.buttons["send"]).tap()
         _ = find(text("Machen wir weiter"))
         keep("49-guest-end")
+        // It can be closed, and he can still be looked at. The next question brings the sign-in again, each time.
+        find(app.buttons["guest-end-close"]).tap()
+        _ = find(text("Keine Fragen mehr"))
+        message.enter("Und was koche ich morgen?")
+        find(app.buttons["send"]).tap()
+        _ = find(app.buttons["sign-in-later"])
+        keep("49b-guest-asks-again")
+        app.buttons["sign-in-later"].tap()
+        XCTAssertTrue(app.buttons["sign-in-later"].waitForNonExistence(timeout: 30))
+        find(app.buttons["send"]).tap()
         reach(app.buttons["email"])
         app.buttons["email"].tap()
         let address = find(app.textFields["email-address"])
@@ -232,6 +242,7 @@ final class HostedTests: XCTestCase {
         find(app.buttons["meet-later"]).tap()
         _ = find(text("Und noch etwas"))
         XCTAssertFalse(text("Machen wir weiter").exists)
+        XCTAssertEqual(messageField().value as? String, "Und was koche ich morgen?", "what was typed is not lost")
         keep("50-same-conversation")
     }
 

@@ -13,6 +13,8 @@ export type Config = {
   app: string;
   /** With this key, deleting an account also ends the sign-in at Apple. Apple requires that. */
   apple?: { team: string; keyId: string; key: string };
+  /** Apple's service for notifications, only if it is not the usual one. */
+  push?: string;
   /** The OAuth client of the iPhone app. It has no secret. */
   google?: { client: string };
   /** The OAuth client at X, a "native app" without a secret or a "web app" with one. The browser returns over `address`. */
@@ -107,6 +109,7 @@ export function readConfig(env: Env = process.env): Config {
     // Hosting panels often store a multi-line key with "\n" written out.
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
     ...(questions ? { guests: { questions, address: (text("LUKAS_CLOUD_DEVICECHECK_URL") ?? "https://api.devicecheck.apple.com").replace(/\/$/, "") } } : {}),
+    ...(text("LUKAS_CLOUD_PUSH_URL") ? { push: text("LUKAS_CLOUD_PUSH_URL")!.replace(/\/$/, "") } : {}),
     ...(google ? { google: { client: google } } : {}),
     ...(x ? { x: { client: x, address, ...(text("LUKAS_CLOUD_X_SECRET") ? { secret: text("LUKAS_CLOUD_X_SECRET") } : {}) } } : {}),
     ...(sealing ? { secret: sealing } : {}),

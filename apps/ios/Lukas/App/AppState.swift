@@ -100,6 +100,8 @@ final class AppState {
     /// The circle with his face in an empty chat, in the window. There he arrives after the welcome.
     var portraitFrame: CGRect?
     var isArriving = false
+    /// The card after the last question without an account was closed. The next question brings the sign-in again.
+    var closedGuestEnd = false
 
     /// Model and thinking depth for the next messages. They stay until the user changes them.
     var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
@@ -111,6 +113,8 @@ final class AppState {
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
+    /// His Lukas rings the phone himself, instead of the app looking from time to time.
+    var ringsAtOnce = false { didSet { defaults.set(ringsAtOnce, forKey: "ringsAtOnce") } }
 
     /// The colour somebody chose for Lukas. His own server passes it on to the dashboard and to other phones.
     private(set) var colour = Accent.iceHex
@@ -128,6 +132,7 @@ final class AppState {
         locksWithFaceID = defaults.bool(forKey: "lock")
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
+        ringsAtOnce = defaults.bool(forKey: "ringsAtOnce")
         if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
         newColour = defaults.bool(forKey: "colourIsNew") ? colour : nil
@@ -268,6 +273,9 @@ final class AppState {
             // The sheet of the sign-in goes first.
             Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
         }
+        // The Lukas from before rings no longer, the new one may.
+        if !isOnStage { ringsAtOnce = false; Push.end() }
+        Push.begin()
         // Whoever came by invitation and signs in now gets a session of the new way in.
         // And whoever moves to a server of their own leaves no open session behind.
         if let before { Task { try? await before.signOut() } }
@@ -306,6 +314,7 @@ final class AppState {
         isSignedOut = false
         pairing = nil
         isConnecting = false
+        closedGuestEnd = false
         signIn = nil
         tab = .chat
         showsChats = false
@@ -319,6 +328,12 @@ final class AppState {
             model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
         }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
+        // Without questions left the text stays in the field, and the sign-in comes up. It can be closed each time.
+        model.mayAsk = { [weak self] in
+            guard let self, account?.guest == 0, !isSignedOut else { return true }
+            isConnecting = true
+            return false
+        }
         return model
     }
 
@@ -335,6 +350,7 @@ final class AppState {
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
+        ringsAtOnce = false; Push.end()
         choice = ModelChoice()
         service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
         providers = []; newProviders = []

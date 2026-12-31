@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { RotateCcw } from "lucide-react";
+import { Bike, Car, Footprints, RotateCcw, TrainFront } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
-import { amount, axis, course, work, type Calculator, type Chart, type Figure } from "@/lib/chat-figures";
+import { amount, axis, course, mapLinks, work, type Calculator, type Chart, type Figure, type Route } from "@/lib/chat-figures";
 import "./chat-figure.css";
 
-/** A chart or a calculator inside an answer. */
+/** A chart, a calculator or a route inside an answer. */
 export function ChatFigure({ figure }: { figure: Figure }) {
+  if (figure.kind === "route") return <Routed one={figure} />;
   return figure.kind === "calculator" ? <Calculating one={figure} /> : <Charted one={figure} />;
 }
 
@@ -15,6 +16,20 @@ export function ChatFigure({ figure }: { figure: Figure }) {
 export function FigureComing() {
   const { t } = useLanguage();
   return <div className="figure figure-coming" role="status">{t("Lukas zeichnet …")}</div>;
+}
+
+const WAYS = { car: [Car, "Mit dem Auto"], transit: [TrainFront, "Mit Bus und Bahn"], walk: [Footprints, "Zu Fuß"], bike: [Bike, "Mit dem Fahrrad"] } as const;
+
+/** One tap starts the navigation. Apple devices bring their own maps, everywhere else Google's are the usual ones. */
+function Routed({ one }: { one: Route }) {
+  const { t } = useLanguage();
+  const links = mapLinks(one), [Icon, way] = WAYS[one.by], apple = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+  const open = (href: string, name: string, className: string) => <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{name}</a>;
+  return <figure className="figure figure-route">
+    <Icon aria-hidden size={20} />
+    <figcaption>{one.to}<span>{one.from ? t("ab {start}", { start: one.from }) + " · " : ""}{t(way)}</span></figcaption>
+    <p>{open(apple ? links.apple : links.google, t("Route starten"), "figure-go")}{apple ? open(links.google, t("In Google Maps"), "figure-other") : open(links.apple, t("In Apple Karten"), "figure-other")}</p>
+  </figure>;
 }
 
 const colour = (place: number) => `var(--series-${place + 1})`;

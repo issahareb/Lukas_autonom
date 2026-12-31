@@ -1723,6 +1723,34 @@ export type ResearchWithGoogleBody = {
   sprache?: ResearchWithGoogleBodySprache;
 };
 
+export type RingPhoneBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+};
+
+export type StopRingingPhoneBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+};
+
+export type RingWhenAnsweredBody = {
+  /**
+     * From the service that holds Apple's key
+     * @minLength 43
+     * @maxLength 43
+     */
+  ticket: string;
+  conversation: number;
+};
+
 export type WatchBrowserBody = {
   /**
      * @minLength 1

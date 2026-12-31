@@ -42,6 +42,16 @@ struct ChatFigureTests {
                        #"{"type":"share","labels":["a","b"],"series":[{"values":[-1,2]}]}"#] { #expect(chart(broken) == nil) }
     }
 
+    @Test func aRouteOpensInTheMapsApp() {
+        func route(_ text: String) -> ChatFigure.Route? { if case .route(let one)? = ChatFigure(language: "route", text) { one } else { nil } }
+        let dom = route(#"{"to":"Kölner Dom, Köln","by":"walk"}"#)
+        #expect(dom?.apple?.absoluteString == "https://maps.apple.com/?daddr=K%C3%B6lner%20Dom%2C%20K%C3%B6ln&dirflg=w")
+        #expect(dom?.google?.absoluteString == "https://www.google.com/maps/dir/?api=1&destination=K%C3%B6lner%20Dom%2C%20K%C3%B6ln&travelmode=walking")
+        let odd = route(#"{"to":"A&B +1 ?x=y","from":"Essen Hbf","by":"rocket"}"#)
+        #expect(odd?.apple?.absoluteString == "https://maps.apple.com/?daddr=A%26B%20%2B1%20%3Fx%3Dy&saddr=Essen%20Hbf&dirflg=d")
+        #expect(route(#"{"to":" "}"#) == nil && route(#"{"to":5}"#) == nil && route("{") == nil)
+    }
+
     @Test func amountsAndBlocks() throws {
         let german = Locale(identifier: "de_DE")
         #expect(ChatFigure.amount(12345.6, "€", german) == "12.346\u{A0}€")

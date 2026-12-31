@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
 import { ANSWER_FIGURES } from "../../../api-server/src/lib/answer-figures";
-import { amount, axis, course, readFigure, readFormula, work, type Calculator } from "./chat-figures";
+import { amount, axis, course, mapLinks, readFigure, readFormula, work, type Calculator, type Route } from "./chat-figures";
 
 const calculate = (formula: string, values: Record<string, number> = {}) => readFormula(formula, new Set(Object.keys(values)))?.(values);
 const calculator = (more: object = {}) => readFigure("calculator", JSON.stringify({
@@ -12,7 +12,7 @@ const calculator = (more: object = {}) => readFigure("calculator", JSON.stringif
 describe("pictures in an answer", () => {
   it("draws exactly what the model is told to write", () => {
     const blocks = [...ANSWER_FIGURES.matchAll(/```(\w+)\n([\s\S]*?)\n```/g)].map(hit => readFigure(hit[1]!, hit[2]!));
-    expect(blocks.map(block => block?.kind)).toEqual(["chart", "calculator"]);
+    expect(blocks.map(block => block?.kind)).toEqual(["chart", "calculator", "route"]);
     const one = blocks[1] as Calculator;
     expect(work(one, Object.fromEntries(one.inputs.map(input => [input.id, input.value])))).toEqual({ revenue: 2000, result2: 1600 });
   });
@@ -46,6 +46,16 @@ describe("pictures in an answer", () => {
     for (const more of [{ labels: ["a"] }, { series: [] }, { series: [{ values: [1] }] }, { series: [{ values: ["1", "2"] }] }, { type: "share" }, { type: "share", series: [{ values: [-1, 2] }] }]) expect(chart(more), JSON.stringify(more)).toBeNull();
     expect(readFigure("chart", "{")).toBeNull();
     expect(readFigure("js", "{}")).toBeNull();
+  });
+
+  it("opens a route in the maps app and lets no name break the address", () => {
+    const route = (more: object) => readFigure("route", JSON.stringify({ to: "Kölner Dom, Köln", ...more })) as Route | null;
+    expect(mapLinks(route({ by: "walk" })!)).toEqual({ apple: "https://maps.apple.com/?daddr=K%C3%B6lner%20Dom%2C%20K%C3%B6ln&dirflg=w", google: "https://www.google.com/maps/dir/?api=1&destination=K%C3%B6lner%20Dom%2C%20K%C3%B6ln&travelmode=walking" });
+    const odd = mapLinks(route({ to: "A&B #1 ?x=y", from: "Essen Hbf", by: "bike" })!);
+    expect(new URL(odd.apple).searchParams.get("daddr")).toBe("A&B #1 ?x=y");
+    expect([...new URL(odd.google).searchParams]).toEqual([["api", "1"], ["destination", "A&B #1 ?x=y"], ["origin", "Essen Hbf"], ["travelmode", "bicycling"]]);
+    expect(route({ by: "rocket" })).toMatchObject({ by: "car", from: "" });
+    for (const more of [{ to: "" }, { to: 5 }, { to: " \n" }]) expect(route(more)).toBeNull();
   });
 
   it("writes amounts and round axes", () => {

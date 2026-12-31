@@ -93,8 +93,13 @@ under every purchase.
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.
-- Background checks ask your server how many items are waiting. iOS decides when. The
-  notification does not say what it is about.
+- Notifications are off until you switch them on. Then Apple gives the phone an address, and the L.U.K.A.S.
+  service keeps it with a ticket. Your server gets the ticket and rings with it when something waits or an answer
+  is done. The service learns the ticket, the kind ("a decision waits"), the number for the icon and the number of
+  the conversation, never a text. Switching them off or signing out deletes the address.
+- Where that does not work, for example with an older server, the app asks now and then how many items are
+  waiting, and iOS decides when. No notification says what it is about.
+- *Start the route* opens Apple Maps or Google Maps with the destination.
 
 ## Diagnose a problem on your iPhone
 

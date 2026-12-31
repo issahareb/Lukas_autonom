@@ -44,7 +44,10 @@ The developer collects nothing: no account, no analytics, no crash service, no a
 third-party code. Messages, files and decisions go from the iPhone to the server of the user. The
 developer has no access to them. Answer: **Data Not Collected**.
 
-This holds as long as the user runs the server, that is, as long as the build names no hosted Lukas.
+With notifications switched on, the L.U.K.A.S. service keeps the address Apple gave this phone until they are
+switched off. That is a *Device ID* for *App Functionality*, not linked to the person, also with a server of one's own.
+
+The rest holds as long as the user runs the server, that is, as long as the build names no hosted Lukas.
 
 ## Age rating
 
@@ -66,8 +69,10 @@ App Store Connect calculates the rating from this. Do not choose a lower one.
 > Tap "Connect my Lukas", enter both, read the consent screen and tap "Agree and connect".
 > The server stays online during the review and contains only invented data.
 >
-> **Demo:** "Look around first" on the first screen opens all functions with invented data,
-> without a server.
+> **Without an account:** "Not now, just look around" on the first screen opens the app right away.
+> Where the hosted service takes guests, the first five questions are answered for real, once per
+> device. Afterwards the app asks to sign in; this can be closed, and everything stays visible.
+> Where it takes none, all functions open with invented data.
 >
 > **AI (5.1.2(i)):** Before the first message, the app names the AI providers that receive the
 > messages and asks for consent. When a provider is added, it asks again.
@@ -105,7 +110,7 @@ be true. Uploads check the host, sign-in, computer plans and IDE of the hosted L
 **Privacy answers.** Linked to the person, for *App Functionality*, not for tracking: *Name*, *Email
 Address*, *User ID*, *Purchase History*, *Photos or Videos*, *Other User Content* and *Other Usage
 Data* (what an answer cost, for the limits). Apple's DeviceCheck for guests keeps one mark at Apple and
-gives the service no identifier. Of X the service keeps the number of the account and the name. `PrivacyInfo.xcprivacy` gets the same entries. The privacy
+gives the service no identifier. The address for notifications is a *Device ID*. Of X the service keeps the number of the account and the name. `PrivacyInfo.xcprivacy` gets the same entries. The privacy
 page names the operator, the place of storage, the AI providers, the search service and the mail
 provider before the first tester signs in.
 

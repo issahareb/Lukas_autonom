@@ -63,3 +63,13 @@
 @media (max-width: 560px) { .figure { padding: 16px; } }
 @media (prefers-reduced-motion: reduce) { .figure-coming { animation: none; } }
 @media (forced-colors: active) { .figure-rows i, .figure-legend i, .figure-bar { forced-color-adjust: none; } }
+
+.figure-route { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
+.figure-route > svg { box-sizing: content-box; padding: 11px; border-radius: 50%; background: var(--hd-sunken); color: var(--series-1); }
+.figure.figure-route figcaption { margin: 0; overflow-wrap: anywhere; }
+.figure-route figcaption span { display: block; font-size: 13px; font-weight: 400; color: var(--hd-muted); }
+.chat-rich-text .figure-route p { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 0; }
+.chat-rich-text .figure-route a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; text-decoration: none; }
+.chat-rich-text .figure-route a.figure-go { padding: 0 20px; border-radius: 999px; background: var(--hd-ink); color: var(--hd-card); }
+.chat-rich-text .figure-route a.figure-other { color: var(--hd-muted); }
+.chat-rich-text .figure-route a.figure-other:hover { color: var(--hd-ink); }

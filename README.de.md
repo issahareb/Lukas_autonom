@@ -15,12 +15,21 @@
 |---|---|
 | Eine Freigabe ohne Modellschlüssel testen | [Lokale Testbestellung](#testbestellung) |
 | Eigene Modelle und Daten auf meinem Server nutzen | [Personal](#personal-im-alltag) |
+| Lukas auf dem iPhone nutzen | [iPhone-App](#iphone-app) |
 | Mich am iPhone anmelden oder eine Einladung einlösen | [Cloud-Konten](#cloud-konten) |
 | Dateien in einem isolierten Linux-Arbeitsbereich auswerten | [Cloud-Rechner](#cloud-rechner) |
 | Ein Team mit Dokumentenrechten einrichten | [Enterprise](#enterprise-und-weitere-optionen) |
 | Eine eigene Anwendung entwickeln | [Core-Module unter Apache-2.0](lib/lukas-core/PORTABLE.md) |
 
-In der [iPhone-App](apps/ios/README.md) kannst du deinen Personal-Server verbinden. Ist die App für Cloud eingerichtet, kannst du dich auch mit einem Konto anmelden. Die integrierte Demo nutzt fiktive Daten.
+## iPhone-App
+
+L.U.K.A.S. gibt es als [eigene iPhone-App](apps/ios/README.md) auf Deutsch und Englisch. Sie wird gerade über TestFlight getestet, auf Einladung, und ist **noch nicht im App Store**. Der Quellcode liegt in diesem Repository.
+
+- **Chatten** mit Dateien, Fotos, Diagrammen, Rechnern mit Schiebereglern und Routen, die sich in der Karten-App öffnen.
+- **Entscheiden**, was Lukas darf. Freigaben, seine Rückfragen und der Not-Stopp sind einen Fingertipp entfernt.
+- **In sein Gedächtnis schauen** und Ziele oder Aufträge planen. Die übrigen Seiten des Dashboards öffnen sich in der App.
+
+Sie verbindet sich mit deinem eigenen Personal-Server oder, wenn die App [für Cloud eingerichtet](#cloud-konten) ist, mit einem Konto. Umsehen kannst du dich vor der Anmeldung. Die integrierte Demo nutzt fiktive Daten.
 
 ## Was er kann
 
