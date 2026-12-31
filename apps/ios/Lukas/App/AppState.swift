@@ -86,6 +86,7 @@ final class AppState {
     var showsPlans = false
     /// Lukas and a new person are getting to know each other. Until then nobody arrives in the app.
     var isMeeting = false
+    @ObservationIgnored private var checkRestoredSetup = false
     /// The last word after an account was deleted.
     var farewell: String?
     var tab: Tab = .chat { didSet { showsTools = false } }
@@ -161,6 +162,7 @@ final class AppState {
             let service = HTTPLukas(address: address, code: code, language: AppLanguage.code)
             start(service, at: address, cloud: defaults.bool(forKey: "hosted") ? LukasCloud(address: address, token: code, language: AppLanguage.code) : nil)
             isLocked = locksWithFaceID
+            checkRestoredSetup = cloud != nil
         }
         offer = defaults.data(forKey: "offer").flatMap { try? JSONDecoder().decode(LukasCloud.Offer.self, from: $0) }
     }
@@ -252,8 +254,8 @@ final class AppState {
         Task { try? await LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code).signOut() }
     }
 
-    func loadOffer() async throws {
-        guard !offerIsNew, let address = Self.hosted else { return }
+    func loadOffer(refresh: Bool = false) async throws {
+        guard refresh || !offerIsNew, let address = Self.hosted else { return }
         let now = try await LukasCloud(address: address, language: AppLanguage.code).offer()
         // The build for the App Store talks only to a service that asks each account before anything goes to an AI.
         guard !Self.isStoreBuild || now.storePolicy == 1 && now.signIn.invite != true && (now.signIn.apple || now.signIn.google == nil && now.signIn.x == nil) else { throw LukasError.notLukas }
@@ -279,7 +281,9 @@ final class AppState {
         // Whoever signs in after their first questions goes on in the same conversation.
         let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
         guest = nil
-        if isNew && isOnStage { isMeeting = true }
+        checkRestoredSetup = false
+        if !isNew || candidate.account?.id != account?.id { Keychain.clearSetup() }
+        isMeeting = isNew && isOnStage
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         if let prior = UserDefaults.standard.string(forKey: SkillReturn.key), prior != candidate.account?.id.uuidString {
             SkillReturn.cancel(forget: true)
@@ -289,7 +293,11 @@ final class AppState {
         if !isOnStage { chat?.draft = draft }
         if isNew && !isOnStage {
             // The sheet of the sign-in goes first.
-            Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
+            let current = cloud
+            Task {
+                try? await Task.sleep(for: .seconds(0.9))
+                if cloud === current, account?.met == false, !isSignedOut { isMeeting = true }
+            }
         }
         // The Lukas from before rings no longer, the new one may.
         if !isOnStage { ringsAtOnce = false; Push.end() }
@@ -302,7 +310,9 @@ final class AppState {
 
     /// Answered or put off. What was said is already on the server.
     func endMeeting() async {
+        let current = cloud
         await readAccount()
+        guard cloud === current else { return }
         isMeeting = false
     }
 
@@ -367,6 +377,8 @@ final class AppState {
         workbench = Workbench()
         brain.forget()
         Keychain.delete()
+        Keychain.clearSetup()
+        checkRestoredSetup = false
         shop.close()
         colourWork?.cancel(); newColour = nil; wear(Accent.iceHex)
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
@@ -401,22 +413,40 @@ final class AppState {
         await readAccount()
     }
 
-    func readAccount() async {
-        guard let cloud else { return }
+    func readAccount() async { _ = await refreshAccount() }
+
+    func refreshAccount() async -> Bool {
+        guard let cloud else { return false }
         do {
             let active = try await cloud.account()
-            guard self.cloud === cloud else { return }
+            guard self.cloud === cloud else { return false }
             account = active
             isSignedOut = false
+            resumeSetupIfNeeded()
             if !active.isLoose { SkillReturn.schedule(cloud, account: active.id) }
+            return true
         }
         catch LukasError.unauthorized {
-            guard self.cloud === cloud else { return }
+            guard self.cloud === cloud else { return false }
             SkillReturn.cancel(forget: true)
             AnswerReader.shared.stop()
             isSignedOut = true
         }
         catch {}
+        return false
+    }
+
+    private func resumeSetupIfNeeded() {
+        guard checkRestoredSetup, !isLocked, !isSignedOut, let cloud, let account,
+              let met = account.met else { return }
+        checkRestoredSetup = false
+        guard !met, account.guest == nil, account.aiAllowed != false else {
+            Keychain.clearSetup()
+            return
+        }
+        if let saved = Keychain.setup(server: cloud.address.url.absoluteString, account: account.id),
+           saved.draft == nil { return }
+        isMeeting = true
     }
 
     // MARK: News by e-mail
@@ -603,7 +633,7 @@ final class AppState {
     func unlock() async {
         guard isLocked else { return }
         asksToUnlock = false
-        if await Self.isOwner(t("Open L.U.K.A.S.", "L.U.K.A.S. öffnen")) { isLocked = false }
+        if await Self.isOwner(t("Open L.U.K.A.S.", "L.U.K.A.S. öffnen")) { isLocked = false; resumeSetupIfNeeded() }
     }
 
     /// Money, contracts, access data and deleting ask for the owner of the phone once more. A tap is enough for the rest.

@@ -23,6 +23,10 @@ final class Gaze: NSObject {
     /// A place in the window.
     func look(at place: CGPoint, calmly: Bool = false) { for head in heads.allObjects { head.follow(place, calmly: calmly) } }
 
+    func releaseFinger() {
+        for head in heads.allObjects { head.releaseFinger() }
+    }
+
     /// The keyboard keeps its touches to itself, but the new letter tells which key it was. Nothing of it is kept.
     func typed(_ old: String, _ new: String) {
         guard keyboard.height > 120, let key = KeyPlace.after(old, new, keyboard: Self.language),
@@ -72,10 +76,24 @@ struct FingerWatch: UIViewRepresentable {
             delegate = self
         }
         private func see(_ touches: Set<UITouch>) { if let touch = touches.first { Gaze.shared.look(at: touch.location(in: view)) } }
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { see(touches) }
+        private var fingers = Set<UITouch>()
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            fingers.formUnion(touches)
+            see(touches)
+        }
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { see(touches) }
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        private func finish(_ touches: Set<UITouch>) {
+            fingers.subtract(touches)
+            if !fingers.isEmpty { see(fingers); return }
+            Gaze.shared.releaseFinger()
+            state = .failed
+        }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+        override func reset() {
+            if !fingers.isEmpty { fingers.removeAll(); Gaze.shared.releaseFinger() }
+            super.reset()
+        }
         // It never wins and never makes anything else wait.
         override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
         override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }

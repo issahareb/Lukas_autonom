@@ -9,7 +9,12 @@ import UIKit
 struct MeetView: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.scenePhase) private var phase
     @State private var meeting: Meeting
+    @State private var hasRestored = false
+    @State private var leaving = false
+    @State private var saveFailed = false
+    private let cloud: LukasCloud
     @State private var other: OtherAI?
     @State private var hasCopied = false
     @State private var isPromptBack = false
@@ -17,6 +22,7 @@ struct MeetView: View {
 
     init(cloud: LukasCloud, name: String, leave: @escaping () -> Void) {
         _meeting = State(initialValue: Meeting(cloud: cloud, name: name))
+        self.cloud = cloud
         self.leave = leave
     }
 
@@ -33,6 +39,17 @@ struct MeetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 24)
                 }
                 .scrollDismissesKeyboard(.never)
+                .onAppear {
+                    guard !hasRestored, app.cloud === cloud, let account = app.account else { return }
+                    if let draft = Keychain.setup(server: cloud.address.url.absoluteString, account: account.id)?.draft {
+                        meeting.resume(draft)
+                        Task { @MainActor in
+                            await Task.yield()
+                            page.scrollTo("end", anchor: .bottom)
+                        }
+                    }
+                    hasRestored = true
+                }
                 .onChange(of: place) { withAnimation(movement) { page.scrollTo("end", anchor: .bottom) } }
             }
         }
@@ -40,7 +57,18 @@ struct MeetView: View {
         .animation(movement, value: place)
         .onChange(of: face) { _, face in app.welcomeFace = face }
         .onChange(of: meeting.birthday) { _, text in if meeting.step == .birthday, text.count == 10, meeting.hasDate { meeting.next() } }
-        .onChange(of: meeting.isDone) { _, isDone in if isDone { leave() } }
+        .interactiveDismissDisabled()
+        .onChange(of: meeting.step) { saveProgress() }
+        .onChange(of: meeting.more.isEmpty) { _, empty in
+            if empty && meeting.isBusy { saveProgress() }
+        }
+        .onChange(of: phase) { _, current in if current != .active { saveProgress() } }
+        .onChange(of: meeting.isDone) { _, done in
+            guard done, app.cloud === cloud else { return }
+            leaving = true
+            Keychain.clearSetup()
+            leave()
+        }
         .onDisappear { app.welcomeFace = nil }
         .sensoryFeedback(.selection, trigger: meeting.step)
         .sensoryFeedback(.success, trigger: meeting.taken)
@@ -48,6 +76,20 @@ struct MeetView: View {
 
     private var movement: Animation { still ? .easeInOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.16) }
     /// Everything that changes what stands below.
+    private func saveProgress() {
+        guard hasRestored, !leaving, !meeting.isDone, app.cloud === cloud, !app.isSignedOut,
+              let account = app.account else { return }
+        saveFailed = !Keychain.saveSetup(.init(server: cloud.address.url.absoluteString,
+                                              account: account.id, draft: meeting.draft))
+    }
+
+    private func later() {
+        guard app.cloud === cloud, let account = app.account else { return }
+        leaving = true
+        Keychain.saveSetup(.init(server: cloud.address.url.absoluteString, account: account.id, draft: nil))
+        leave()
+    }
+
     private var place: String { "\(meeting.step) \(meeting.suggestions.count) \(meeting.isBusy) \(meeting.problem != nil) \(other?.id ?? "") \(hasCopied) \(meeting.taken) \(isPromptBack)" }
 
     private var face: FaceExpression {
@@ -63,7 +105,7 @@ struct MeetView: View {
                 Capsule().fill(step == meeting.step || meeting.answered.contains(step) ? Color.glowText : .line).frame(width: step == meeting.step ? 22 : 7, height: 7)
             }
             Spacer()
-            Button(t("Later", "Später"), action: leave).font(.subheadline.weight(.medium)).buttonStyle(.plain).foregroundStyle(.muted)
+            Button(t("Later", "Später"), action: later).font(.subheadline.weight(.medium)).buttonStyle(.plain).foregroundStyle(.muted)
                 .frame(minWidth: 44, minHeight: 44).contentShape(.rect).disabled(meeting.isBusy).accessibilityIdentifier("meet-later")
         }
         .padding(.horizontal, 24).padding(.top, 8)
@@ -127,6 +169,7 @@ struct MeetView: View {
             if meeting.isBusy && meeting.step != .use {
                 HStack(spacing: 10) { ProgressView(); Text(meeting.step == .website ? t("I am reading your website …", "Ich lese deine Website …") : t("One moment …", "Einen Moment …")).foregroundStyle(.muted) }.font(.subheadline)
             }
+            if saveFailed { note(t("This iPhone couldn't save your progress. Keep the app open to finish.", "Dein iPhone konnte den Zwischenstand nicht sichern. Lass die App zum Abschließen geöffnet.")) }
             if meeting.isImpossibleDate { note(t("That day does not exist. Please check it.", "Diesen Tag gibt es nicht. Sieh bitte noch einmal nach.")) }
             if isPromptBack { note(t("That is still the question. Send it to the other AI first, then copy its answer.", "Das ist noch die Frage. Schick sie erst der anderen KI und kopiere dann ihre Antwort.")) }
             if let problem = meeting.problem {

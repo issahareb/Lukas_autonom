@@ -77,6 +77,44 @@ struct MeetingTests {
         #expect(german.example(day: "TT", month: "MM", year: "JJJJ") == "TT.MM.JJJJ" && american.example(day: "DD", month: "MM", year: "YYYY") == "MM/DD/YYYY")
     }
 
+    @Test func restoreFormWithoutImportingOrSubmitting() throws {
+        let form = try meeting()
+        form.name = "Anna"
+        form.next()
+        form.birthday = "17051994"
+        form.next()
+        form.choose(.company)
+        form.company = "Studio"
+        form.next()
+        form.website = "example.invalid"
+        let stored = try JSONEncoder().encode(form.draft)
+        let reopened = try meeting()
+        reopened.resume(try JSONDecoder().decode(Meeting.Draft.self, from: stored))
+        #expect(reopened.step == .website)
+        #expect(reopened.answered == [.name, .birthday, .use, .company])
+        #expect(reopened.draft == form.draft)
+        #expect(reopened.suggestions.isEmpty && !reopened.isBusy && !reopened.isDone)
+        #expect(reopened.taken == 0 && reopened.problem == nil)
+        let changedRegion = Meeting(cloud: LukasCloud(address: try ServerAddress("http://127.0.0.1:9"),
+            token: "x", language: "en"), locale: Locale(identifier: "en_US"))
+        changedRegion.resume(form.draft)
+        #expect(changedRegion.step == .birthday && changedRegion.birthday.isEmpty)
+    }
+
+    @Test func resumePrivateFormAfterSkippingBirthday() throws {
+        let form = try meeting()
+        form.name = "Anna"
+        form.next()
+        form.skip()
+        form.choose(.private)
+        form.more = "Short answers"
+        let reopened = try meeting()
+        reopened.resume(form.draft)
+        #expect(reopened.step == .more && reopened.more == form.more)
+        #expect(reopened.path == [.name, .birthday, .use, .more, .others])
+        #expect(!reopened.isDone && !reopened.isBusy)
+    }
+
     @Test func thePromptIsRecognizedWhenItComesBack() {
         for other in OtherAI.all { for german in [true, false] {
             #expect(OtherAI.isPrompt("\n" + other.prompt(german: german)))
