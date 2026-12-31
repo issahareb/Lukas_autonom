@@ -64,7 +64,6 @@ async function startContainer(): Promise<void> {
 
   // First try to restart an existing one. Throw away and rebuild it means paying for the browser
   // installation once again.
-  if (sensitiveProfile !== "legacy") throw Error("A separate browser service is required");
   if ((await state()) === "gestoppt") {
     const an = await sshExec(`docker start ${CONTAINER}`, 60000);
     if (an.code === 0 && (await browserReady())) return;
@@ -149,6 +148,7 @@ let runningSetup: Promise<void> | null = null;
 
 export async function ensureBrowser(): Promise<void> {
   if (browserServiceConfigured()) { await browserServiceCall("healthz"); return; }
+  if (sensitiveProfile !== "legacy") throw Error("A separate browser service is required");
   if ((await state()) === "laeuft" && (await browserReady())) return;
 
   if (!runningSetup) {
