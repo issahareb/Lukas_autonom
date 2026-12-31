@@ -469,7 +469,7 @@ export class Chats {
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   private nextIsolated = Number.MIN_SAFE_INTEGER;
   /** No account memory, tools, skill learning, or conversation writes. Keep stop and spending controls. */
-  async isolated(account: string, task: string, material: string, signal: AbortSignal) {
+  async isolated(account: string, task: string, material: string, signal: AbortSignal, frames?: readonly string[]) {
     const place = this.nextIsolated++;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -481,7 +481,7 @@ export class Chats {
     this.turns.set(place, turn);
     try {
       if (!(await this.pool.query("SELECT 1 FROM accounts WHERE id=$1 AND stopped_at IS NULL AND guest_left IS NULL", [account])).rowCount) return;
-      return await this.aside(account, task, material, turn);
+      return await this.aside(account, task, material, turn, frames);
     } finally {
       signal.removeEventListener("abort", cancel);
       this.turns.delete(place);
@@ -489,20 +489,22 @@ export class Chats {
     }
   }
 
-  async aside(account: string, task: string, material: string, isolated?: Turn): Promise<string | undefined> {
+  async aside(account: string, task: string, material: string, isolated?: Turn, frames?: readonly string[]): Promise<string | undefined> {
     if (!await allowed(this.pool, this.config, account)) return;
     const own = await this.keys?.of(account), state = await standing(this.pool, account, this.config.grants, !own);
     if (!own && (state.goesOnAt || state.saving)) return;
     const route = own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
     if (isolated && (isolated.controller.signal.aborted || this.running(account).filter(t => !t.background).length > state.plan.turns)) return;
-    const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = isolated?.controller ?? new AbortController();
+    const messages: Messages = [{ role: "system", content: task }, { role: "user", content: frames?.length
+      ? [{ type: "text", text: material }, ...frames.map(url => ({ type: "image_url" as const, image_url: { url, detail: "low" as const } }))]
+      : material }], controller = isolated?.controller ?? new AbortController();
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
-    const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
+    const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], frames?.length ? 420 : 2_000);
     if (!held) return;
     const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
       return (await this.measured(turn, held, messages, () => callLukasModel({
-        route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
+        route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !frames?.length && !!route.backup,
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
   }

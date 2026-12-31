@@ -606,3 +606,36 @@ extension LukasCloud {
         try ServerLine.decoded(DeskReply.self, await line.call("POST","/cloud/desk/ask",body:["id":book.id,"revision":book.revision,"text":text,"mode":mode,"history":Array(history.suffix(12))]))
     }
 }
+
+extension LukasCloud {
+    private func liveRequest(_ method: String, _ path: String, _ id: UUID) throws -> URLRequest {
+        var request = line.request(method, "/cloud/video" + path)
+        guard request.url?.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        request.setValue(id.uuidString, forHTTPHeaderField: "X-Lukas-Stream")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 5
+        return request
+    }
+    public func streamVideo(_ id: UUID, sequence: Int, jpeg: Data) async throws {
+        var request = try liveRequest("POST", "/frame", id)
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.setValue(String(sequence), forHTTPHeaderField: "X-Lukas-Sequence")
+        request.httpBody = jpeg
+        let (head, data) = try await line.transport.load(request, limit: 8192)
+        try ServerLine.check(head, data)
+    }
+    public func askVideo(_ id: UUID, turn: Int, question: String) async throws -> String {
+        struct Reply: Decodable { let answer: String }
+        var request = try liveRequest("POST", "/ask", id)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["turn": turn, "question": question] as [String:Any])
+        request.timeoutInterval = 60
+        let (head, data) = try await line.transport.load(request, limit: 64_000)
+        try ServerLine.check(head, data)
+        return try ServerLine.decoded(Reply.self, data).answer
+    }
+    public func endVideo(_ id: UUID) async {
+        guard let request = try? liveRequest("DELETE", "", id) else { return }
+        _ = try? await line.transport.load(request, limit: 8192)
+    }
+}

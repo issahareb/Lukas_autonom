@@ -436,7 +436,7 @@
 				INFOPLIST_FILE = Lukas/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "L.U.K.A.S.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos for the chat and scans the code from your dashboard.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Use the camera for chat photos, document and dashboard scans, or video when you choose to share it with Lukas.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
@@ -468,7 +468,7 @@
 				INFOPLIST_FILE = Lukas/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "L.U.K.A.S.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos for the chat and scans the code from your dashboard.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Use the camera for chat photos, document and dashboard scans, or video when you choose to share it with Lukas.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
