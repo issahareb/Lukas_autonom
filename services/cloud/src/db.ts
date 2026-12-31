@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS accounts (
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ai_scope text, ADD COLUMN IF NOT EXISTS ai_allowed_at timestamptz;
+-- Idempotency receipts contain no photo, mask, prompt or provider response.
+CREATE TABLE IF NOT EXISTS image_edit_receipts (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  request_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  running boolean NOT NULL DEFAULT true, PRIMARY KEY(account_id,request_id));
+CREATE INDEX IF NOT EXISTS image_receipt_age ON image_edit_receipts(created_at);
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','x','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
@@ -245,6 +251,7 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM referral_codes WHERE expires_at<now()");
   await db.query("DELETE FROM recommendations WHERE accepted_at<now()-interval '61 days'");
   await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
+  await db.query("DELETE FROM image_edit_receipts WHERE created_at<now()-interval '1 day'");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
