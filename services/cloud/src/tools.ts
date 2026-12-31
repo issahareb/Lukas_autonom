@@ -9,6 +9,7 @@
  * somewhere already: in the message, in the search results or as a link on a page. An address he
  * put together himself is refused. For the same reason he then remembers only on request.
  */
+import { available } from "./modules";
 import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
 import { braveSearch, rests, webSearch, type BraveFailure } from "../../../artifacts/api-server/src/lib/web-search";
@@ -29,7 +30,7 @@ export const TOOLS: Tool[] = [
   tool("save_memory", "Remember one lasting fact about the person for all later conversations.", { fact: { type: "string", description: "One sentence" } }),
   tool("search_memory", "Search everything you remember about the person. Use it when the facts in front of you do not contain what you need.", { query: { type: "string", description: "One to five words" } }),
   tool("forget_memory", "Forget a remembered fact that is wrong or that the person wants gone.", { id: { type: "integer" } }),
-];
+].filter(t => t.type === "function" && available(t.function.name));
 
 /** Once only the reserve is left: short answers from what is known, nothing that fills the request. */
 export const SAVING_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && /_memory$/.test(one.function.name));
@@ -57,7 +58,7 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_download", "Download a file from the web to your computer. Use an address from the message, the search results or a page you have read.", { url: { type: "string" }, path: { type: "string", description: "Relative to the work folder" } }),
   tool("computer_install", "Install packages on your computer. They stay installed.", { source: { type: "string", enum: ["pip", "npm", "apt"] }, packages: { type: "array", items: { type: "string" }, description: "Names, with a version if needed: pandas==2.2.3 or lodash@4" } }),
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
-];
+].filter(t => t.type === "function" && available(t.function.name));
 /** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
 export const COMPUTER_MINUTE = 4_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
@@ -223,6 +224,7 @@ export class Toolbox {
   private say(de: string, en: string) { return this.language === "de" ? de : en; }
 
   async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal): Promise<ToolResult> {
+    if (!available(name)) return { ok:false, text:"Tool unavailable" };
     const timed = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
     const value = (key: string) => (typeof args?.[key] === "string" ? (args[key] as string).trim() : "");
     try {

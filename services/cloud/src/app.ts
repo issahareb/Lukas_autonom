@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
@@ -66,6 +67,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.use(rateLimit({ windowMs: MINUTE, limit: 900, standardHeaders: false, legacyHeaders: false, keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
     handler: (req, _res, next) => next(new Declined(429, say(req).tooFast)) }));
   app.get(["/healthz", "/api/healthz"], async (_req, res) => { await pool.query("SELECT 1"); res.json({ status: "ok" }); });
+  for (const key of Object.keys(paths) as Array<keyof typeof paths>) {
+    if (!enabled(key)) app.use(paths[key], (req, _res, next) => next(missing(req)));
+  }
   app.use(express.json({ limit: "1mb" }));
 
   // --- Without an account ---------------------------------------------------------------------

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { toolEnabled } from "./modules";
 import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
 /*
  * Tool catalogue: what Lukas can call, with description and schema. Pure data, without execution.

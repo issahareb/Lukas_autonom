@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./sensitive-profile";
 import type { BrowserGuard } from "./browser-plan";
 import { sensitiveProfile } from "./sensitive-profile";
 import { libBrowserMessages as localizedCopy } from "../locales/de";

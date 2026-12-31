@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./modules";
 import { sensitiveProfile } from "./sensitive-profile";
 import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
@@ -39,6 +40,7 @@ const SANDBOX_NETWORK = "lukas-sandbox";
 const lastUsed = new Map<string, number>();
 
 export function executionBackend(): ExecutionBackend {
+  if (!moduleEnabled("sandbox")) return "disabled";
   const value = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
   if (sensitiveProfile !== "legacy" &&
       (sensitiveProfile !== "sandbox" || !["docker", "railway"].includes(value))) return "disabled";

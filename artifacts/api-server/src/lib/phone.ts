@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./modules";
 import { libPhoneMessages as localizedCopy } from "../locales/de";
 /*
  * Lukas on the phone. Two directions, but only ONE way through the code: Incoming caller ->
@@ -338,6 +339,7 @@ export async function startCall(number: string, trigger: string, ownerCallGrant?
 }
 
 export async function startCallWithStatus(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<CallStartResult> {
+  if (!moduleEnabled("phone")) return { status:"blocked", message:"Telephone module disabled" };
   if (!number.trim()) return { status: "blocked", message: localizedCopy.startCallWithContactNamePhoneNumberMissing };
   // A name must resolve uniquely before any dialing or one-use grant is consumed.
   if (!/^[+\d\s()./-]+$/.test(number.trim())) {

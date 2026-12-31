@@ -5,6 +5,7 @@
  * about in the last sixty days. No model call and no profile. Texts are read here and discarded,
  * the answer holds only the service, the reason and a number.
  */
+import { moduleEnabled } from "./modules";
 import type { McpServer } from "@workspace/db";
 import { pluginAppFor, pluginApps } from "@workspace/lukas-core/plugin-apps";
 import { enabledAdapters } from "./optional-tools";
@@ -66,10 +67,10 @@ export function rankPluginUse(
 export function builtInReady(env: NodeJS.ProcessEnv = process.env): string[] {
   const has = (...names: string[]) => names.every(name => env[name]?.trim());
   return [
-    ...(has("GITHUB_TOKEN") && enabledAdapters(env.LUKAS_OPTIONAL_TOOLS).has("github") ? ["github"] : []),
-    ...(has("EMAIL_USER", "EMAIL_APP_PASSWORD") ? ["mail"] : []),
-    ...(telnyxReady() || (twilioAccess() && has("TWILIO_NUMMER")) ? ["phone"] : []),
-    ...(browserServiceConfigured() ? ["browser"] : []),
+    ...(moduleEnabled("github") && has("GITHUB_TOKEN") && enabledAdapters(env.LUKAS_OPTIONAL_TOOLS).has("github") ? ["github"] : []),
+    ...(moduleEnabled("mail") && has("EMAIL_USER", "EMAIL_APP_PASSWORD") ? ["mail"] : []),
+    ...(moduleEnabled("phone") && (telnyxReady() || (twilioAccess() && has("TWILIO_NUMMER"))) ? ["phone"] : []),
+    ...(moduleEnabled("browser") && browserServiceConfigured() ? ["browser"] : []),
   ];
 }
 

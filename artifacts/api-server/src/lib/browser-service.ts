@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { sensitiveProfile } from "./sensitive-profile";
+import { moduleEnabled } from "./modules";
 import { createHash } from "node:crypto";
 import { WALLET_TENANT } from "./wallet-scope";
 import { libBrowserServiceMessages as localizedCopy } from "../locales/de";
@@ -20,8 +21,9 @@ export async function browserGuards(): Promise<boolean> {
 }
 
 export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz" | "watch" | "takeover" | "control" | "study" | "film", input?: unknown): Promise<T> {
-  if (sensitiveProfile !== "legacy" && ["operate", "watch", "takeover", "control"].includes(operation) &&
-      sensitiveProfile !== "browser") throw Error("Interactive browsing is disabled");
+  if (["operate", "watch", "takeover", "control"].includes(operation) &&
+      (!moduleEnabled("browser") || (sensitiveProfile !== "legacy" && sensitiveProfile !== "browser")))
+    throw Error("Interactive browsing is disabled");
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();
   if (!endpoint || !token) throw new Error(localizedCopy.browserServiceCallRailwayBrowserNotFullyConfigured);

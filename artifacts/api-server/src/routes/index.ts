@@ -1,42 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Router, type IRouter } from "express";
-import { developmentRoute } from "./development";
+import { moduleEnabled } from "../lib/modules";
+import { Router, type IRouter, type RequestHandler } from "express";
+
 import healthRouter from "./health";
 import lukasRouter from "./lukas";
 import replyCorrectionsRouter from "./reply-corrections";
-import higgsfieldRouter from "./higgsfield";
 import anthropicRouter from "./anthropic";
-import { adapterEnabled } from "../lib/optional-tools";
-import tradesRouter from "./trades";
-import publicRouter from "./public";
-import publicBrainRouter from "./public-brain";
-import mediaExportRouter from "./media-export";
 import attachmentsRouter from "./attachments";
-import whatsappRouter from "./whatsapp";
 import approvalsRouter from "./approvals";
-import proposalsRouter from "./proposals";
-import mcpRouter from "./mcp";
-import rueckrufRouter from "./callbacks";
-import phoneRouter from "./phone";
-import telefonAnfragenRouter from "./phone-enquiries";
+
 import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
 import usageCardRouter from "./usage-card";
 import goalsRouter from "./goals";
 import workBudgetRouter from "./work-budget";
 import promptSuggestionsRouter from "./prompt-suggestions";
-import browserViewRouter from "./browser-view";
-import googleResearchRouter from "./google-research";
-import walletRouter from "./wallet";
-import pushRouter from "./push";
 
-import websiteAnalyticsRouter from "./website-analytics";
 import einrichtungRouter from "./setup-wizard";
 
+function lazy(load: () => Promise<{default: IRouter}>): RequestHandler {
+  let loaded: ReturnType<typeof load> | undefined;
+  return (req,res,next) => {
+    loaded ??= load().catch(error => { loaded = undefined; throw error; });
+    void loaded.then(module => module.default(req, res, next)).catch(next);
+  };
+}
 const router: IRouter = Router();
 
 router.use(healthRouter);
+if (moduleEnabled("development")) {
+  const developmentRoute: RequestHandler = (req,res,next) => import("./development").then(m => m.developmentRoute(req,res)).catch(next);
 router.get("/development", developmentRoute);
 router.post("/development", developmentRoute);
 router.get("/development/:id", developmentRoute);
@@ -45,33 +39,34 @@ router.post("/development/:id/accept", developmentRoute);
 router.post("/development/:id/revise", developmentRoute);
 router.post("/development/:id/discard", developmentRoute);
 router.post("/development/:id/download", developmentRoute);
-router.use(websiteAnalyticsRouter);
+}
+if (moduleEnabled("analytics")) router.use(lazy(() => import("./website-analytics")));
 router.use(einrichtungRouter);
 router.use(lukasRouter);
 router.use(replyCorrectionsRouter);
-router.use(higgsfieldRouter);
+if (moduleEnabled("media")) router.use(lazy(() => import("./higgsfield")));
 router.use(anthropicRouter);
-if (adapterEnabled("trading")) router.use(tradesRouter);
-router.use(publicRouter);
-router.use(publicBrainRouter);
+if (moduleEnabled("trading")) router.use(lazy(() => import("./trades")));
+if (moduleEnabled("publicChat")) router.use(lazy(() => import("./public")));
+if (moduleEnabled("publicChat")) router.use(lazy(() => import("./public-brain")));
 router.use(attachmentsRouter);
-router.use(mediaExportRouter);
-router.use(whatsappRouter);
+if (moduleEnabled("media")) router.use(lazy(() => import("./media-export")));
+if (moduleEnabled("whatsapp")) router.use(lazy(() => import("./whatsapp")));
 router.use(approvalsRouter);
-router.use(proposalsRouter);
-router.use(mcpRouter);
-router.use(telefonAnfragenRouter);
+if (moduleEnabled("github")) router.use(lazy(() => import("./proposals")));
+if (moduleEnabled("mcp")) router.use(lazy(() => import("./mcp")));
+if (moduleEnabled("phone")) router.use(lazy(() => import("./phone-enquiries")));
 router.use(notstoppRouter);
 router.use(plaeneRouter);
 router.use(goalsRouter);
 router.use(workBudgetRouter);
 router.use(usageCardRouter);
 router.use(promptSuggestionsRouter);
-router.use(browserViewRouter);
-router.use(googleResearchRouter);
-router.use(walletRouter);
-router.use(pushRouter);
-router.use(rueckrufRouter);
-router.use(phoneRouter);
+if (moduleEnabled("browser")) router.use(lazy(() => import("./browser-view")));
+if (moduleEnabled("web")) router.use(lazy(() => import("./google-research")));
+if (moduleEnabled("wallet")) router.use(lazy(() => import("./wallet")));
+if (moduleEnabled("push")) router.use(lazy(() => import("./push")));
+if (moduleEnabled("phone")) router.use(lazy(() => import("./callbacks")));
+if (moduleEnabled("phone") || moduleEnabled("sms")) router.use(lazy(() => import("./phone")));
 
 export default router;
