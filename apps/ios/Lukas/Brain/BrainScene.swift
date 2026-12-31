@@ -351,12 +351,12 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         draw("outline", kit.outline, .point, isSmall ? kit.outlineCount * 2 / 5 : kit.outlineCount)
         if let sight, !seen.isEmpty {
             turnOfSeen = (turnOfSeen + 1) % seen.count
-            let numbers = seen[turnOfSeen]
             var used = 0
             /// Draws only what is in the picture. `pieces`: how many a curve is made of, 0 for cells.
             func drawSeen(_ name: String, _ data: (any MTLBuffer)?, _ these: [UInt32], pieces: Int) {
+                let numbers = seen[turnOfSeen]
                 guard !these.isEmpty, used + these.count * 4 <= numbers.length else { return }
-                these.withUnsafeBytes { numbers.contents().advanced(by: used).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+                numbers.contents().advanced(by: used).copyMemory(from: these, byteCount: these.count * 4)
                 pen.setVertexBuffer(numbers, offset: used, index: 2)
                 var count = Float(pieces)
                 pen.setVertexBytes(&count, length: MemoryLayout<Float>.stride, index: 3)
