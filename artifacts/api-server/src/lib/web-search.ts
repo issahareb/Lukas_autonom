@@ -63,10 +63,11 @@ export function searchFit(query: string, results: SearchResult[]): number {
 const POOR_FIT = 0.4;
 
 /** Who refused keeps its rest: a rate limit as long as it asks for, a refused key ten minutes. Asking again at once only costs time. */
+const explicitRefusals = new Set([401, 402, 403, 429]);
 const resting = new Map<string, number>();
 export const rests = (service: string) => (resting.get(service) ?? 0) > Date.now();
 export function refused(service: string, status: unknown, retryAfter?: unknown): void {
-  if (![401, 402, 403, 429].includes(Number(status))) return;
+  if (!explicitRefusals.has(Number(status))) return;
   const seconds = Number(status) === 429 ? Number(retryAfter) || 60 : 600;
   resting.set(service, Date.now() + Math.min(3600, Math.max(1, seconds)) * 1000);
 }
@@ -131,14 +132,21 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: Se
 async function find(q: string, options: SearchOptions): Promise<Found> {
   const { signal } = options, key = options.brave === false || rests("brave") ? undefined : process.env.BRAVE_SEARCH_API_KEY?.trim();
   let poor: SearchResult[] | undefined;
+  let allowProvider = true;
   if (key) {
     try {
       const results = await braveSearch(q, key, signal);
       if (results.length && searchFit(q, results) >= POOR_FIT) return { results };
       if (results.length) poor = results;
-    } catch { signal?.throwIfAborted(); /* no balance, no line: the free ways still work */ }
+    } catch (error) {
+      // A timeout or unreadable success may already have incurred a fee.
+      // Keep the free paths, but only pay another provider after a clear refusal.
+      const status = (error as BraveFailure | null)?.status;
+      allowProvider = status !== undefined && explicitRefusals.has(status);
+    }
   }
-  const found = await options.provider?.(q, signal);
+  signal?.throwIfAborted();
+  const found = allowProvider ? await options.provider?.(q, signal) : undefined;
   if (found) return { head: localizedCopy.webSearchFoundBy(found.by) + "\n" + found.summary + "\n\n", results: found.results };
   // Nobody else with a key: hits that hardly fit, and Lukas is told so.
   if (poor) return { head: localizedCopy.webSearchHitsDoNotFit, results: poor };

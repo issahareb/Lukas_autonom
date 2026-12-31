@@ -106,6 +106,18 @@ struct TodayCard: View {
             if let cached = usage.today.cachedPercent { bar(cached, height: 5) }
             note([t("\(tokens(usage.today.tokens)) tokens", "\(tokens(usage.today.tokens)) Tokens"),
                   usage.today.cachedPercent.map { t("\(Int($0)) % from cache", "\(Int($0)) % aus dem Cache") }].compactMap(\.self).joined(separator: " · "))
+            if let costs = usage.today.breakdown {
+                DisclosureGroup(t("Cost breakdown", "Kosten aufschlüsseln")) {
+                    note(t("Token estimate", "Geschätzte Tokenkosten") + " · " + money(costs.tokenUsd))
+                    if costs.searches > 0 {
+                        note(t("Metered web searches (\(costs.searches))", "Erfasste Websuchen (\(costs.searches))") + " · " + money(costs.searchUsd))
+                    }
+                    if costs.otherUsd > 0 {
+                        note(t("Other amounts including older combined receipts", "Weitere Beträge inkl. älterer Sammelbelege") + " · " + money(costs.otherUsd))
+                    }
+                }
+                .font(.subheadline).tint(Self.glow)
+            }
             if usage.today.unpriced > 0 {
                 note(t("Calls without a known price, not included: \(usage.today.unpriced)", "Aufrufe ohne bekannten Preis, nicht enthalten: \(usage.today.unpriced)"))
             }

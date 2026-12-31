@@ -201,6 +201,20 @@ export function routeLukasVoiceModel(): ModelRoute {
 export function directRoute(profile: ModelProfile): ModelRoute {
   return resolve(configured(profile, "feste Rolle: " + profile));
 }
+/**
+ * Only for a bounded, tool-free selection of verified facts. Keep the parent on
+ * its own route, and never move evidence across providers or override a pin.
+ */
+export function factSelectionRoute(pinned?: ModelProfile): ModelRoute {
+  const ordinary = directRoute(pinned ?? "general");
+  if (pinned || !["standard", "automatisch"].includes(profileField("general").quelle)) return ordinary;
+  const fast = directRoute("fast");
+  if (ordinary.provider !== "openai" || fast.provider !== ordinary.provider ||
+      !/^gpt-6(?:\.\d+)?-luna(?:-\d{4}-\d{2}-\d{2})?$/.test(fast.model) ||
+      !/^gpt-6(?:\.\d+)?-(?:terra|sol)(?:-\d{4}-\d{2}-\d{2})?$/.test(ordinary.model) ||
+      !canTakeOver(ordinary, "unteragent") || !canTakeOver(fast, "unteragent")) return ordinary;
+  return fast;
+}
 export function modelRoutingSnapshot(): ModelRoute[] {
   return PROFILES.map((profile) => configured(profile, "konfiguriertes Profil"));
 }

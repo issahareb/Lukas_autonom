@@ -102,6 +102,7 @@ export const SUBAGENTS: Record<SubagentId, Subagent> = {
   code_reviewer: {
     name: "Code-Prüfer",
     tools: ["github_read_path", "github_search_code", "query_memory"],
+    profil: "code",
     prompt: localizedCopy.promptCodePrReLookingPlannedCodeChange,
   },
 

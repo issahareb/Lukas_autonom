@@ -142,7 +142,9 @@ export function chargeFor(route: { provider: string; model: string }, outcome: A
       fresh: outcome.usage.eingabe, output: outcome.usage.ausgabe,
       read: outcome.usage.cacheLesen, write: outcome.usage.cacheSchreiben,
     }, rate);
-    return micros === null ? undefined : { micros, basis };
+    const fee = outcome.searchFeeMicros ?? 0;
+    if (micros === null || !Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(micros + fee)) return;
+    return { micros: micros + fee, basis };
   }
   return outcome.failed && (outcome.unreached || refused(outcome.status)) ? { micros: 0, basis: "refused" } : undefined;
 }
