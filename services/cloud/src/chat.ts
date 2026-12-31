@@ -353,9 +353,11 @@ export class Chats {
       if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+      // Automatic import consent can change while the provider streams the answer.
       if (saved && selected && !stopped) await client.query(
-        "INSERT INTO skill_uses(message,skill) SELECT $1,id FROM learned_skills WHERE id=$2 AND account_id=$3 FOR KEY SHARE",
-        [saved.id,selected.id,account]);
+        `INSERT INTO skill_uses(message,skill) SELECT $1,id FROM learned_skills
+         WHERE id=$2 AND account_id=$3 AND (NOT imported OR automatic OR $4::boolean) FOR SHARE`,
+        [saved.id,selected.id,account,selected.explicit]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
