@@ -89,6 +89,7 @@ final class AppState {
     @ObservationIgnored private var checkRestoredSetup = false
     /// The last word after an account was deleted.
     var farewell: String?
+    var approvalTap: ApprovalTap?
     var tab: Tab = .chat { didSet { showsTools = false } }
     /// The page of the own server that is open in the app.
     private(set) var webTool = Tool.studio
@@ -409,6 +410,7 @@ final class AppState {
         Reminders.cancel()
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
+        approvalTap = nil
         service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false

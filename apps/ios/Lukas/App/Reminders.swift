@@ -5,9 +5,22 @@ import LukasKit
 import UserNotifications
 
 /// Asks the server now and then whether something waits. iOS decides when that happens.
-/// The text on the lock screen never contains what it is about.
+/// No arguments, recipient names or message text on the lock screen.
 enum Reminders {
     static let task = "digital.hareb.lukas.refresh"
+
+    static let approvalCategory = "lukas.approval"
+    static let allowOnce = "lukas.allowOnce"
+    static let deny = "lukas.deny"
+
+    static func registerActions() {
+        let yes = UNNotificationAction(identifier: allowOnce, title: t("Approve once", "Einmal genehmigen"),
+                                       options: [.authenticationRequired, .foreground])
+        let no = UNNotificationAction(identifier: deny, title: t("Decline", "Ablehnen"),
+                                      options: [.authenticationRequired, .foreground, .destructive])
+        let category = UNNotificationCategory(identifier: approvalCategory, actions: [yes, no], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category])
+    }
 
     static func allow() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) == true
@@ -36,7 +49,10 @@ enum Reminders {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "remind"), let text = defaults.string(forKey: "server"),
               let address = try? ServerAddress(text), let code = Keychain.read(),
-              let waiting = try? await HTTPLukas(address: address, code: code, language: AppLanguage.code).waiting() else { return }
+              !code.isEmpty else { return }
+        let service = HTTPLukas(address: address, code: code, language: AppLanguage.code)
+        guard let waiting = try? await service.waiting() else { return }
+        guard defaults.bool(forKey: "remind"), defaults.string(forKey: "server") == text else { return }
         let before = defaults.integer(forKey: "seen")
         showBadge(waiting.count)
         // Whoever is rung at once has heard of it already.
@@ -48,8 +64,25 @@ enum Reminders {
             : t("There is news for you.", "Es gibt Neues für dich.")
         content.sound = .default
         content.userInfo = ["open": "inbox"]
+        if waiting.gesamt.freigaben > 0, let requests = try? await service.approvals(conversation: nil),
+           let request = requests.first(where: { $0.isOpen && $0.expiresAt > .now }),
+           let reference = request.notificationRef {
+            content.categoryIdentifier = approvalCategory
+            content.userInfo = ["kind": "decision", "reference": reference]
+            let label = reference.hasPrefix("other.") || reference.hasPrefix("connector.")
+                ? t("Review action", "Aktion prüfen") : ToolLabels.label(request.tool, .request, language: AppLanguage.code)
+            content.body = t("Approval #", "Freigabe #") + String(request.id) + " · " + label
+        }
+        guard defaults.bool(forKey: "remind"), defaults.string(forKey: "server") == text else { return }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "waiting", content: content, trigger: nil))
     }
+}
+
+struct ApprovalTap: Identifiable {
+    let id = UUID()
+    let reference: String
+    let decision: ApprovalDecision?
+    let deadline = Date.now.addingTimeInterval(90)
 }
 
 /// A tap on the notification opens the inbox, or the conversation with the answer.
@@ -59,6 +92,9 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let request = response.notification.request, id = request.identifier, content = request.content.userInfo
+        let action = response.actionIdentifier
+        let reference = request.content.categoryIdentifier == Reminders.approvalCategory && content["kind"] as? String == "decision"
+            ? content["reference"] as? String : nil
         let conversation = content["kind"] as? String == "answer" ? content["conversation"] as? Int : nil
         Task { @MainActor in
             let app = AppState.shared
@@ -69,12 +105,19 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
                 app.tab = .settings
                 return
             }
+            if let reference {
+                guard app.reminds, !app.isDemo, !app.isHosted, !app.isSignedOut, app.service != nil else { return }
+                let decision: ApprovalDecision? = action == Reminders.allowOnce ? .once : action == Reminders.deny ? .deny : nil
+                app.approvalTap = ApprovalTap(reference: reference, decision: decision)
+                app.tab = .inbox
+                return
+            }
             guard let conversation else { app.tab = app.isHosted ? .goals : .inbox; return }
             if app.chat?.conversationId == conversation { app.tab = .chat } else { app.open(conversation) }
         }
         done()
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        done([.badge])
+        done(notification.request.content.categoryIdentifier == Reminders.approvalCategory ? [.banner, .list, .badge] : [.badge])
     }
 }

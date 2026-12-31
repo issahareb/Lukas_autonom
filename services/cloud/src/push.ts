@@ -4,7 +4,7 @@
  * Notifications that arrive at once. Apple takes them only from whoever holds the key of the app, so
  * this service sends them for its own accounts and for every Lukas that runs somewhere else.
  *
- * WHAT GOES THROUGH HERE IS ONLY THE KIND: "a decision waits", "an answer is there". The words come
+ * Only fixed kinds and opaque references are relayed, for example "a decision waits", "an answer is there". The words come
  * from this file. No server can put a text on somebody's lock screen, and none has to send one here.
  *
  * A phone registers its address at Apple and gets a ticket. Whoever has the ticket may ring this one
@@ -26,6 +26,21 @@ export const PUSH_KINDS = {
   answer: { de: "Ich habe dir geantwortet.", en: "I have answered you." },
   job: { de: "Ein Auftrag ist fertig.", en: "A job is done." },
 } as const;
+const topics = {
+  call: ["Anruf", "Phone call"], mail: ["E-Mail senden", "Send email"], sms: ["SMS senden", "Send SMS"],
+  browser: ["Browseraktion", "Browser action"], wallet: ["Wallet", "Wallet"], command: ["Befehl ausführen", "Run command"],
+  agent: ["Unteragent erstellen", "Create subagent"], skill: ["Skill entwerfen", "Draft skill"],
+  plan: ["Aufgabe planen", "Schedule task"], knowledge: ["Wissen speichern", "Save knowledge"],
+  connector: ["Verbundener Dienst", "Connected service"], other: ["Aktion prüfen", "Review action"],
+} as const;
+function decisionNotice(value: unknown, language: Language) {
+  if (typeof value !== "string" || value.length > 68) return;
+  const match = /^([a-z]+)\.([1-9]\d{0,9})\.[A-Za-z0-9_-]{43}$/.exec(value);
+  if (!match || !Object.hasOwn(topics, match[1]!) || !positiveId(match[2]!)) return;
+  const de = languageOf(language) === "de";
+  const action = topics[match[1] as keyof typeof topics][de ? 0 : 1];
+  return { reference: value, text: (de ? "Freigabe #" : "Approval #") + match[2] + " · " + action };
+}
 export type PushKind = keyof typeof PUSH_KINDS;
 export type AppleAnswer = { status: number; reason?: string };
 /** One notification on its way to Apple. */
@@ -111,14 +126,14 @@ export class Push {
   }
 
   /** For a Lukas that runs somewhere else. It knows the ticket and nothing about the phone. */
-  async relay(body: { ticket?: unknown; kind?: unknown; badge?: unknown; conversation?: unknown }): Promise<"sent" | "gone" | "tooMany"> {
+  async relay(body: { ticket?: unknown; kind?: unknown; badge?: unknown; conversation?: unknown; reference?: unknown }): Promise<"sent" | "gone" | "tooMany"> {
     if (typeof body.kind !== "string" || !Object.hasOwn(PUSH_KINDS, body.kind)) throw new Refused("invalid");
     if (!isTicket(body.ticket)) return "gone";
     const { rows: [device] } = await this.pool.query<Device & { sent: number }>(`UPDATE devices SET sent=CASE WHEN sent_since<now()-interval '1 hour' THEN 1 ELSE sent+1 END,
       sent_since=CASE WHEN sent_since<now()-interval '1 hour' THEN now() ELSE sent_since END WHERE digest=$1 RETURNING token, language, sent`, [digest(body.ticket)]);
     if (!device) return "gone";
     if (device.sent > PER_HOUR) return "tooMany";
-    return await this.tell(device, body.kind as PushKind, { badge: Number(body.badge), conversation: Number(body.conversation) }) ? "sent" : "gone";
+    return await this.tell(device, body.kind as PushKind, { badge: Number(body.badge), conversation: Number(body.conversation), reference: body.reference }) ? "sent" : "gone";
   }
 
   /** All phones of an account, for example when a job is done. */
@@ -140,12 +155,16 @@ export class Push {
   }
 
   /** false: the phone no longer has the app. */
-  private async tell({ token, language }: Device, kind: PushKind, more: { badge?: number; conversation?: number }): Promise<boolean> {
+  private async tell({ token, language }: Device, kind: PushKind, more: { badge?: number; conversation?: number; reference?: unknown }): Promise<boolean> {
     const badge = Number.isInteger(more.badge) && more.badge! >= 0 ? Math.min(more.badge!, 999) : undefined, conversation = positiveId(String(more.conversation)) || undefined;
     let answer: AppleAnswer;
     try {
-      answer = await this.ring(token, { aps: { alert: { title: "L.U.K.A.S.", body: PUSH_KINDS[kind][languageOf(language)] }, sound: "default", ...(badge === undefined ? {} : { badge }) }, kind, ...(conversation ? { conversation } : {}) },
-        kind + (conversation ? "-" + conversation : ""));
+      const decision = kind === "decision" ? decisionNotice(more.reference, language) : undefined;
+      answer = await this.ring(token, {
+        aps: { alert: { title: "L.U.K.A.S.", body: decision?.text ?? PUSH_KINDS[kind][languageOf(language)] },
+          sound: "default", ...(badge === undefined ? {} : { badge }), ...(decision ? { category: "lukas.approval" } : {}) },
+        kind, ...(decision ? { reference: decision.reference } : conversation ? { conversation } : {})
+      }, decision ? digest(decision.reference) : kind + (conversation ? "-" + conversation : ""));
     } catch (error) { logger.warn({ err: String(error) }, "A notification did not reach Apple"); return true; }
     if (answer.status === 410 || answer.reason === "BadDeviceToken" || answer.reason === "DeviceTokenNotForTopic") {
       await this.pool.query("DELETE FROM devices WHERE token=$1", [token]);

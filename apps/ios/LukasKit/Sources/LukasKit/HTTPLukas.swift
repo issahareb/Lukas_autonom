@@ -335,6 +335,16 @@ public final class HTTPLukas: LukasService {
         try decoded(Approval.self, await call("POST", "/lukas/approvals/\(approval)/\(decision.rawValue)"))
     }
 
+    public func decideFromNotice(_ request: Approval, _ decision: ApprovalDecision, reference: String) async throws -> Approval {
+        guard decision != .task, request.matchesNotice(reference) else { throw LukasError.notLukas }
+        let data = try await call("POST", "/lukas/approvals/\(request.id)/\(decision.rawValue)",
+                                  body: ["notificationRef": reference])
+        let saved = try decoded(Approval.self, data)
+        guard saved.id == request.id, saved.notificationRef == reference,
+              saved.status == (decision == .deny ? "denied" : "allowed") else { throw LukasError.notLukas }
+        return saved
+    }
+
     public func notices() async throws -> [Notice] { try await get("/lukas/meldungen") }
     public func answer(notice: Int, text: String) async throws { _ = try await call("POST", "/lukas/meldungen/\(notice)/antwort", body: ["antwort": text]) }
     public func markRead(notice: Int) async throws { _ = try await call("POST", "/lukas/meldungen/\(notice)/read") }

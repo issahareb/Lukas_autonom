@@ -17,6 +17,7 @@ struct LukasApp: App {
         probe.mark(.stateReady)
         ScreenQuestion.removeExpiredData()
         UNUserNotificationCenter.current().delegate = NotificationTaps.shared
+        Reminders.registerActions()
     }
 
     var body: some Scene {

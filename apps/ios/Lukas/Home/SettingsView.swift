@@ -41,8 +41,8 @@ struct SettingsView: View {
                             Toggle(t("Face ID for money, access data and deleting", "Face ID bei Geld, Zugangsdaten und Löschen"), isOn: $app.confirmsWithFaceID)
                             Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
                         } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                            if app.ringsAtOnce { Text(atOnce) } else { Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
-                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht.")) }
+                            if app.ringsAtOnce { Text(atOnce) } else { Text(t("iOS checks periodically. Hold a request to approve once or decline. Sensitive actions open for review.",
+                                   "iOS prüft in Abständen. Halte die Mitteilung gedrückt, um einmal zu genehmigen oder abzulehnen. Heikle Aktionen öffnest du zur Prüfung.")) }
                         }
                         Section(t("Connection", "Verbindung")) {
                             LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
@@ -105,8 +105,9 @@ struct SettingsView: View {
     }
 
     private var atOnce: String {
-        t("Arrives at once, over the L.U.K.A.S. service and Apple. The notification does not say what it is about.",
-          "Kommt sofort, über den L.U.K.A.S.-Dienst und Apple. Der Hinweis verrät nicht, worum es geht.")
+        if app.isHosted { return t("Via L.U.K.A.S. and Apple, without message text.", "Über L.U.K.A.S. und Apple, ohne Nachrichtentext.") }
+        return t("L.U.K.A.S. and Apple receive the action type and request reference, without recipients or message text. Hold the notification to approve once or decline. Sensitive actions open for review.",
+                 "L.U.K.A.S. und Apple erhalten Aktionsart und Freigabekennung, ohne Empfänger oder Nachrichtentext. Halte die Mitteilung gedrückt, um einmal zu genehmigen oder abzulehnen. Heikle Aktionen öffnest du zur Prüfung.")
     }
     private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
 

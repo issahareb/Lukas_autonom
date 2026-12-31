@@ -3926,6 +3926,19 @@ test("whoever has the ticket rings one phone, with words that nobody else choose
   assert.equal(status, 204);
   assert.deepEqual([call.token, call.aps, call.kind, call.conversation, call.headers["apns-collapse-id"]], [iPhone(2), { alert: { title: "L.U.K.A.S.", body: "Etwas wartet auf deine Entscheidung." }, sound: "default", badge: 3 }, "decision", 7, "decision-7"]);
   assert.ok(!JSON.stringify(call).includes("Bank"));
+  const reference = "call.19."+"x".repeat(43);
+  const [, [decision]] = await ring({kind:"decision",reference,title:"Bank",text:"Private",conversation:3});
+  assert.equal(decision.aps.category,"lukas.approval");
+  assert.equal(decision.aps.alert.body,"Freigabe #19 · Anruf");
+  assert.equal(decision.reference,reference);
+  assert.equal(decision.conversation,undefined);
+  assert.doesNotMatch(JSON.stringify(decision),/Bank|Private/);
+  for (const bad of ["freeform.19."+"x".repeat(43),"call.0."+"x".repeat(43),"call.19.short",null]){
+    const [, [fallback]]=await ring({kind:"decision",reference:bad});
+    assert.equal(fallback.aps.category,undefined);
+    assert.equal(fallback.reference,undefined);
+  }
+  assert.equal((await ring({kind:"news",reference}))[1][0].aps.category,undefined);
   await register({ token: iPhone(2), ticket }, "en");
   const [, [english]] = await ring({ kind: "news", badge: -1, conversation: "7; DROP" });
   assert.deepEqual([english.aps, english.conversation], [{ alert: { title: "L.U.K.A.S.", body: "There is news for you." }, sound: "default" }, undefined]);

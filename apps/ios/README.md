@@ -95,10 +95,14 @@ under every purchase.
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.
 - Notifications are off until you switch them on. Then Apple gives the phone an address, and the L.U.K.A.S.
   service keeps it with a ticket. Your server gets the ticket and rings with it when something waits or an answer
-  is done. The service learns the ticket, the kind ("a decision waits"), the number for the icon and the number of
-  the conversation, never a text. Switching them off or signing out deletes the address.
-- Where that does not work, for example with an older server, the app asks now and then how many items are
-  waiting, and iOS decides when. No notification says what it is about.
+  is done. For approvals the relay and Apple receive a fixed action category, request number and fingerprint.
+  Recipients, arguments and messages stay off the relay. The ticket goes only to the relay.
+  Switching notifications off or signing out removes the registration.
+- Hold an approval notification to approve once or decline. After unlocking, the app fetches the request
+  from the connected Personal server and checks its fingerprint and expiry. Sensitive or unfamiliar actions
+  open the full card before approval. Session grants are never available from a notification.
+- If instant delivery is unavailable, iOS schedules periodic checks. Older servers without a request reference
+  open the inbox for manual review.
 - *Start the route* opens Apple Maps or Google Maps with the destination.
 
 ## Diagnose a problem on your iPhone

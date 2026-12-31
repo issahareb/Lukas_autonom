@@ -20,6 +20,7 @@ try {
   const out = join(dir, "e.mjs");
   await build({
     stdin: { contents: ["export { default as routes } from './artifacts/api-server/src/routes/push';", "export * from './artifacts/api-server/src/lib/push';", "export { APPROVAL_REVISION } from './artifacts/api-server/src/lib/approval-revision';",
+      "export { default as decisions } from './artifacts/api-server/src/routes/approvals';",
       "export { pool } from '@workspace/db';", "export { default as express } from 'express';"].join("\n"), resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "local", setup(x) {
@@ -31,7 +32,7 @@ try {
   m.pool.on("error", () => {});
   const app = m.express();
   app.use(m.express.json());
-  app.use("/api", m.routes);
+  app.use("/api", m.routes, m.decisions);
   server = await new Promise(ok => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
   const call = async (method, path, body) => (await fetch(`http://127.0.0.1:${server.address().port}/api/lukas/push${path}`, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).status;
   const sql = async (text, values) => (await m.pool.query(text, values)).rows;
@@ -62,12 +63,38 @@ try {
   assert.deepEqual(await look(), [], "nothing of this waits");
   const newest = await approval();
   const both = await look(2);
-  assert.deepEqual(both, [{ ticket: phone("a"), kind: "decision", badge: 4 }], "once, also with two instances, and never what it is about");
+  const endpoint = "http://127.0.0.1:" + server.address().port + "/api/lukas/approvals";
+  const list = async () => (await fetch(endpoint)).json();
+  const reference = (await list()).find(row=>row.id === newest).notificationRef;
+  assert.match(reference, /^other\.[1-9]\d*\.[a-zA-Z0-9_-]{43}$/);
+  assert.deepEqual(both, [{ ticket: phone("a"), kind: "decision", badge: 4, reference }], "once, even with two instances, no free text");
+  assert.doesNotMatch(JSON.stringify(both), /Anna|geheim|send_email/);
   assert.deepEqual(await sql("SELECT approval_id FROM lukas_push_devices"), [{ approval_id: newest }]);
   assert.deepEqual(await look(), []);
   await notice();
   assert.deepEqual(await look(), [{ ticket: phone("a"), kind: "news", badge: 5 }]);
 
+  const decide = async (id, action, notificationRef) => (await fetch(endpoint + "/" + id + "/" + action, {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({notificationRef})
+  })).status;
+  const other = await approval();
+  await sql("UPDATE lukas_approvals SET tool='ruf_an' WHERE id=$1",[other]);
+  const [callNotice] = await look();
+  assert.match(callNotice.reference, /^call\.[1-9]\d*\.[a-zA-Z0-9_-]{43}$/);
+  assert.equal(await decide(other,"allow",reference),404);
+  assert.equal(await decide(other,"deny",callNotice.reference),200);
+  assert.equal(await decide(other,"allow",callNotice.reference),404);
+  assert.equal(await decide(newest,"allow",reference),200);
+  assert.equal(await decide(newest,"deny",reference),404);
+  const stale = await approval();
+  const [staleNotice] = await look();
+  await sql("UPDATE lukas_approvals SET arguments_hash='different' WHERE id=$1",[stale]);
+  assert.equal(await decide(stale,"allow",staleNotice.reference),404);
+  await approval(); await approval();
+  const parallel = await look(2);
+  assert.equal(parallel.length,2);
+  assert.equal(new Set(parallel.map(item => item.reference)).size,2);
+  assert.deepEqual(await look(),[]);
   // An answer nobody waited for.
   const [{ id }] = await sql("INSERT INTO lukas_conversations(title) VALUES('Neu') RETURNING id");
   const write = async role => (await sql("INSERT INTO lukas_messages(conversation_id,role,content) VALUES($1,$2,'Geheim') RETURNING id", [id, role]))[0].id;
@@ -108,7 +135,7 @@ try {
   m.startPush(); m.stopPush();
   delete process.env.LUKAS_PUSH_RELAY;
   m.startPush(); m.startPush(); m.stopPush(); m.stopPush();
-  console.log("OK — Notifications: once per phone, only the kind, never while somebody looks, gone with the app.");
+  console.log("OK — Notifications: once per phone and approval, bound decisions, no message text, gone with the app.");
 } finally {
   server?.close(); server?.closeAllConnections?.();
   await m?.pool.end().catch(() => {});

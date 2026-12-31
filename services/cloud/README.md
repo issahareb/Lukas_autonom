@@ -189,7 +189,9 @@ an answer is there that somebody closed the app on. It also rings for every Luka
 Apple takes notifications only from whoever holds the key of the app.
 
 - Whoever holds a ticket can ring this one phone, at most 60 times an hour. The service keeps only its digest.
-- The words come from this service: "Something is waiting for your decision." A server cannot send its own.
+- This service supplies all display text. A Personal server can send an allowlisted action kind, request
+  number and opaque fingerprint. The iPhone must fetch the pending request directly from its authenticated
+  server before any decision. The relay cannot approve actions. Legacy notifications open the inbox.
 - It uses the Apple key above, with *Apple Push Notifications service* switched on for it. At the start it asks Apple whether the
   key is good for that. If not, it says so in the log, offers no notifications, and the app keeps looking from time to time.
 - A phone that has not come by for 90 days is forgotten, and at once when Apple says that the app is gone.
