@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { learnedHint } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
@@ -233,7 +234,10 @@ export class Chats {
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
     const view = saving ? { facts: related(facts.rows, text).slice(0, 10), more: 0 } : inView(facts.rows, text), desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
-    const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    const hint = job || saving ? "" : await learnedHint(this.pool, account, text);
+    const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal },
+      ...history.messages.slice(0, -1), ...(hint ? [{ role: "user" as const, content: hint }] : []),
+      ...history.messages.slice(-1)];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];

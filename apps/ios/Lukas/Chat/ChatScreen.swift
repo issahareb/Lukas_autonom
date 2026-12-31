@@ -61,6 +61,11 @@ struct ConversationView: View {
                         // The saved answer takes the place of the written one without a blink.
                         MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity)
                     }
+                    if isCalm, let cloud = app.cloud, app.account?.isLoose == false,
+                       let last = chat.messages.last, last.role == .assistant, last.id > 0 {
+                        LearnFromResult(cloud: cloud, message: last.id, rating: chat.ratings[last.id])
+                            .id(last.id)
+                    }
                     if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
                     ForEach(chat.openApprovals) { approval in
@@ -329,5 +334,95 @@ private struct CatchingUp: View {
             HeadView(expression: .curious, thinks: true).frame(width: 44, height: 44)
             Text(t("Lukas is still working. The answer appears here.", "Lukas arbeitet noch. Die Antwort erscheint hier.")).font(.subheadline).foregroundStyle(.muted)
         }
+    }
+}
+
+private struct LearnFromResult: View {
+    let cloud: LukasCloud
+    let message: Int
+    let rating: Bool?
+    @State private var offer: LukasCloud.SkillOffer?
+    @State private var note = ""
+    @State private var hidden = false
+    @State private var busy = false
+    @State private var failed = false
+    @State private var saved = false
+    @AppStorage("lastDismissedSkillMessage") private var dismissed = 0
+    @AppStorage("automaticSkillDrafts") private var automatic = true
+    @State private var unavailable = false
+    @State private var loading = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if saved {
+                Label(t("Skill saved privately", "Skill privat gespeichert"), systemImage: "checkmark.circle")
+            } else if let offer, !hidden, rating != false {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(t("Save this workflow as a skill?", "Diesen Ablauf als Skill speichern?")).font(.headline)
+                    Text(offer.title).font(.subheadline.bold()).foregroundStyle(.glowText)
+                    ForEach(offer.steps.indices, id: \.self) { Text("• " + offer.steps[$0]).font(.subheadline) }
+                    Text(offer.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
+                    if !offer.trace.isEmpty {
+                        DisclosureGroup(t("Observed actions", "Beobachtete Schritte")) {
+                            Text(offer.trace.joined(separator: " → ")).font(.caption)
+                        }
+                    }
+                    if offer.previous != nil {
+                        Text(t("Replaces your current version and revokes its links.", "Ersetzt deine aktuelle Version und widerruft ihre Links.")).font(.footnote.bold())
+                    }
+                    TextField(t("Private correction (optional)", "Private Ergänzung (optional)"), text: $note, axis: .vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(1...5)
+                    Text(t("For similar requests. Your note can go to the model. Never enter secrets. Shared templates exclude it.",
+                           "Für ähnliche Aufträge. Deine Notiz kann an das Modell gehen. Keine vertraulichen Angaben eingeben. Beim Teilen bleibt sie privat."))
+                        .font(.footnote).foregroundStyle(.muted)
+                    if failed { Text(t("Check your note or reopen the chat.", "Prüfe deine Notiz oder öffne den Chat erneut.")).font(.footnote) }
+                    Button {
+                        guard !busy else { return }
+                        busy = true
+                        Task {
+                            defer { busy = false }
+                            do {
+                                try await cloud.keepSkill(offer, message: message, note: note)
+                                saved = true
+                            } catch { failed = true }
+                        }
+                    } label: { Text(t("Save privately", "Privat speichern")) }
+                    .buttonStyle(.actionWide).disabled(busy || note.utf16.count > 600)
+                    .overlay { ApprovalEdge(pending: !busy && note.utf16.count <= 600) }
+                    .accessibilityIdentifier("save-private-skill")
+                    Button(t("No thanks", "Nein, danke")) { hidden = true; dismissed = message }
+                        .buttonStyle(.quietWide).disabled(busy)
+                }.padding(16).cardSurface()
+            } else if rating != false && !hidden {
+                if loading {
+                    ProgressView(t("Preparing a workflow", "Ablauf wird ausgewertet"))
+                } else {
+                    Button {
+                        Task { await load(manual: true) }
+                    } label: {
+                        Label(t("Learn from this result", "Aus diesem Ergebnis lernen"), systemImage: "graduationcap")
+                    }.font(.footnote)
+                    if unavailable {
+                        Text(t("No complete workflow available. Check the result, context length or allowance.",
+                               "Kein vollständiger Ablauf verfügbar. Prüfe Ergebnis, Chatlänge oder Kontingent.")).font(.caption)
+                    }
+                }
+            }
+        }.task(id: rating) {
+            guard automatic, !hidden, !saved, rating != false, dismissed != message else { offer = nil; return }
+            await load(manual: false)
+        }
+    }
+
+    private func load(manual: Bool) async {
+        guard !busy else { return }
+        if manual { loading = true }
+        defer { if manual { loading = false } }
+        let value = try? await cloud.suggestedSkill(message: message, manual: manual)
+        guard !Task.isCancelled, !busy, !saved else { return }
+        if manual { unavailable = value == nil }
+        guard let value, value.proof != offer?.proof else { return }
+        offer = value
+        note = value.note
     }
 }

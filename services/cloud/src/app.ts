@@ -20,6 +20,7 @@ import { Declined, type Chats } from "./chat";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, type Identity, type Outcome } from "./identity";
 import { Invites } from "./invites";
@@ -110,6 +111,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     });
   }
 
+  sharePages(app, pool, limit(90, MINUTE, "skill-view"));
+
   // --- From here on somebody is signed in -------------------------------------------------------
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
@@ -119,6 +122,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   const who = (req: Request) => (req as Signed).account;
 
+  learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
   app.get("/api/cloud/account", async (req, res) => {
     const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
     const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
@@ -203,6 +207,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
       account: (await list("SELECT name, email, profile, created_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
+      skills: await list("SELECT title,keywords,items,trace,shared_title,shared_items,imported,note,scope,saved_at FROM learned_skills WHERE account_id=$1"),
       conversations: await list(`SELECT c.id, c.title, c.created_at,
           (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files

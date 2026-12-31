@@ -220,3 +220,15 @@ commands and tries to get out of it. The third lets the core of the iPhone app s
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
 the app itself. None of them proves that the real Apple, Google, mail provider and
 Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.
+
+## Learning from an accepted result
+
+An identified account can request a private skill preview for the most recent answer. No task catalogue is required. The iPhone client also requests suggestions after positive feedback, a short acknowledgement, a successful retry of a failed tool or three distinct, related and positively rated conversations within 30 days. The account screen can disable automatic suggestions on that device. Recognition of praise and similar requests is heuristic. The explicit action supports other wording and languages.
+
+The hosted model receives a separate, budgeted request without tools through `Chats.aside`. This uses the existing allowance in production. Tests script the response locally. Input includes the chat up to the accepted answer, user corrections, ordered tool outcomes, selected settings and redacted error excerpts. There is no replay of raw tool commands, attachments, model reasoning or authorizations. Regular expressions reduce sensitive content but cannot guarantee anonymization. An unusually long conversation (over 500 messages or 64,000 serialized characters) is declined rather than silently dropping the start. The model may decline incomplete evidence or fail to fit into the 2,000-token output budget.
+
+A temporary database reservation prevents concurrent readers from starting duplicate model work for the same evidence. It expires after two minutes. A proposal is valid for 30 minutes and expired rows are swept hourly. Saving requires an authenticated confirmation tied to that specific preview. A revised skill with the same title replaces the earlier version only after confirmation and revokes existing links. A saved skill is independent of deleting the original conversation. Removing the account cascades to its skills and pending drafts.
+
+For new interactive requests a unique keyword match supplies optional context. Use `ohne Skill` or `without skill` to skip it. Scheduled runs and the saving mode do not load these hints. Imported templates require an explicit first line of `/skill Title`. Skills are instructions for the model. They never bypass the execution checks or train the weights.
+
+Link access and public discovery require a separate confirmation of the shareable title and steps. The gallery lists up to 100 public items. Check the projection for sensitive content before confirming. The recipient can keep an independent copy. Revocation affects the source only. Before a public rollout, plan abuse reporting and moderation for user-generated templates, and measure successful reuse, correction rounds and provider cost per accepted task.
