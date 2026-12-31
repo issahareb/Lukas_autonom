@@ -9,7 +9,6 @@ import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
  * descriptions against soul and policy read this file (check-soul-tools, check-policy-truth,
  * tool-harness).
  */
-import { toolEnabled } from "./optional-tools";
 import type OpenAI from "openai";
 
 const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [

@@ -128,7 +128,7 @@ final class AppState {
     var ringsAtOnce = false { didSet { defaults.set(ringsAtOnce, forKey: "ringsAtOnce") } }
 
     /// The colour somebody chose for Lukas. His own server passes it on to the dashboard and to other phones.
-    private(set) var colour = Accent.iceHex
+    private(set) var colour = Accent.limeHex
     /// Set until the server knows the choice. Until then its older answer does not count.
     @ObservationIgnored private var newColour: UInt32?
     @ObservationIgnored private var colourWork: Task<Void, Never>?
@@ -173,6 +173,29 @@ final class AppState {
     var serverCode: String? { isHosted || isDemo ? nil : Keychain.read() }
 
     // MARK: His colour
+
+    private(set) var iconChangeFailed = false
+    @ObservationIgnored private var changingIcon = false
+
+    /// Called by the active scene. Coalesce colour picker drags and never overlap iOS requests.
+    func syncIcon() async {
+        let system = UIApplication.shared
+        guard system.supportsAlternateIcons, !changingIcon else { return }
+        changingIcon = true
+        defer { changingIcon = false }
+        while system.applicationState == .active {
+            let target = Accent.Icon.matching(colour).alternateName
+            if system.alternateIconName == target { iconChangeFailed = false; return }
+            do {
+                try await system.setAlternateIconName(target)
+                iconChangeFailed = false
+            } catch {
+                iconChangeFailed = true
+                return
+            }
+            if Accent.Icon.matching(colour).alternateName == target { return }
+        }
+    }
 
     private func wear(_ hex: UInt32) {
         colour = hex
@@ -380,7 +403,7 @@ final class AppState {
         Keychain.clearSetup()
         checkRestoredSetup = false
         shop.close()
-        colourWork?.cancel(); newColour = nil; wear(Accent.iceHex)
+        colourWork?.cancel(); newColour = nil; wear(Accent.limeHex)
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()

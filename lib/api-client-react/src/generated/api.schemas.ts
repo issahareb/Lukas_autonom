@@ -650,7 +650,7 @@ export interface LukasStatus {
   lastActive?: string | null;
   activeGoalsCount: number;
   memoriesCount: number;
-  /** The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff". */
+  /** The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a". */
   accent?: string;
 }
 

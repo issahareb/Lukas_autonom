@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Palette } from "lucide-react";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { Error as ErrorValue } from "@/components/page";
-import { applyAccent, ICE, savedAccent } from "@/lib/accent";
+import { applyAccent, ICE, LIME, savedAccent } from "@/lib/accent";
 import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/lukas-api";
 
 /** The app offers the same ones (Home/ColourPage.swift). */
-const COLOURS = [[ICE, "Ice blue"], ["#a8e6c3", "Mint"], ["#c8f04a", "Lime"], ["#ffd27a", "Honey"], ["#ff9e8a", "Coral"], ["#ffb0d0", "Rose"], ["#cdb4ff", "Lilac"], ["#f2f2ee", "White"]] as const;
+const COLOURS = [[LIME, "Lime"], [ICE, "Ice blue"], ["#a8e6c3", "Mint"], ["#ffd27a", "Honey"], ["#ff9e8a", "Coral"], ["#ffb0d0", "Rose"], ["#cdb4ff", "Lilac"], ["#f2f2ee", "White"]] as const;
 
 /** The colour of his eyes and his light. It shows at once and is saved when the hand rests. */
 export function AccentSetting() {

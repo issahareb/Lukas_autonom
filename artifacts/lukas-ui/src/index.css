@@ -5,7 +5,7 @@
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 
-/* One palette of paper, ink and ice blue for pages, controls and portalled dialogs. */
+/* One palette of paper, ink and lime for pages, controls and portalled dialogs. */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -74,9 +74,9 @@
   --hd-line: #e9e9e2;
   --hd-line-strong: #d6d6cb;
   /* Straight across the colour wheel from the cream of his shell. -text is the same blue, dark enough to read. */
-  --hd-glow: #a9c4ff;
-  --hd-glow-soft: #eaf0ff;
-  --hd-glow-text: #3a5bc7;
+  --hd-glow: #c8f04a;
+  --hd-glow-soft: #ecf4de;
+  --hd-glow-text: #5a7000;
   --on-glow: #1d1e1b;
   --hd-action: #1d1e1b;
   --on-action: #fefefc;
@@ -87,10 +87,10 @@
   --hd-visor: #1a1c18;
   --hd-visor-ink: #f3f4ec;
   --hd-visor-muted: #aeb1a3;
-  --hd-stage: #cfdcff;
-  --hd-stage-light: #f4f7ff;
+  --hd-stage: #d9e6be;
+  --hd-stage-light: #f5f9ee;
   --hd-stage-line: #1d1e1b14;
-  --hd-stage-shadow: #3a4f8a4d;
+  --hd-stage-shadow: #5a70004d;
   /* Panels have an outline. Only what floats above the page casts a shadow. */
   --hd-shadow: 0 0 0 1px var(--hd-line);
   --hd-float: 0 1px 2px #1d1e1b0a, 0 14px 36px -22px #1d1e1b3d;
@@ -164,9 +164,9 @@
   --hd-faint: #7d7f73;
   --hd-line: #2b2d27;
   --hd-line-strong: #3a3d35;
-  --hd-glow: #a9c4ff;
-  --hd-glow-soft: #a9c4ff1c;
-  --hd-glow-text: #b4cbff;
+  --hd-glow: #c8f04a;
+  --hd-glow-soft: #c8f04a1c;
+  --hd-glow-text: #cfea8f;
   --hd-action: #f1efe9;
   --on-action: #1d1e1b;
   --hd-hover: #ffffff0b;
@@ -175,9 +175,9 @@
   --hd-visor: #2a2d25;
   --hd-visor-ink: #f3f4ec;
   --hd-visor-muted: #aeb1a3;
-  --hd-stage: #181d29;
-  --hd-stage-light: #3a4766;
-  --hd-stage-line: #a9c4ff24;
+  --hd-stage: #1b1f10;
+  --hd-stage-light: #424c2a;
+  --hd-stage-line: #c8f04a24;
   --hd-stage-shadow: #0009;
   --hd-float: 0 1px 2px #0005, 0 16px 40px -20px #000c;
   --hd-shadow-lg: 0 2px 8px #0008, 0 28px 70px -22px #000;

@@ -1808,7 +1808,7 @@ export const GetLukasStatusResponse = zod.object({
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
   "memoriesCount": zod.int(),
-  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a".')
 })
 
 
@@ -2549,7 +2549,7 @@ export const GetLukasDashboardResponse = zod.object({
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
   "memoriesCount": zod.int(),
-  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a".')
 }),
   "recentDiary": zod.array(zod.object({
   "id": zod.int(),

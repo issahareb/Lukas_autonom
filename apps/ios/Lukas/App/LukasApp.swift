@@ -36,6 +36,12 @@ struct LukasApp: App {
                         AnswerReader.shared.stop()
                     }
                 }
+                .task(id: phase == .active ? app.colour : nil) {
+                    guard phase == .active else { return }
+                    do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    await app.syncIcon()
+                }
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
