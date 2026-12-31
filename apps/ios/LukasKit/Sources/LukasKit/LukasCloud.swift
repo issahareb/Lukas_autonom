@@ -80,6 +80,7 @@ public final class LukasCloud: Sendable {
         /// A plan for some days from an invitation.
         public var invited: Bool?
         /// May invite others.
+        public var phoneRequests: Bool?
         public var owner: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
@@ -344,6 +345,41 @@ public final class LukasCloud: Sendable {
         for start in stride(from: 0, to: facts.count, by: MemoryDraft.part) {
             _ = try await line.call("POST", "/cloud/facts", body: ["facts": Array(facts[start..<min(start + MemoryDraft.part, facts.count)])])
         }
+    }
+
+    // MARK: A dedicated number for Lukas
+
+    public struct NumberRequest: Decodable, Identifiable, Equatable, Sendable {
+        public enum Status: String, Decodable, Sendable { case pending, assigned, declined, cancelled }
+        public let id: UUID
+        public let country: String
+        public let area: String
+        public let status: Status
+        public let number: String?
+        public let account: UUID?
+        public var canApply: Bool { status == .declined || status == .cancelled }
+    }
+
+    public func numberRequest() async throws -> NumberRequest? {
+        struct Answer: Decodable { let request: NumberRequest? }
+        let answer: Answer = try await line.get("/cloud/phone-request")
+        return answer.request
+    }
+
+    public func requestNumber(country: String, area: String) async throws -> NumberRequest {
+        try ServerLine.decoded(NumberRequest.self, await line.call("POST", "/cloud/phone-request", body: ["country": country, "area": area]))
+    }
+
+    public func cancelNumberRequest(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", "/cloud/phone-request/\(id.uuidString.lowercased())")
+    }
+
+    public func pendingNumbers() async throws -> [NumberRequest] { try await line.get("/cloud/phone-review") }
+
+    public func resolveNumber(_ id: UUID, verifiedNumber: String?) async throws {
+        var body: [String: Any] = ["status": "declined"]
+        if let verifiedNumber { body = ["status": "assigned", "number": verifiedNumber, "verified": true] }
+        _ = try await line.call("PUT", "/cloud/phone-review/\(id.uuidString.lowercased())", body: body)
     }
 
     // MARK: Invitations, only for the owner
