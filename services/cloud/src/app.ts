@@ -26,6 +26,7 @@ import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { workspaceRoutes, sharedResults, exportWorkspace } from "./workspace/workspace";
 import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
@@ -144,6 +145,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   sharePages(app, pool, limit(90, MINUTE, "skill-view"));
 
   // --- From here on somebody is signed in -------------------------------------------------------
+  sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
     if (!token || !account) throw new Declined(401, say(req).signIn);
@@ -194,6 +196,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   videoRoutes(app, pool, config, chats, who, limit(150, MINUTE, "video"), limit(10, MINUTE, "video-question"));
   deskRoutes(app, pool, chats, who, limit(75, MINUTE, "desk"), limit(5, 15 * MINUTE, "chat-unlock"));
   learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
+  workspaceRoutes(app, pool, who, account => invites.isOwner(account), limit(100, MINUTE, "workspace"));
   communityRoutes(app, pool, who, account => invites.isOwner(account));
   // --- Getting to know each other -------------------------------------------------------------------
   app.put("/api/cloud/profile", async (req, res) => { await introduce(pool, who(req), Object(req.body)); res.status(204).end(); });
@@ -314,6 +317,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
       phoneRequest: await lines.current(who(req)),
+      workspace: await exportWorkspace(pool, who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
       projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
       lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),

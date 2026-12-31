@@ -167,7 +167,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "workspace/maintenance"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -4259,4 +4259,56 @@ test("PDF tools require a computer, the exact chat attachment and a new filename
   await attach();
   assert.equal((await make(who.id, desk).run(edit, change, signal)).ok, false);
   assert.equal(calls, 3);
+});
+
+test("Workspace isolates projects, workflows and opted-in duplicate recovery", async () => {
+  const a = await signIn("workbench-a@example.com"), b = await signIn("workbench-b@example.com");
+  const path = "/cloud/workspace";
+  const read = async who => {
+    const reply = await who.get(path);
+    assert.equal(reply.status, 200);
+    return reply.data;
+  };
+  const act = async (who, group, action, fields = {}) => (await who.ask("POST", path + "/" + group, { action, ...fields })).status;
+  assert.equal((await phone().get(path)).status, 401);
+  assert.equal((await read(a)).settings.upkeep, false);
+  assert.equal(await act(a, "project", "create", { title: "Budget", target: 3 }), 200);
+  const [room] = (await read(a)).projects;
+  assert.deepEqual((await read(b)).projects, []);
+  const target = { id: room.id, version: room.version };
+  assert.equal(await act(b, "project", "notes", { ...target, text: "No" }), 409);
+  assert.equal(await act(a, "project", "invite", target), 200);
+  const code = (await read(a)).projects[0].invite;
+  assert.equal(await act(b, "project", "join", { code }), 200);
+  assert.equal(await act(b, "project", "join", { code }), 409);
+  assert.equal((await read(b)).projects[0].invite, null);
+  assert.equal(await act(a, "project", "notes", { ...target, text: "Stale" }), 409);
+  assert.equal(await act(a, "library", "flow", { title: "Report", graph: [{ kind: "draft", text: "Outline" }] }), 200);
+  assert.equal((await read(a)).flows.length, 1);
+  assert.deepEqual((await read(b)).flows, []);
+  assert.equal(await act(a, "library", "flow", { title: "Invalid", graph: [{ kind: "branch", text: "Loop", jump: 1 }] }), 400);
+  assert.equal(await act(b, "library", "publishNews", { title: "No", topic: "No", summary: "No" }), 403);
+  const link = { title: "Sample", text: "Output" };
+  assert.equal(await act(a, "library", "share", link), 400);
+  assert.equal(await act(a, "library", "share", { ...link, confirmed: true }), 200);
+  const [{ id }] = (await read(a)).links;
+  assert.equal(await act(b, "library", "unshare", { id }), 409);
+  assert.equal(await act(a, "library", "unshare", { id }), 200);
+  for (const who of [a,b]) await pool.query("INSERT INTO facts(account_id,text) VALUES($1,'ABC'),($1,'abc'),($1,'ABC')",[who.id]);
+  await m.maintainWorkspace(pool);
+  assert.equal((await read(a)).archive.length, 0);
+  assert.equal(await act(a, "options", "consent", { key: "upkeep", on: true }), 200);
+  await Promise.all([m.maintainWorkspace(pool), m.maintainWorkspace(pool)]);
+  const state = await read(a);
+  assert.equal(state.archive.length, 1);
+  const saved = state.archive[0];
+  assert.equal(saved.text, "ABC");
+  assert.deepEqual((await read(b)).archive, []);
+  const facts = async who => (await pool.query("SELECT text FROM facts WHERE account_id=$1 ORDER BY id", [who.id])).rows.map(f=>f.text);
+  assert.deepEqual(await facts(a), ["abc","ABC"]);
+  assert.deepEqual(await facts(b), ["ABC","abc","ABC"]);
+  assert.equal(await act(b, "library", "restoreFact", { id:saved.id }), 409);
+  assert.equal(await act(a, "library", "restoreFact", { id:saved.id }), 200);
+  assert.equal((await read(a)).settings.upkeep, false);
+  assert.deepEqual(await facts(a), ["abc","ABC","ABC"]);
 });

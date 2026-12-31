@@ -21,6 +21,11 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
+                if let account = app.account, !account.isLoose, let cloud = app.cloud, !app.isSignedOut {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        WorkspaceEntry(account: account.id, cloud: cloud).id(account.id)
+                    }
+                }
                 if !isHome {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }

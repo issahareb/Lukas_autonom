@@ -1,0 +1,157 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import SwiftUI
+import LukasKit
+import Observation
+
+@MainActor @Observable
+final class DeskModel {
+    let cloud: LukasCloud
+    let account: UUID
+    let app: AppState
+    var value: DeskState?
+    var skills: [LukasCloud.Skill] = []
+    var busy = false
+    var issue: String?
+    var exit: () -> Void = {}
+    var current: Bool { app.cloud === cloud && app.account?.id == account && !app.isSignedOut && !app.isLocked }
+    var owner: Bool { app.account?.owner == true }
+    init(_ cloud: LukasCloud, account: UUID, app: AppState) { self.cloud = cloud; self.account = account; self.app = app }
+
+    func reload() async {
+        guard current else { return }
+        do {
+            async let state = cloud.workspace.read()
+            async let list = cloud.skills()
+            let (new, mine) = try await (state, list)
+            guard current else { return }
+            value = new; skills = mine
+        } catch { issue = SignInChoices.explain(error) }
+    }
+    func send(_ group: WorkspaceAPI.Group, _ action: String, _ fields: [String:Any] = [:], then: @escaping @MainActor () -> Void = {}) {
+        guard current, !busy else { return }
+        var body = fields; body["action"] = action
+        guard JSONSerialization.isValidJSONObject(body), let payload = try? JSONSerialization.data(withJSONObject: body) else {
+            issue = t("Incomplete details", "Unvollständige Angaben"); return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await cloud.workspace.update(group, payload: payload)
+                guard current else { return }
+                then()
+                await reload()
+            } catch let error as LukasError {
+                if case .server(status: 409, message: _) = error {
+                    await reload()
+                    issue = t("This version is no longer available. Review the current version before trying again.",
+                              "Diese Version ist nicht mehr verfügbar. Sieh dir vor dem nächsten Versuch den aktuellen Stand an.")
+                } else { issue = SignInChoices.explain(error) }
+            } catch { issue = SignInChoices.explain(error) }
+        }
+    }
+    func prepare(_ draft: String) {
+        guard current, let chat = app.chat, WorkflowEntry.canStart(chat) else {
+            issue = t("Finish the current task or save your draft first.", "Beende erst den Auftrag oder sichere deinen Entwurf."); return
+        }
+        exit(); app.newChat(); app.chat?.draft = draft
+    }
+}
+
+struct WorkspaceEntry: View {
+    @Environment(AppState.self) private var app
+    let account: UUID
+    let cloud: LukasCloud
+    @State private var show = false
+    var body: some View {
+        Button { show = true } label: { Image(systemName: "square.grid.2x2") }
+            .accessibilityLabel(t("Today and projects", "Heute und Projekte"))
+            .accessibilityIdentifier("open-workspace")
+            .sheet(isPresented: $show) {
+                if app.account?.id == account && app.cloud === cloud && !app.isLocked && !app.isSignedOut {
+                    DeskHome(cloud: cloud, user: account, app: app).id(account)
+                }
+            }
+    }
+}
+
+struct DeskHome: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var model: DeskModel
+    init(cloud: LukasCloud, user: UUID, app: AppState) {
+        _model = State(initialValue: DeskModel(cloud, account: user, app: app))
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                if let state = model.value {
+                    overview(state)
+                    Section {
+                        NavigationLink { DeskProjects(model: model) } label: { Label(t("Shared projects", "Gemeinsame Projekte"), systemImage:"person.2") }
+                        NavigationLink { ResultLinks(model: model) } label: { Label(t("Share results", "Ergebnisse teilen"),systemImage:"square.and.arrow.up") }
+                        NavigationLink { FlowLibrary(model:model) } label: { Label(t("Workflows & integrations", "Abläufe & Integrationen"), systemImage:"point.3.connected.trianglepath.dotted") }
+                        NavigationLink { DeskPreferences(model:model) } label: { Label(t("Knowledge & preferences", "Wissen & Einstellungen"),systemImage:"slider.horizontal.3") }
+                    }
+                    discovery(state)
+                } else if model.issue == nil { ProgressView() }
+                Button(t("Reload", "Aktualisieren")) { Task { await model.reload() } }
+            }
+            .navigationTitle(t("Today", "Heute"))
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button(t("Close", "Schließen")) { dismiss() } } }
+            .refreshable { await model.reload() }
+        }
+        .disabled(model.busy)
+        .overlay { if model.busy { ProgressView().padding().background(.regularMaterial,in:Capsule()) } }
+        .task { model.exit = { [dismiss] in dismiss() }; await model.reload() }
+        .alert(t("Workspace", "Arbeitsbereich"), isPresented: Binding(get:{ model.issue != nil },set:{ if !$0 { model.issue = nil } })) {
+            Button("OK") { model.issue = nil }
+        } message: { Text(model.issue ?? "") }
+    }
+    @ViewBuilder private func overview(_ state: DeskState) -> some View {
+        let streak = DeskLogic.streak(state.days)
+        let active = Set(state.days.map { Calendar.current.startOfDay(for:$0) }).count
+        let milestone = [3,7,14,30,60,100,180,365].first(where: { $0 > active }) ?? 366
+        Section {
+            HStack {
+                HeadView(expression: streak >= 3 ? .delighted : .happy,plays: true).frame(width:68,height:68)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(t("\(streak) days in a row","\(streak) Tage in Folge")).font(.headline)
+                    Text(t("\(active) active days · next goal \(milestone)", "\(active) aktive Tage · nächstes Ziel \(milestone)")).font(.caption)
+                    ProgressView(value:min(1,Double(active)/Double(milestone)))
+                }
+            }
+            if active >= 3 { Label(active >= 30 ? t("Routine expert","Routine-Profi") : t("Good start","Guter Start"),systemImage:"medal.fill") }
+            if model.skills.contains(where: { ($0.confirmed ?? 0) > 0 }) { Label(t("Workflow builder","Ablauf-Profi"),systemImage:"seal.fill") }
+            let jobs = model.app.jobs.filter { $0.news > 0 || $0.nextAt.map { Calendar.current.isDateInToday($0) } == true }
+            ForEach(jobs.prefix(4)) { job in
+                Button { guard job.conversationId != nil else { return }; dismiss(); model.app.open(job) } label: {
+                    Label(job.title,systemImage:job.news > 0 ? "envelope.badge" : "clock")
+                }.disabled(job.conversationId == nil)
+            }
+            ForEach(state.projects.prefix(3)) { p in
+                NavigationLink { ProjectPage(model:model,id:p.id) } label: { Text("\(p.title) · \(p.tasks.filter(\.done).count)/\(p.target)") }
+            }
+            if let last = model.app.conversations?.rows.filter(\.isUnread).max(by: { $0.lastDate < $1.lastDate }) {
+                Button { dismiss(); model.app.open(last.id) } label: { Label(last.title,systemImage:"text.bubble") }
+            }
+            if let item = model.skills.filter({ ($0.confirmed ?? 0)>0 }).max(by:{ ($0.confirmed ?? 0)<($1.confirmed ?? 0) }) {
+                Button { model.prepare("/skill " + item.title + "\n") } label: { Label(item.title,systemImage:"repeat") }
+            }
+        }
+    }
+    @ViewBuilder private func discovery(_ s: DeskState) -> some View {
+        let topics = s.settings.topics.split(separator:",").map { $0.trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+        let match: (String) -> Bool = { text in topics.isEmpty || topics.contains { text.localizedCaseInsensitiveContains($0) } }
+        Section(t("For you", "Für dich")) {
+            ForEach(s.feed.filter { match($0.topic+" "+$0.title) }.prefix(8)) { story in
+                DisclosureGroup(story.title) {
+                    Text(story.summary)
+                    Text(story.posted,style:.date).font(.caption)
+                    if model.owner { Button(t("Remove","Entfernen"),role:.destructive) { model.send(.library,"deleteNews",["id":story.id.uuidString]) } }
+                }
+            }
+            Text(t("Choose topics in preferences to personalise this feed.", "Wähle Themen in den Einstellungen für deinen persönlichen Feed.")).font(.footnote)
+        }
+    }
+}
