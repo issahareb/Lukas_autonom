@@ -51,7 +51,7 @@ try {
     external: ["pg", "pg-native"], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
     plugins: [{ name: "stubs", setup(b) {
       b.onResolve({ filter: /(^|\/)logger(\.ts)?$/ }, () => ({ path: stub }));
-      b.onResolve({ filter: /^@workspace\/integrations-openai-ai/ }, () => ({ path: openai }));
+      b.onResolve({ filter: /^@workspace\/integrations-openai-ai$/ }, () => ({ path: openai }));
     } }],
   });
   const m = await import(pathToFileURL(join(dir, "test.mjs")));

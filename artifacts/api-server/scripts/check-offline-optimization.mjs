@@ -17,7 +17,7 @@ try {
   await build({
     stdin: { contents: paths.map(p => 'export * from "' + p + '";').join("\n"), loader: "ts", resolveDir: process.cwd() },
     bundle: true, format: "esm", platform: "node", outfile: join(dir, "unit.mjs"),
-    alias: { "@workspace/integrations-openai-ai": stub },
+    alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub },
     plugins: [{ name: "no-io", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: stub })); } }],
   });
   m = await import(join(dir, "unit.mjs"));

@@ -40,7 +40,7 @@ writeFileSync(entry, [
 ].join("\n"));
 await build({
   entryPoints: [entry], bundle: true, format: "esm", platform: "node", outfile: join(dir, "t.mjs"),
-  alias: { "@workspace/integrations-openai-ai": mock },
+  alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": mock },
   plugins: [{ name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } }],
   logLevel: "silent",
 });

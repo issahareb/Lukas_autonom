@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { stoppableFetch } from "./fetch";
 
 // Lazy initialization: The server should also be able to boot WITHOUT configured OpenAI key
 // (healthchecks, widget statics, DB endpoints). Only the first real API call throws when the key is
@@ -26,7 +27,7 @@ function getClient(): OpenAI {
 
   _client = new OpenAI({
     apiKey: apiKey.trim(), baseURL,
-    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+    fetch: (url, init) => stoppableFetch(url, { ...init, redirect: "error" }),
   });
   return _client;
 }

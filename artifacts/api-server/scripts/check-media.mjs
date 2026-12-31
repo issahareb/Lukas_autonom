@@ -47,7 +47,7 @@ try {
         './src/lib/mcp-images', './src/lib/image-storage', './src/lib/ai/voice-renderer',
       ].map(p => 'export * from "' + p + '";').join('\n'),
     },
-    alias: { "@workspace/integrations-openai-ai": stub },
+    alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub },
     plugins: [{ name:"logs", setup(b) { b.onResolve({filter:/(^|\/)logger$/},()=>({path:stub})); } }],
     bundle: true, platform: "node", format: "esm", outfile: out, logLevel:"silent",
   });

@@ -32,7 +32,7 @@ try {
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") }));
-      b.onResolve({ filter: /^@workspace\/integrations-openai-ai/ }, () => ({ path: "openai-attrappe", namespace: "attrappe" }));
+      b.onResolve({ filter: /^@workspace\/integrations-openai-ai$/ }, () => ({ path: "openai-attrappe", namespace: "attrappe" }));
       b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const openai={};export default {};", loader: "js" }));
     } }],
   });

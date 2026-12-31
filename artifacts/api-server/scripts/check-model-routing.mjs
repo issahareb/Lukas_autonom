@@ -18,7 +18,7 @@ writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-r
   .concat('export {checkRoute} from "../../../lib/lukas-core/src/model/route-policy.ts";').join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
-  alias: { "@workspace/integrations-openai-ai": stub },
+  alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub },
   plugins: [{ name: "providers", setup(b) {
     b.onResolve({ filter: /(^|\/)(logger|daily-budget)$/ }, () => ({ path: stub }));
   } }], logLevel: "silent",

@@ -40,6 +40,8 @@ await build({
       () => ({ path: join(process.cwd(), "../../lib/lukas-core/src/usage/spend-policy.ts") }));
     b.onResolve({ filter: /^@workspace\/lukas-core\/agent\/action-ledger$/ },
       () => ({ path: join(process.cwd(), "../../lib/lukas-core/src/agent/action-ledger.ts") }));
+    b.onResolve({ filter: /^@workspace\/integrations-openai-ai\/fetch$/ },
+      () => ({ path: new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname }));
     b.onResolve({ filter: /^@workspace\/|(^|\/)logger$/ }, () => ({ path: mock }));
   } }],
 });

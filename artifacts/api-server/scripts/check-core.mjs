@@ -39,6 +39,7 @@ try {
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external",
     plugins: [{ name: "attrappen", setup(b) {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
+      b.onResolve({ filter: /^@workspace\/integrations-openai-ai\/fetch$/ }, () => ({ path: new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname }));
       b.onLoad({ filter: /.*/, namespace: "attrappe" }, (a) => ({ loader: "js", contents: a.path.endsWith("logger")
         ? "export const logger = { info(){}, warn(){}, error(){}, debug(){}, child(){ return this; } };"
         : a.path.endsWith("db") ? "export const db = {}; export const usageJobs = {}; export const usageCalls = {};"

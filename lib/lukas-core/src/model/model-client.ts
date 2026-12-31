@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { observeRequestFrame, recordHttpStatus, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
+import { stoppableFetch } from "@workspace/integrations-openai-ai/fetch";
 import { logger } from "../logger";
 import { trackUsageWrite, type UsageSource } from "../usage/source";
 import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-window";
@@ -657,7 +658,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
   const client = input.providerKey ? new (await import("openai")).default({
     apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
-    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+    fetch: (url, init) => stoppableFetch(url, { ...init, redirect: "error" }),
   }) : openai;
   const options = {
     signal: input.signal,
@@ -927,7 +928,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.thinking = { type: "adaptive", display: "summarized" };
   }
 
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await stoppableFetch("https://api.anthropic.com/v1/messages", {
     redirect: "error",
     method: "POST",
     headers: {
@@ -1011,7 +1012,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const late = own && input.hurry ? new AbortController() : undefined;
   const timer = late && setTimeout(() => late.abort(new Error(localizedCopy.fastServerTooSlow)), fastServerPatience(Boolean(input.onDelta)));
   timer?.unref();
-  const response = await fetch(url, {
+  const response = await stoppableFetch(url, {
     redirect: "error",
     method: "POST",
     headers: {
@@ -1084,7 +1085,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   const effort = requestEffort(input);
   if (effort) body.reasoning_effort = effort;
 
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+  const response = await stoppableFetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
     redirect:"error",
     method: "POST",
     headers: {

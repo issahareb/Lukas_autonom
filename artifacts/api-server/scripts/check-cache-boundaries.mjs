@@ -74,7 +74,7 @@ const report = (text, c) => console.log(`${text}: ${(c.share() * 100).toFixed(0)
 
 try {
   await build({ entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
-    alias: { "@workspace/integrations-openai-ai": stub, "@workspace/db": stub },
+    alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub, "@workspace/db": stub },
     plugins: [{ name: "providers", setup(b) {
       b.onResolve({ filter: /(^|\/)(logger|daily-budget|email|sales)$/ }, () => ({ path: stub }));
     } }] });

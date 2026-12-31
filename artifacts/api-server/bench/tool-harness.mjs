@@ -79,7 +79,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   `);
   const outfile=join(dir,'harness.mjs');
   await build({entryPoints:[entry],outfile,bundle:true,format:'esm',platform:'node',packages:'external',logLevel:'silent',
-    alias:{'@workspace/db':external,'@workspace/integrations-openai-ai':external},plugins:[{name:'isolated-external-systems',setup(b){
+    alias:{'@workspace/db':external,"@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, '@workspace/integrations-openai-ai':external},plugins:[{name:'isolated-external-systems',setup(b){
       b.onResolve({filter:/(^|\/)(logger|code-sandbox|email|usage-job|daily-budget)$/},()=>({path:external}));
     }}]});
   return {dir,api:await import(pathToFileURL(outfile))};
