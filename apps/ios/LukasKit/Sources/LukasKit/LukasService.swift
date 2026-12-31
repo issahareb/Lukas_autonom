@@ -4,7 +4,7 @@ import Foundation
 
 /// Everything the app asks of Lukas. The real server and the demo both answer it,
 /// so every screen of the demo is the screen of the real app.
-public protocol LukasService: Sendable {
+public protocol LukasService: AnyObject, Sendable {
     var isDemo: Bool { get }
 
     func status() async throws -> LukasStatus
