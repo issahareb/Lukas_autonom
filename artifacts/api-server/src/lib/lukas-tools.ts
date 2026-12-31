@@ -9,7 +9,8 @@ import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
 import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { webSearch } from "./web-search";
-import { providerSearch } from "./provider-search";
+import { oneOf, SEARCH_AGES, SEARCH_KINDS } from "./search-choice";
+import { searchProviders } from "./provider-search";
 import { inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -517,7 +518,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
       return await ctx.motionVideo(input, ctx.signal);
     case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
+      return await webSearch(String(input.query), ctx.observeWeb, {
+        kind: oneOf(SEARCH_KINDS, input.kind), age: oneOf(SEARCH_AGES, input.age), thorough: input.thorough === true, message: ctx.rawUserMessage,
+        providers: searchProviders(), signal: ctx.signal, turn: ctx.progressKey });
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10,

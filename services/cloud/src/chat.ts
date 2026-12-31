@@ -274,7 +274,9 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
-      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }),
+      // An account with a key of its own has agreed to that provider alone.
+      { providers: !free && !own && !saving, zone: question.zone });
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };

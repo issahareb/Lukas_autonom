@@ -81,7 +81,7 @@ export const executeCommand = async () => ""; export const resetSandbox = async 
 export const executeOnHost = async () => "";
 export const renderPage = async () => "";
 export const webSearch = async () => "";
-export const providerSearch = async () => undefined;
+export const searchProviders = () => []; export const SEARCH_KINDS = []; export const SEARCH_AGES = []; export const oneOf = () => undefined;
 export const createProposal = async () => ({});
 export const getProposal = async (id) => id===5 ? globalThis.__proposal : null;
 export const runSubagent = async () => ""; export const subagentOverview = async () => "";

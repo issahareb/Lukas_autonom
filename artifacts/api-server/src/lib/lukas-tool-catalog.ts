@@ -374,6 +374,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: "object",
         properties: {
           query: { type: "string", description: localizedCopy.querySearchRequest },
+          kind: { type: "string", enum: ["general", "news", "places", "prices", "videos"], description: localizedCopy.kindOfSearch },
+          age: { type: "string", enum: ["day", "week", "month", "year"], description: localizedCopy.ageOfHits },
+          thorough: { type: "boolean", description: localizedCopy.thoroughSearch },
         },
         required: ["query"],
       },
