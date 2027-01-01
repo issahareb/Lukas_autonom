@@ -390,6 +390,7 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: |
           npx tsc -p services/cloud/tsconfig.json
+          node --import tsx --test services/cloud/src/workspace/workspace.test.ts
           node --test services/cloud/cloud.test.mjs
 
       - name: Computer of an account, without a way out

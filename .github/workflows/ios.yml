@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   plan:
-    # Only the UI tests a change needs. Started by hand, all of them run.
+    # Always run all UI suites and Store captures for integration candidates and manual runs.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -41,7 +41,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          EVERYTHING: ${{ github.event_name == 'workflow_dispatch' && '--all' || '' }}
+          EVERYTHING: ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.head_ref, '-integration')) && '--all' || '' }}
         run: node apps/ios/scripts/plan-walks.mjs $EVERYTHING
 
   core:

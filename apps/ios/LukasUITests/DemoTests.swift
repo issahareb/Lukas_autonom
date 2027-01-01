@@ -65,7 +65,7 @@ final class DemoTests: XCTestCase {
     /// A finger reaches it: on the screen and not behind the floating bar.
     private func isReachable(_ element: XCUIElement) -> Bool {
         let bar = app.buttons["tab-tools"]
-        return element.isHittableAtRest && (!bar.exists || bar.frame.midY < app.frame.midY || element.frame.maxY <= bar.frame.minY)
+        return element.isHittableAtRest && (!bar.exists || element.frame.maxY <= bar.frame.minY)
     }
 
     /// Everything without a place of its own in the bar opens from the tools.
@@ -93,6 +93,8 @@ final class DemoTests: XCTestCase {
             if stack.isHittableAtRest && home.frame.contains(stack.frame) { break }
             home.swipeUp(velocity: .slow)
         }
+        XCTAssertTrue(stack.isHittableAtRest)
+        XCTAssertLessThanOrEqual(stack.frame.maxY, home.frame.maxY + 1)
         stack.tap()
         return find(app.scrollViews["bento-all"])
     }
@@ -105,6 +107,7 @@ final class DemoTests: XCTestCase {
             list.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(card.isHittableAtRest)
+        XCTAssertTrue(list.frame.contains(card.frame), "The selected suggestion must be fully visible")
         card.tap()
     }
 
@@ -112,18 +115,33 @@ final class DemoTests: XCTestCase {
         enterDemo()
         let heading = find(app.staticTexts["start-heading"])
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
+        XCTAssertTrue(field.isHittableAtRest)
         let headingY = heading.frame.midY
         let inputY = field.frame.minY
-        XCTAssertTrue(find(app.buttons["tab-goals"]).isHittableAtRest)
+        let home = find(app.scrollViews["start-suggestions"])
+        XCTAssertLessThanOrEqual(home.frame.maxY, inputY + 1, "The suggestions viewport overlaps the input")
+        XCTAssertGreaterThanOrEqual(home.frame.minY, heading.frame.maxY - 1)
+        let goals = find(app.buttons["tab-goals"])
+        XCTAssertTrue(goals.isHittableAtRest)
+        XCTAssertLessThan(find(app.buttons["tab-home"]).frame.midX, goals.frame.midX)
+        XCTAssertLessThan(goals.frame.midX, find(app.buttons["tab-tools"]).frame.midX)
+        XCTAssertGreaterThan(goals.frame.minY, field.frame.maxY)
         XCTAssertEqual(app.buttons.matching(identifier: "tab-tools").count, 1)
         XCTAssertFalse(app.scrollViews["bento-all"].exists)
         let list = expandStack()
+        // The promoted card moves to the back when there are no counters.
+        let first = find(list.buttons.firstMatch)
+        XCTAssertTrue(first.isHittableAtRest)
+        let firstY = first.frame.minY
         let last = list.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
+        let needsScroll = !last.exists || !list.frame.contains(last.frame)
         for _ in 0..<6 {
             if last.exists, last.isHittableAtRest, list.frame.contains(last.frame) { break }
             list.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(find(last).isHittableAtRest)
+        XCTAssertTrue(list.frame.contains(last.frame))
+        if needsScroll, first.exists, first.isHittableAtRest { XCTAssertLessThan(first.frame.minY, firstY) }
         XCTAssertGreaterThan(list.frame.minY, 0)
         snap("home-suggestions-scrolled")
         find(app.buttons["bento-collapse"]).tap()
