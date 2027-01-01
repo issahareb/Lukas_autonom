@@ -1890,6 +1890,9 @@ export const SetReplyCorrectionScopeResponse = zod.object({
  * @summary Get all memories
  */
 export const GetMemoriesQueryParams = zod.object({
+  "space": zod.coerce.string().nullish(),
+  "before": zod.coerce.number().int().nullish(),
+  "goal": zod.coerce.number().int().nullish(),
   "category": zod.coerce.string().nullish(),
   "search": zod.coerce.string().nullish(),
   "limit": zod.coerce.number().int().nullish(),
@@ -1902,6 +1905,9 @@ export const GetMemoriesResponseItem = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })
 export const GetMemoriesResponse = zod.array(GetMemoriesResponseItem)
@@ -1923,6 +1929,9 @@ export const CreateMemoryResponse = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })
 

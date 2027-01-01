@@ -5,19 +5,26 @@
 // Older databases can contain duplicates. Preserve their ids; only enforce uniqueness on new writes.
 export const memorySchema = `
 -- The sequence is global. With many large archives int4 can be exhausted even by small accounts.
-DO $ BEGIN
+DO $upgrade$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='cloud.facts'::regclass
              AND attname='id' AND atttypid='integer'::regtype) THEN
     ALTER TABLE facts ALTER COLUMN id TYPE bigint;
     ALTER SEQUENCE cloud.facts_id_seq AS bigint;
   END IF;
-END $;
+END $upgrade$;
 ALTER TABLE facts ADD COLUMN IF NOT EXISTS managed boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS style_keys text[],
+  ADD COLUMN IF NOT EXISTS context_space text,
+  ADD COLUMN IF NOT EXISTS goal_refs integer[],
   ADD COLUMN IF NOT EXISTS memory_bits bit(384);
 CREATE INDEX IF NOT EXISTS facts_recent ON facts(account_id,id DESC);
-CREATE INDEX IF NOT EXISTS facts_lookup ON facts(account_id,lower(text));
-CREATE UNIQUE INDEX IF NOT EXISTS facts_once ON facts(account_id,lower(text)) WHERE managed;
+CREATE INDEX IF NOT EXISTS facts_space ON facts(account_id,context_space,id DESC);
+CREATE INDEX IF NOT EXISTS facts_goal_refs ON facts USING gin(goal_refs);
+CREATE INDEX IF NOT EXISTS facts_space_pending ON facts(id) WHERE context_space IS NULL;
+-- Full documents can exceed a btree key. Use a fixed-size key for concurrent deduplication.
+CREATE INDEX IF NOT EXISTS facts_digest_lookup ON facts(account_id,md5(lower(text)));
+CREATE UNIQUE INDEX IF NOT EXISTS facts_digest_once ON facts(account_id,md5(lower(text))) WHERE managed;
+DROP INDEX IF EXISTS cloud.facts_lookup, cloud.facts_once;
 CREATE INDEX IF NOT EXISTS facts_words ON facts USING gin(to_tsvector('simple'::regconfig,text));
 CREATE INDEX IF NOT EXISTS facts_preferences ON facts(account_id,id DESC) WHERE cardinality(style_keys)>0;
 CREATE INDEX IF NOT EXISTS facts_style_pending ON facts(id) WHERE style_keys IS NULL;
@@ -39,6 +46,8 @@ BEGIN
   IF OLD.text IS DISTINCT FROM NEW.text THEN
     NEW.memory_bits := NULL;
     NEW.style_keys := NULL;
+    NEW.context_space := NULL;
+    NEW.goal_refs := NULL;
   END IF;
   RETURN NEW;
 END $$;

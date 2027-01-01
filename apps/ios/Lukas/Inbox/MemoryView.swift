@@ -9,6 +9,23 @@ struct MemoryView: View {
     let part: Part
     @Environment(AppState.self) private var app
     @State private var facts: [LukasCloud.Fact] = []
+    @State private var space = "personal"
+    private var spaces: [String] { ["personal", "project", "document", "conversation", "diary", "company", "working", "unsorted", "all"] }
+
+    private func title(_ key: String) -> String {
+        switch key {
+        case "personal": t("Personal facts", "Persönliches")
+        case "project": t("Project context", "Projektkontext")
+        case "document": t("Documents", "Dokumente")
+        case "conversation": t("Conversation archive", "Gesprächsarchiv")
+        case "diary": t("Journal", "Tagebuch")
+        case "company": t("Company knowledge", "Firmenwissen")
+        case "working": t("Working memory", "Arbeitsgedächtnis")
+        case "unsorted": t("Unsorted", "Unsortiert")
+        default: t("All spaces", "Alle Bereiche")
+        }
+    }
+
     @State private var olderThan: Int?
     @State private var loadingPage = false
     @State private var generation = 0
@@ -42,8 +59,26 @@ struct MemoryView: View {
             .solidTopEdge().floatingBottom {}
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(part == .jobs ? t("Jobs", "Aufträge") : t("Memory", "Gedächtnis"))
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if part == .facts {
+                    Picker(t("Storage area", "Ablagebereich"), selection: $space) {
+                        ForEach(spaces, id: \.self) { key in Text(title(key)).tag(key) }
+                    }
+                    .pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).background(Color.paper)
+                    .onChange(of: space) { _, _ in
+                        generation += 1
+                        facts = []; olderThan = nil; problem = nil; isLoaded = false
+                        Task { await page(before: nil) }
+                    }
+                }
+            }
             .overlay {
-                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty && olderThan == nil) { empty }
+                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty && olderThan == nil) {
+                    if part == .facts && space != "personal" {
+                        Text(t("No entries here yet.", "Hier gibt es noch keine Einträge.")).foregroundStyle(.muted)
+                    } else { empty }
+                }
             }
             .refreshable { await load() }
             // The page stays alive behind the others. Every visit shows the current state.
@@ -55,6 +90,10 @@ struct MemoryView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(fact.text).font(.subheadline.weight(.medium)).textSelection(.enabled)
+                if space == "all", let area = fact.contextSpace { Text(title(area)).font(.caption) }
+                ForEach(fact.goalRefs ?? [], id: \.self) { id in
+                    Text(t("Goal #\(id)", "Ziel #\(id)")).font(.caption).foregroundStyle(.glowText)
+                }
                 Text(fact.createdAt.short).font(.caption).foregroundStyle(.muted)
             }
             Spacer(minLength: 0)
@@ -125,7 +164,7 @@ struct MemoryView: View {
         loadingPage = true
         defer { if generation == request { loadingPage = false } }
         do {
-            let rows = try await cloud.memoryPage(before: before)
+            let rows = try await cloud.memoryPage(before: before, space: space == "all" ? nil : space)
             guard request == generation, app.cloud === cloud, !Task.isCancelled else { return }
             // An older server may ignore the cursor and return the entire array.
             let page = rows.filter { fact in before.map { fact.id < $0 } ?? true }

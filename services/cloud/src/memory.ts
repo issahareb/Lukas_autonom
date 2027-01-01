@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { contextIndex, goalReferences, preferredSpace, originalPart, originalRequest } from "@workspace/lukas-core/agent/context-space";
+import { memoryExcerpt } from "@workspace/lukas-core/agent/memory-relevance";
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { styleDimensions, styleKeys } from "./conversation-style";
 import type { Db } from "./db";
 import { localEncode, type Encode } from "./memory-encoder";
 
 export type Fact = { id: number; text: string };
-type Candidate = Fact & { distance?: number };
+type Candidate = Fact & { distance?: number; space?: string; goals?: number[] };
 export type RecallBudget = { prompt: number; remaining: number };
 type Context = { saving: boolean; free: boolean; hard: boolean; background: boolean; history: number };
 
@@ -46,26 +48,40 @@ function searchExpression(groups: string[][]) {
   return [...tokens].join(" | ");
 }
 
-function rank(facts: Candidate[], groups: string[][], recent: Set<number>) {
+function rank(facts: Candidate[], groups: string[][], recent: Set<number>, query: string, explicit: boolean) {
+  const preferred = preferredSpace(query), goals = goalReferences(query);
   return facts.map((fact) => {
     const words: string[] = fact.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const hits = groups.reduce((sum, group) => sum + Number(group.some((term) => words.some((word) =>
       term === word || Math.min(word.length, term.length) >= 4 && (term.startsWith(word) || word.startsWith(term))))), 0);
     const semantic = fact.distance === undefined ? 0 : Math.max(0, (154 - fact.distance) / 80);
-    const relevant = hits > 0 || semantic > 0;
-    const fresh = recent.has(fact.id);
+    const space = fact.space ?? contextIndex(fact.text).contextSpace;
+    const linked = goals.length > 0 && (fact.goals ?? goalReferences(fact.text)).some(id => goals.includes(id));
+    const applicable = (!goals.length || linked) && (space !== "working" || linked || explicit || preferred === "working");
+    const relevant = applicable && (hits > 0 || semantic > 0 || linked);
+    const fresh = !goals.length && space === "personal" && recent.has(fact.id);
     // Stable preferences and explicit constraints break close ties, never create a match on their own.
     const important = /\b(?:immer|niemals|wichtig|bevorzug\w*|lieblings\w*|frist|deadline|prefer\w*|always|never|important)\b/i.test(fact.text);
-    const score = hits * 1.5 + semantic * 2 + Number(fresh) * 0.15 + Number(important) * 0.25;
+    const score = Number(linked) * 3 + Number(space === preferred) + hits * 1.5 + semantic * 2 + Number(fresh) * 0.15 + Number(important) * 0.25;
     return { fact, score, include: relevant || fresh };
   }).filter((one) => one.include).sort((a, b) => b.score - a.score || b.fact.id - a.fact.id).map((one) => one.fact);
 }
 
-function pack(ranked: Fact[], limit: number) {
+function pack(ranked: Candidate[], limit: number, query: string) {
   const facts: Fact[] = [];
   let used = 0;
-  for (const { id, text } of ranked) {
-    const cost = estimateTokens(`- [${id}] ${text}\n`);
+  for (const row of ranked) {
+    const { id } = row;
+    const space = row.space ?? contextIndex(row.text).contextSpace;
+    const prefix = space === "personal" ? "" : space === "document" ? `[document original:${id}] ` : `[${space}] `;
+    let text = prefix + row.text;
+    let cost = estimateTokens(`- [${id}] ${text}\n`);
+    if (used + cost > limit && row.text.length > 300) {
+      const excerpt = memoryExcerpt(query, row.text, Math.min(1200, limit - used));
+      if (!excerpt) continue;
+      text = prefix + excerpt;
+      cost = estimateTokens(`- [${id}] ${text}\n`);
+    }
     if (used + cost > limit) continue;
     facts.push({ id, text });
     used += cost;
@@ -84,19 +100,25 @@ async function signature(encode: Encode, text: string) {
   } catch { return undefined; } finally { clearTimeout(timer); }
 }
 
-async function candidates(db: Db, account: string, query: string, includeRecent: boolean, encode: Encode) {
+async function candidates(db: Db, account: string, query: string, includeRecent: boolean, encode: Encode, explicit = false) {
   const groups = concepts(query), expression = searchExpression(groups);
-  const latest = (await db.query<Fact & { indexed: boolean }>(
-    "SELECT id::float8 AS id,text,memory_bits IS NOT NULL AS indexed FROM facts WHERE account_id=$1 ORDER BY facts.id DESC LIMIT 5", [account])).rows;
+  const latest = (await db.query<Candidate & { indexed: boolean }>(
+    "SELECT id::float8 AS id,text,context_space AS space,goal_refs AS goals,memory_bits IS NOT NULL AS indexed FROM facts WHERE account_id=$1 ORDER BY facts.id DESC LIMIT 5", [account])).rows;
   if (!latest.length) return { ranked: [], latest };
   const recent = new Set(includeRecent ? latest.slice(0, 3).map((row) => row.id) : []);
   const all = new Map<number, Candidate>(latest.map((row) => [row.id, row]));
   const indexed = latest.some((row) => row.indexed) || latest.length === 5;
   const trivial = /^(?:hi|hey|hallo|hello|danke|thanks|ok|okay|ja|nein|yes|no)[!. ]*$/i.test(query.trim());
   const vector = indexed && !trivial && query.trim().length >= 3 ? signature(encode, query) : undefined;
+  const goals = goalReferences(query);
+  if (goals.length) {
+    const linked = await db.query<Candidate>(`SELECT id::float8 AS id,text,context_space AS space,goal_refs AS goals
+      FROM facts WHERE account_id=$1 AND goal_refs && $2::int[] ORDER BY facts.id DESC LIMIT 64`, [account, goals]);
+    for (const row of linked.rows) all.set(row.id, row);
+  }
   if (expression) {
     const matches = await db.query<Fact>(`
-      SELECT id::float8 AS id,text FROM facts WHERE account_id=$1 AND to_tsvector('simple'::regconfig,text) @@ $2::tsquery
+      SELECT id::float8 AS id,text,context_space AS space,goal_refs AS goals FROM facts WHERE account_id=$1 AND to_tsvector('simple'::regconfig,text) @@ $2::tsquery
       ORDER BY ts_rank_cd(to_tsvector('simple'::regconfig,text),$2::tsquery) DESC,facts.id DESC LIMIT 128`, [account, expression]);
     for (const row of matches.rows) all.set(row.id, row);
   }
@@ -113,16 +135,16 @@ async function candidates(db: Db, account: string, query: string, includeRecent:
         SELECT id,min(bit_count(memory_bits # $2::bit(384)))::int AS distance FROM pool
         WHERE memory_bits IS NOT NULL GROUP BY id ORDER BY distance,id DESC LIMIT 96
       )
-      SELECT f.id::float8 AS id,f.text,n.distance FROM nearest n JOIN facts f ON f.id=n.id
+      SELECT f.id::float8 AS id,f.text,f.context_space AS space,f.goal_refs AS goals,n.distance FROM nearest n JOIN facts f ON f.id=n.id
       WHERE f.account_id=$1 AND n.distance < 154`, [account, bits]);
     for (const row of matches.rows) all.set(row.id, row);
   }
-  return { ranked: rank([...all.values()], groups, recent), latest };
+  return { ranked: rank([...all.values()], groups, recent, query, explicit), latest };
 }
 
 export async function recall(db: Db, account: string, query: string, budget: RecallBudget, context: Pick<Context,"saving" | "background">, encode: Encode = localEncode) {
   const { ranked, latest } = await candidates(db, account, query, !context.saving && !context.background, encode);
-  const { facts, used } = pack(ranked, budget.prompt);
+  const { facts, used } = pack(ranked, budget.prompt, query);
   budget.remaining += budget.prompt - used;
   // No count(*) per chat. Probe only until one more row than the bounded selection.
   const more = latest.length > facts.length || (latest.length === 5 && !!(await db.query(
@@ -131,7 +153,7 @@ export async function recall(db: Db, account: string, query: string, budget: Rec
   const styleFacts = !latest.length || context.background ? [] : (await db.query<Fact>(`
     SELECT DISTINCT pref.id::float8 AS id,pref.text FROM unnest($2::text[]) AS dims(key)
     CROSS JOIN LATERAL (
-      SELECT id,text FROM facts WHERE account_id=$1 AND cardinality(style_keys)>0
+      SELECT id,text FROM facts WHERE account_id=$1 AND context_space='personal' AND cardinality(style_keys)>0
         AND dims.key=ANY(style_keys) ORDER BY id DESC LIMIT 1
     ) pref ORDER BY 1`, [account, styleDimensions])).rows;
   return { facts, more, styleFacts };
@@ -139,21 +161,40 @@ export async function recall(db: Db, account: string, query: string, budget: Rec
 
 export async function searchMemory(db: Db, account: string, query: string, budget: RecallBudget, encode: Encode = localEncode) {
   if (!query.trim() || budget.remaining < 8) return [];
-  const { ranked } = await candidates(db, account, query, false, encode);
+  const request = originalRequest(query);
+  if (request) {
+    const { rows: [row] } = await db.query<Candidate>(`SELECT id::float8 AS id,text,context_space AS space
+      FROM facts WHERE account_id=$1 AND id=$2`, [account, request.id]);
+    if (!row || (row.space ?? contextIndex(row.text).contextSpace) !== "document") return [];
+    for (let size = Math.min(2200, budget.remaining); size >= 2; size = Math.floor(size / 2)) {
+      const text = originalPart(row.text, row.id, request.offset, size);
+      if (!text) break;
+      const used = estimateTokens(`- [${row.id}] ${text}\n`);
+      if (used <= budget.remaining) {
+        budget.remaining -= used;
+        return [{ id: row.id, text }];
+      }
+    }
+    return [];
+  }
+  const { ranked } = await candidates(db, account, query, false, encode, true);
   // Parallel helpers share the turn's remaining allowance. No await between reading and debiting.
-  const { facts, used } = pack(ranked, Math.min(1536, budget.remaining));
+  const { facts, used } = pack(ranked, Math.min(1536, budget.remaining), query);
   budget.remaining -= used;
   return facts;
 }
 
 export async function remember(db: Db, account: string, facts: string[]): Promise<number> {
-  const input = facts.map((text, place) => ({ text, place, keys: styleKeys(text) }));
+  const input = facts.map((text, place) => {
+    const { contextSpace, goalRefs } = contextIndex(text);
+    return { text, place, space: contextSpace, goals: goalRefs, keys: contextSpace === "personal" ? styleKeys(text) : [] };
+  });
   const saved = await db.query(
-    `INSERT INTO facts(account_id,text,style_keys,managed)
-      SELECT $1,t.text,t.keys,true FROM (
-        SELECT DISTINCT ON (lower(text)) text,place,keys
-        FROM jsonb_to_recordset($2::jsonb) AS u(text text,place int,keys text[]) ORDER BY lower(text),place
-      ) t WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.account_id=$1 AND lower(f.text)=lower(t.text))
+    `INSERT INTO facts(account_id,text,style_keys,managed,context_space,goal_refs)
+      SELECT $1,t.text,t.keys,true,t.space,t.goals FROM (
+        SELECT DISTINCT ON (lower(text)) text,place,keys,space,goals
+        FROM jsonb_to_recordset($2::jsonb) AS u(text text,place int,keys text[],space text,goals int[]) ORDER BY lower(text),place
+      ) t WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.account_id=$1 AND md5(lower(f.text))=md5(lower(t.text)) AND lower(f.text)=lower(t.text))
       ORDER BY t.place ON CONFLICT DO NOTHING`, [account, JSON.stringify(input)]);
   return saved.rowCount!;
 }

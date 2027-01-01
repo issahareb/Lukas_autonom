@@ -3,6 +3,7 @@
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { secretStatus, SECRET_FILE } from "./lib/secrets";
+import { startContextIndex } from "./lib/context-backfill";
 import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
@@ -215,6 +216,7 @@ const server = app.listen(bind, (err) => {
     startMoltbookWorker();
     startAutonomy();
     startSelfRepair();
+    startContextIndex();
     startConsolidationWorker();
     startSandboxCleanup();
     startSchedule();

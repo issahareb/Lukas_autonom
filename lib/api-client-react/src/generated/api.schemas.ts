@@ -683,6 +683,11 @@ export interface Memory {
   category: string;
   importance: number;
   tags: string[];
+  /** @nullable */
+  contextSpace?: string | null;
+  /** @nullable */
+  goalRefs?: number[] | null;
+  superseded?: boolean;
   createdAt: string;
 }
 
@@ -2384,6 +2389,18 @@ export type SetReplyCorrectionScopeBody = {
 };
 
 export type GetMemoriesParams = {
+/**
+ * @nullable
+ */
+space?: string | null;
+/**
+ * @nullable
+ */
+before?: number | null;
+/**
+ * @nullable
+ */
+goal?: number | null;
 /**
  * @nullable
  */

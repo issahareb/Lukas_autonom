@@ -519,9 +519,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "web_search":
       return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
     case "query_memory": {
-      const { memoryContextFor } = await import("./memory-retrieval");
-      const result = await memoryContextFor(String(input.query), 10,
-        () => markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey));
+      const { memoryContextFor, readOriginal } = await import("./memory-retrieval");
+      const mark = async () => { await markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey); };
+      const query = String(input.query);
+      const result = await readOriginal(query, mark) ?? await memoryContextFor(query, 10, mark, undefined, true);
       return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
     case "get_moltbook_activity": {
