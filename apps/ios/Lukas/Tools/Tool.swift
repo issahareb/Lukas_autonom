@@ -96,17 +96,32 @@ struct ToolMenu: View {
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            sections.fixedSize(horizontal: false, vertical: true)
-            ScrollView { sections }
+        // A single set of controls, also when the sheet has to scroll. The
+        // system handles VoiceOver escape, interactive dismissal and focus.
+        ScrollView {
+            sections
+                .padding(.horizontal, 18)
+                .padding(.top, 24)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 16)
-        .frame(maxWidth: 460)
-        .background(.regularMaterial, in: .rect(cornerRadius: 32, style: .continuous))
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .contain)
+        .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("tools")
+        .padding(.bottom, 4)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            GlassBar().padding(.bottom, 4)
+        }
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
+        .presentationBackground(.regularMaterial)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        if typeSize.isAccessibilitySize { return [.large] }
+        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 224 : 280) : 548
+        return [.height(height), .large]
     }
 
     private var sections: some View {
@@ -167,9 +182,6 @@ struct ToolMenu: View {
         .contentShape(.rect)
         .accessibilityLabel(tool.title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier("tool-\(tool.rawValue)")
-        // Leave the container as a group. Making it actionable gives it a
-        // hit area over every tile and an unnamed stop in VoiceOver.
-        .accessibilityAction(.escape) { app.showsTools = false }
     }
 }
 

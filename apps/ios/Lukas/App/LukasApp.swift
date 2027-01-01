@@ -116,6 +116,7 @@ struct Pages: View {
     @State private var visited: [AppState.Tab] = [.chat]
 
     var body: some View {
+        @Bindable var app = app
         GeometryReader { space in
             let width = space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing
             ZStack {
@@ -131,27 +132,13 @@ struct Pages: View {
             .modifier(BesideChats(width: width))
         }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 10) {
-                if app.showsTools {
-                    // Only the space ABOVE the tools dismisses them. No full-screen
-                    // gesture, scroll view or transformed hit area behind the buttons.
-                    Color.clear.contentShape(.rect).onTapGesture { closeTools() }
-                        .accessibilityHidden(true)
-                    ToolMenu()
-                        .layoutPriority(1)
-                        .transition(.opacity)
-                }
-                GlassBar().layoutPriority(2)
+            if !app.showsTools {
+                GlassBar().padding(.bottom, 2).accessibilityHidden(app.showsChats)
             }
-            .padding(.bottom, 2)
-            .background {
-                if app.showsTools {
-                    Color.paper.opacity(0.55).ignoresSafeArea()
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .accessibilityHidden(app.showsChats)
         }
+        // Keep the tool grid in its own presentation. A bar and a menu in the
+        // same overlay can share a hit region even though they look separate.
+        .sheet(isPresented: $app.showsTools) { ToolMenu() }
         .overlay { ChatSidebar() }
         .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }
         .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
@@ -161,7 +148,6 @@ struct Pages: View {
             if !visited.contains(tab) { visited.append(tab) }
             Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
         }
-        .animation(.smooth(duration: 0.3), value: app.showsTools)
         // Where he works and what is new: often while somebody looks at the list or he works, else now and then.
         .task(id: Watch(isActive: phase == .active, isOpen: app.showsChats)) {
             guard phase == .active else { return }
@@ -174,7 +160,6 @@ struct Pages: View {
     }
 
     private struct Watch: Equatable { let isActive: Bool; let isOpen: Bool }
-    private func closeTools() { withAnimation(.smooth(duration: 0.25)) { app.showsTools = false } }
 
     @ViewBuilder private func page(_ tab: AppState.Tab) -> some View {
         switch tab {
