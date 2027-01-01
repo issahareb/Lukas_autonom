@@ -347,17 +347,27 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if ["chat-action", "form-fill", "form-submit"].contains(card.grund) {
+            if let handover = Handover(card: card) {
+                CloudHandoff(chat: chat, handover: handover) { done in
+                    decide(done, done ? "return:" + card.id : nil)
+                }.id(card.id).disabled(isBusy)
+            } else if ["chat-action", "form-fill", "form-submit", "form-live"].contains(card.grund) {
+                let liveEntry = card.grund == "form-live"
                 let submit = card.grund == "form-submit"
                 let fill = card.grund == "form-fill"
-                let token = submit ? "submit:" : (fill ? "fill:" : "action:")
-                Label(submit ? t("Submit this form?", "Dieses Formular absenden?") :
+                let token = liveEntry ? "live:" : submit ? "submit:" : (fill ? "fill:" : "action:")
+                Label(liveEntry ? t("Enter these values on the live page?", "Diese Angaben auf der Webseite eintragen?") :
+                    submit ? t("Submit this form?", "Dieses Formular absenden?") :
                     fill ? t("Fill in this form?", "Dieses Formular ausfüllen?") :
                     t("Allow this change?", "Diese Änderung erlauben?"), systemImage: submit ? "paperplane" : "hand.raised")
                     .font(.headline)
                 Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
                     .environment(\.layoutDirection, .leftToRight)
-                if fill {
+                if liveEntry {
+                    Text(t("The site may save values as soon as they are entered. You control the final click.",
+                           "Die Seite kann Angaben schon bei der Eingabe speichern. Den letzten Klick übernimmst du."))
+                        .font(.subheadline).foregroundStyle(.muted)
+                } else if fill {
                     Text(t("Filling it in does not authorize submission.", "Zum Absenden fragt Lukas separat."))
                         .font(.subheadline).foregroundStyle(.muted)
                 }

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
 import { createEngine, extractSearchResults, searchFit, searchProviders, showsAmount } from './engine.mjs';
 import { chromium } from 'playwright';
+import { humanCheck } from './live-form.mjs';
 import { startServer } from './server.mjs';
 
 test('independent search only uses alternate providers',()=>{
@@ -268,4 +269,11 @@ test('read-only pages work even if the persistent profile store is unavailable',
     await new Promise(resolve => proxy.close(resolve));
     await rm(dir, {recursive:true, force:true});
   }
+});
+
+test('a verification prompt needs a person, without reading any response or interacting',async()=>{
+  const page=(count,title)=>({locator:()=>({count:async()=>count}),title:async()=>title});
+  assert.equal(await humanCheck(page(1,'Apply')),true);
+  assert.equal(await humanCheck(page(0,'Verify you are human')),true);
+  assert.equal(await humanCheck(page(0,'Apply')),false);
 });

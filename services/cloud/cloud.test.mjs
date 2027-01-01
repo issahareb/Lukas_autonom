@@ -2792,17 +2792,70 @@ test("the approved preview stays immutable and lost submission receipts prevent 
   assert.equal((await who.get("/lukas/aktionen/chat/"+chat)).data.length,1);
 });
 
+test("interactive check pauses the turn, keeps its session private and never clicks submit", async () => {
+  const who=await signIn("browser-pause@example.com"), chat=await who.chat();
+  const url="https://forms.example/apply", service={origin:"https://stub.invalid",token:"fixture"};
+  const calls=[], choices=[], keys=new Set();
+  const transport=async (_url, init)=>{
+    const {phase,key}=JSON.parse(init.body);
+    calls.push(phase);
+    if (phase==="inspect") return Response.json({ok:false,dispatched:false});
+    keys.add(key);
+    if (phase==="open") return Response.json({ok:true,help:"captcha"});
+    if (phase==="resume") return Response.json({ok:true,revision:"a",plan:{action:url,button:"Send",
+      fields:[{name:"contact",label:"Name",type:"text",required:true}]}});
+    if (phase==="apply") return Response.json({ok:true,dispatched:true});
+    return Response.json({ok:true,receipt:false});
+  };
+  const make=allow=>new m.FormTurn(service,url,new AbortController().signal,
+    new m.ActionBook(pool,who.id,chat,async()=>true),async kind=>{choices.push(kind);return true;},transport,
+    async(key,reason)=>{assert.ok(keys.has(key));choices.push(reason);return allow;});
+  const stopped=make(false);
+  assert.equal((await stopped.run({phase:"inspect",values:[]})).ok,false);
+  await stopped.close();
+  assert.deepEqual(calls,["inspect","open","close"]);
+  keys.clear();choices.length=0;calls.length=0;
+  const live=make(true);
+  const fields=await live.run({phase:"inspect",values:[]});
+  assert.equal(fields.ok,true);
+  assert.ok(!fields.text.includes([...keys][0]));
+  assert.equal((await live.run({phase:"fill",values:["Sample"]})).ok,false);
+  assert.equal((await live.run({phase:"submit",values:[]})).ok,false);
+  await live.close();
+  assert.equal(keys.size,1);
+  assert.deepEqual(choices,["captcha","form-live","review"]);
+  assert.deepEqual(calls,["inspect","open","resume","apply","finish","close"]);
+  assert.equal((await who.get("/lukas/aktionen/chat/"+chat)).data.length,1);
+});
+
+test("handback requires a real release in the owning chat, cannot authorize submit",async()=>{
+  const who=await signIn("browser-return@example.com"), other=await signIn("browser-other@example.com");
+  const chat=await who.chat(), id=randomUUID(), key=randomUUID();
+  await pool.query("INSERT INTO cards(id,conversation_id,card,browser_key) VALUES($1,$2,$3,$4)",[id,chat,{
+    id,grund:"browser-help",status:"offen",modelle:[],bisher:"test",bis:new Date(Date.now()+60_000).toISOString(),
+  },key]);
+  const path="/anthropic/conversations/"+chat+"/frontier", body={karte:id,erlauben:true,modell:"return:"+id};
+  assert.ok(!JSON.stringify((await who.get(path)).data).includes(key));
+  assert.equal((await who.ask("POST",path,body)).status,404);
+  await pool.query("UPDATE cards SET browser_state='returned' WHERE id=$1",[id]);
+  assert.equal((await other.ask("POST",path,body)).status,404);
+  assert.equal((await who.ask("POST",path,{...body,modell:"submit:"+id})).status,404);
+  assert.equal((await who.ask("POST",path,body)).status,200);
+  assert.equal((await who.ask("POST",path,body)).status,404);
+  await pool.query("DELETE FROM cards WHERE id=$1",[id]);
+});
+
 test("form decisions cannot be interchanged, reused, moved to a different account or treated as a model choice", async () => {
   const who=await signIn("form-card@example.com"), chat=await who.chat();
   const route="/anthropic/conversations/"+chat+"/frontier";
-  for (const [kind,prefix] of [["form-fill","fill:"],["form-submit","submit:"],["chat-action","action:"]]) {
+  for (const [kind,prefix] of [["form-fill","fill:"],["form-live","live:"],["form-submit","submit:"],["chat-action","action:"]]) {
     const id=randomUUID();
     await pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [id,chat,{
       id,grund:kind,status:"offen",modelle:[],bisher:"test",bis:new Date(Date.now()+60_000).toISOString(),
     }]);
     assert.equal((await who.get(route)).data.karte.id,id);
     const decision={karte:id,erlauben:true};
-    for (const choice of ["install:", "fill:", "submit:", "action:","transfer:"].filter(v=>v!==prefix))
+    for (const choice of ["install:", "fill:", "submit:", "action:","transfer:","live:","return:"].filter(v=>v!==prefix))
       assert.equal((await who.ask("POST",route,{...decision,modell:choice+id})).status,404);
     assert.equal((await who.ask("POST",route,{...decision,modell:prefix+id})).status,200);
     assert.equal((await who.ask("POST",route,{...decision,modell:prefix+id})).status,404);

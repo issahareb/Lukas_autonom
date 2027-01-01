@@ -1147,7 +1147,7 @@ export default function Chat() {
                       </Bubble>
                     )}
 
-                    {frontier?.chat === activeId && <FrontierCard key={frontier.frage.id} frage={frontier.frage} conversationId={activeId} onEntschieden={frage => setFrontier({ chat: activeId, frage })} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
+                    {frontier?.chat === activeId && <FrontierCard key={frontier.frage.id} frage={frontier.frage} conversationId={activeId} onEntschieden={frage => setFrontier(prev => prev?.chat === activeId && prev.frage.id === frage.id ? { chat: activeId, frage } : prev)} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {approvalCards(openApprovals)}
                     {activeId > 0 && <ChatActionReviews key={"reviews-" + activeId} conversation={activeId}
                       busy={streaming || !!pendingOnLateArrival} onVisible={() => { if (atBottom) scrollToBottom("auto"); }} />}

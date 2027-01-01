@@ -6,10 +6,11 @@ import { Check, Loader2, Rocket, X } from "lucide-react";
 import { apiMessage } from "@/lib/api-message";
 import { activeLanguage, useLanguage } from "@/lib/i18n";
 import { api } from "@/lib/lukas-api";
+import { BrowserCard } from "./browser-card";
 import { Button } from "./ui/button";
 
 const actionTokens = { "skill-transfer": "transfer:", "skill-install": "install:", "chat-action": "action:",
-  "form-fill": "fill:", "form-submit": "submit:" } as const;
+  "form-fill": "fill:", "form-submit": "submit:", "form-live": "live:", "browser-help": "return:" } as const;
 type ActionKind = keyof typeof actionTokens;
 const isAction = (value:string): value is ActionKind => Object.hasOwn(actionTokens,value);
 
@@ -59,6 +60,16 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
     finally { setSending(null); }
   }
 
+  if (kind === "browser-help") {
+    if (question.status !== "offen") return null;
+    const session="cloud-"+question.id;
+    return <div>
+      <BrowserCard sitzung={session} uebergabe={{surface:"lukas-browser",id:question.id,conversationId,
+        sitzung:session,grund:question.bisher,art:"angaben"}} onFertig={()=>void decide(true)} onSichtbar={onVisible}/>
+      <Button variant="outline" disabled={!!sending} onClick={()=>void decide(false)}>{t("Cancel")}</Button>
+      {error && <p role="alert">{error}</p>}
+    </div>;
+  }
   if (kind) {
     if (question.status !== "offen") return <p role="status">{question.status === "erlaubt"
       ? t("Permission recorded. Awaiting the result.") : t("Action declined.")}</p>;
@@ -66,11 +77,13 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
       "skill-install": [t("Install this software on your cloud computer?"), t("Install once")],
       "skill-transfer": [t("Share this data with the indicated service?"), t("Share once")],
       "chat-action": [t("Allow this change?"), t("Allow once")],
+      "form-live": [t("Enter these values on the live page?"), t("Fill in once")],
       "form-fill": [t("Fill in this form without submitting it?"), t("Fill in once")],
       "form-submit": [t("Submit this form?"), t("Submit once")],
     }[kind];
     return <section className="frage-karte" aria-busy={!!sending}>
       <h3>{title}</h3>
+      {kind==="form-live" && <p>{t("The site may save values as soon as they are entered. You control the final click.")}</p>}
       <pre dir="ltr" className="whitespace-pre-wrap break-words text-sm">{question.bisher}</pre>
       <div className="frontier-knoepfe">
         <Button disabled={!!sending || Date.parse(question.bis ?? "") <= Date.now()} onClick={() => void decide(true)}>{button}</Button>

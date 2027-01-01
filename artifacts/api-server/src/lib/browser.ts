@@ -234,6 +234,7 @@ export type OperationResult = {
   ok: boolean;
   /** The operator has the wheel. None of the steps ran. */
   uebernommen?: boolean;
+  humanCheck?: boolean;
   fehler?: string;
   url?: string;
   titel?: string;

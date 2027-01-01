@@ -61,3 +61,15 @@ it("keeps a form grant separate from model choice and submission", async () => {
   await waitFor(()=>expect(calls).toHaveLength(1));
   expect(calls[0].body).toMatchObject({karte:"f1",erlauben:true,modell:"fill:f1"});
 });
+
+it("never authorizes live entry with a model choice or a submit grant", async () => {
+  const card:FrontierQuestion={id:"f2",grund:"form-live",status:"offen",modelle:[],bisher:"forms.example",
+    bis:new Date(Date.now()+90_000).toISOString()};
+  const calls=serverMock(()=>({body:{karte:{...card,status:"erlaubt"}}}));
+  render(<FrontierCard frage={card} conversationId={9} onEntschieden={vi.fn()} />);
+  expect(screen.getByText(/schon bei der Eingabe speichern/)).toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Einmal absenden"})).toBeNull();
+  await userEvent.click(screen.getByRole("button",{name:"Einmal ausfüllen"}));
+  await waitFor(()=>expect(calls).toHaveLength(1));
+  expect(calls[0].body).toMatchObject({karte:"f2",erlauben:true,modell:"live:f2"});
+});

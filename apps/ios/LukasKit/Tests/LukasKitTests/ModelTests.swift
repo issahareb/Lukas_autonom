@@ -214,6 +214,19 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.messages.count == 2 && chat.problem == nil && chat.draft.isEmpty)
     }
 
+    @Test func cloudBrowserOnlyOpensAnActiveHandoffCard() {
+        let id = UUID().uuidString.lowercased()
+        var card = FrontierCard(id: id, grund: "browser-help", bisher: "Review in the browser",
+                                modelle: [], status: "offen", bis: Date().addingTimeInterval(60))
+        #expect(Handover(card: card)?.session == "cloud-" + id)
+        #expect(Handover(card: card)?.page == nil)
+        card.grund = "form-submit"
+        #expect(Handover(card: card) == nil)
+        card.grund = "browser-help"
+        card.status = "abgelehnt"
+        #expect(Handover(card: card) == nil)
+    }
+
     @Test func actionReviewIsScopedAndDoesNotSendAContinuation() async {
         let service = Shaky(), chat = model(service, 2)
         let local = ActionReview(id: 17, conversation: 2, tool: "browser_do", createdAt: Date(), revision: "v1", smsId: nil)

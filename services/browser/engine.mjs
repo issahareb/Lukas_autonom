@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { liveForm, humanCheck } from './live-form.mjs';
 import { cloudForm } from './cloud-form.mjs';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
@@ -416,9 +417,61 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     state.turn = turn.catch(() => {});
     return turn;
   }
+  // The key stays between the two backend services. Never create a persistent
+  // profile or fall back to another tab when a temporary session is missing.
+  async function cloudLive(input) {
+    if (!/^[0-9a-f-]{36}$/.test(input.key)) throw new Error('Invalid live session');
+    const name='cloud-form-'+input.key;
+    const key=createHash('sha256').update(name).digest('hex');
+    const unavailable={ok:false,offen:false,abgelaufen:true,dispatched:false};
+    let state=sessions.get(key);
+    if (input.phase==='close') {
+      if (state?.formOrigin) await close(key);
+      return {ok:true};
+    }
+    if (input.phase==='open') {
+      if (state || active>=2) return unavailable;
+      const url=new URL(input.url);
+      if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return unavailable;
+      active++;
+      try {
+        state=await session(name,true);
+        state.formOrigin=url.origin;
+        state.busy=true;
+        state.deadline=Date.now()+12*60_000;
+        await navigate(state.page,url.href);
+      } catch {
+        if (state) await close(key);
+        return unavailable;
+      } finally { active--; if(state) state.busy=false; }
+    }
+    if (!state?.formOrigin || state.busy || state.deadline<Date.now()) return unavailable;
+    if (['watch','takeover','control'].includes(input.phase)) {
+      if (!state.viewing) return unavailable;
+      if (input.phase==='control' && (!Array.isArray(input.eingaben) ||
+          input.eingaben.some(e=>!['klick','scroll','text','taste','waehle'].includes(e?.art)))) return unavailable;
+      const view=await oversee(input.phase,{...input,sitzung:name});
+      if (view.url) view.url=new URL(view.url).origin;
+      return view;
+    }
+    if (!['open','resume','apply','finish','view'].includes(input.phase)) return unavailable;
+    if (held(state)) return unavailable;
+    state.busy=true;
+    state.viewing=false;
+    state.used=Date.now();
+    try {
+      if (input.phase==='view') { state.viewing=true; return {ok:true}; }
+      const result=await liveForm(state,input);
+      state.viewing=!!result.help || input.phase==='apply' && result.ok;
+      return result;
+    } catch { return {ok:false,dispatched:!!state.applied}; }
+    finally { state.busy=false; }
+  }
+
   const film = createFilm({ executablePath: launch.executablePath, env: launch.env, args });
   async function run(operation, input) {
     if (['watch', 'takeover', 'control'].includes(operation)) return oversee(operation, input);
+    if (operation === 'cloud-live') return cloudLive(input);
     if (operation === 'film') return film(input);
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');
     if (operation === 'cloud-form') {
@@ -571,6 +624,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         return element;
       };
       const steps = []; let alone = false;
+      const needsPerson = () => ({ok:false,humanCheck:true,schritte:steps});
       for (const [index, step] of input.schritte.entries()) {
         if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
@@ -578,6 +632,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
             await checkPayment(payment);
             throw new Refused('Zahlung nur durch den Nutzer im geschützten Browser abschließen.');
           }
+          if (step.art!=='oeffne' && await humanCheck(state.page)) return needsPerson();
           const checked = await watch(step);
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
@@ -606,6 +661,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           break;
         }
       }
+      if (await humanCheck(state.page)) return needsPerson();
       // A quick takeover and release still invalidates the old plan and its snapshot.
       const result = interrupted() ? null : await snapshot(state, true);
       if (!result || interrupted()) return { ok: false, uebernommen: true, schritte: steps };
@@ -613,7 +669,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     } catch { return { ok:false, fehler:'Browserauftrag fehlgeschlagen. Erreichbarkeit, Seitenzugriff oder Sitzung prüfen; ausgeführte Aktionen nicht blind wiederholen.' }; }
     finally { clearTimeout(timer); active--; if(state) { state.busy=false; state.used=Date.now(); if(operation!=='operate') await close(state.key); } }
   }
-  const cleanup = setInterval(() => { for(const [key,state] of sessions) if(!state.busy && !held(state) && Date.now()-state.used>600000) void close(key); },60000);
+  const cleanup = setInterval(() => { for(const [key,state] of sessions) if(!state.busy && (state.deadline<Date.now() || (!held(state) && Date.now()-state.used>600000))) void close(key); },60000);
   cleanup.unref();
   return { run, async ready() { const b=await chromium.launch(launch); try { const p=await b.newPage(); await p.setContent('<body><script>document.body.dataset.ready="yes"</script></body>'); if(await p.locator('body').getAttribute('data-ready')!=='yes') throw new Error('Browser probe failed'); } finally { await b.close(); } }, async close() { clearInterval(cleanup); await Promise.all([...sessions.keys()].map(close)); } };
 }

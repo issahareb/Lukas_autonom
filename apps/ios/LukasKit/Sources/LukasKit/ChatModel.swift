@@ -579,13 +579,13 @@ public final class ChatModel {
         do {
             let updated = try await service.decideFrontier(card, in: id, allow: allow, model: model, language: language)
             if recoveredCard?.id == card.id { recoveredCard = nil }
-            live?.update(frontier: updated)
+            if live?.frontier?.id == card.id { live?.update(frontier: updated) }
             paint()
         } catch {
             // The turn went on without an answer.
             let current = try? await service.frontierCard(in: id)
             if recoveredCard?.id == card.id { recoveredCard = current }
-            live?.update(frontier: current ?? nil)
+            if live?.frontier?.id == card.id { live?.update(frontier: current ?? nil) }
             paint()
         }
     }

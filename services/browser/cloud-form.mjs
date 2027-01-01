@@ -48,6 +48,7 @@ export async function cloudForm(launch, allowed, input, configure) {
       const candidates = [...document.forms].filter(f => f.method === 'post');
       if (candidates.length !== 1) return null;
       const form = candidates[0], fields = [], buttons = [];
+      if (form.hasAttribute('onsubmit') || document.querySelector('.cf-turnstile,.g-recaptcha,.h-captcha,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"]')) return null;
       const names = new Set();
       for (const e of form.elements) {
         if (e.disabled || e.type === 'fieldset') continue;

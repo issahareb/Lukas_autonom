@@ -147,6 +147,7 @@ ALTER TABLE charges ADD COLUMN IF NOT EXISTS pot text NOT NULL DEFAULT 'instant'
 CREATE TABLE IF NOT EXISTS cards (
   id uuid PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE, card jsonb NOT NULL,
   allowed boolean, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS browser_key uuid, ADD COLUMN IF NOT EXISTS browser_state text;
 CREATE INDEX IF NOT EXISTS cards_conversation ON cards(conversation_id);
 CREATE INDEX IF NOT EXISTS charges_quota ON charges(quota_id);
 -- No account data. Never reopen the pre-launch window after the last buyer leaves.
@@ -278,7 +279,7 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM image_edit_receipts WHERE created_at<now()-interval '1 day'");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query(`DELETE FROM cards WHERE created_at<now()-interval '1 day' OR
-    (card->>'grund' IN ('form-submit','form-fill','skill-transfer','chat-action','skill-install')
+    (card->>'grund' IN ('form-submit','form-fill','form-live','browser-help','skill-transfer','chat-action','skill-install')
       AND created_at<now()-interval '5 minutes')`);
   await db.query(`UPDATE chat_actions SET state=CASE state WHEN 'waiting' THEN 'skipped' ELSE 'uncertain' END,
     changed_at=now() WHERE state IN ('waiting','running') AND changed_at<now()-interval '15 minutes'`);

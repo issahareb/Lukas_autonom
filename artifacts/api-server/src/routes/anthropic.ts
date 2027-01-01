@@ -75,7 +75,7 @@ import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 import { noticeContext, noticeExists } from "../lib/read-notices";
-import { handoverRoutingText } from "../lib/browser-view";
+import { handoverRoutingText, requestHandover } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
 
 /** A finished answer and the films made for it belong together, also when the turn was stopped. */
@@ -642,6 +642,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // eyes, even if the operator himself has not taken anything.
     let imagesSeen = false;
     let formQuestion = false;
+    const verification: { session?:string } = {};
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
@@ -895,7 +896,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         const input = checked.input;
         const started = Date.now();
         const workStep = await startWorkStep(toolCall);
-        if (stopTools() || correctionPending(convId)) {
+        if (verification.session || stopTools() || correctionPending(convId)) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
@@ -917,6 +918,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             workStep,
             onFormQuestion: visible => { formQuestion = visible; },
             onAmbiguousTarget: () => { modelErrors++; },
+            onHumanCheck: session => { verification.session ??= session; },
             receiptBook,
             ownerDashboard: true,
             observeWeb: read?.observe,
@@ -1008,6 +1010,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
       convo.push(...toolMessages);
+      if (verification.session) {
+        const grund=language==="en" ? "Please complete the security check in the browser, then tap Done."
+          : "Bitte bestätige die Sicherheitsabfrage im Browser und tippe danach auf Fertig.";
+        const handover=requestHandover({sitzung:verification.session,art:"captcha",grund},convId);
+        stepsValue.push(showStep("browser_uebergabe",{},handover,true,0,send));
+        lastRound=grund;
+        stillWorking=false;
+        break;
+      }
       if (replay?.tool === "ruf_an") {
         // Never ask the model to reconstruct, repeat or embellish a confirmed call.
         const outcome = outcomes.at(-1);
@@ -1067,7 +1078,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // From here the answer is only put into words. A later message is a new one.
     closeAdditions?.();
 
-    const draft = receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
+    const draft = verification.session || receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
     if(receiptChecked && stillWorking && !interrupted) {
       interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
       workProgressStatus("interrupted");
@@ -1144,7 +1155,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes,"",receiptBook) : "";
     if (completion) {
       try {
-        const polished = req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
+        const polished = verification.session || req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
           signal,
           systemPrompt,
           conversation: convo,

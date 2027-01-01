@@ -67,6 +67,12 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
 
       const e = await operatePage(session, steps, ctx.browserGuard ? undefined : access, fromWallet, ctx.browserGuard);
       notePage(ctx.conversationId, session, e?.url);
+      if (e?.humanCheck) {
+        ctx.onHumanCheck?.(session);
+        const acted = e.schritte?.some(s => !["oeffne","warte","scrolle"].includes(s.art));
+        return JSON.stringify({status:acted ? "unklar" : "blocked", reason:"human_verification",
+          detail:"Pause for a human check. Request browser_uebergabe with art=captcha in this exact session. Never attempt the check yourself. After handback inspect the page. Never repeat a possible submission."});
+      }
       if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
       // A transport failure can arrive after a submit. Keep the reservation
       // uncertain until reconciled rather than making the plan retryable.

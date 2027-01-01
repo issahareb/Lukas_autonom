@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { viewer } from "./browser-handoff";
 import { chatReviews, reviewAction } from "./action-book";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
@@ -423,6 +424,14 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     return found;
   };
   // Same operator-facing contract as Personal. A review can never grant a tool or enqueue work.
+  for (const [path,phase] of [["sicht","watch"],["uebernahme","takeover"],["eingabe","control"]] as const) {
+    app.post("/api/lukas/browser/"+path,async(req,res)=>{
+      if (!config.formBrowser || !enabled("web") || !await allowed(pool,config,who(req))) throw missing(req);
+      const view=await viewer(pool,config.formBrowser,who(req),phase,req.body);
+      if (!view) throw missing(req);
+      res.json(view);
+    });
+  }
   const reviews = "/api/lukas/aktionen/chat/:conversation";
   app.get(reviews, async (req, res) => {
     const { id } = await conversationOf(req, req.params.conversation);

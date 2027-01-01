@@ -13,6 +13,16 @@ public struct Handover: Equatable, Identifiable, Sendable {
     /// Where the browser opens when nothing is open yet.
     public var page: String?
 
+    /// Cloud handoffs are ephemeral cards. Never open a user-provided address here.
+    public init?(card: FrontierCard) {
+        guard card.grund == "browser-help", card.isOpen, UUID(uuidString: card.id) != nil else { return nil }
+        id = card.id
+        session = "cloud-" + card.id
+        reason = card.bisher
+        kind = .angaben
+        page = nil
+    }
+
     /// Only the tool for it can ask. Ordinary output that looks alike is never treated as a request.
     public init?(step: WorkStep, conversation: Int?) {
         guard step.ok, step.tool == "browser_uebergabe", let conversation, let answer = JSONValue(parsing: step.result),
