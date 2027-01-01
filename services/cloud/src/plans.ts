@@ -181,7 +181,8 @@ async function windowed(db: Db, account: string, { plan }: Found, begin: boolean
 /** A short answer needs about so much. With less, waiting is more honest than half a sentence. */
 const SHORT = 1_000;
 
-async function monthly(db: Db, account: string, { plan, until, purchase, share, temporary = false }: Found, full: Month, begin: boolean): Promise<Standing> {
+async function monthly(db: Db, account: string, { plan, until, purchase, share, temporary: trial }: Found, full: Month, begin: boolean): Promise<Standing> {
+  const temporary = trial === true;
   // What was bought is found by the purchase: whoever deletes the account and restores the subscription goes on with
   // the same month. And whoever pays after an invitation starts a full one.
   const running = async () => (await db.query<Quota>(

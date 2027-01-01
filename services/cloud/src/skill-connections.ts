@@ -101,6 +101,7 @@ export class SkillConnections {
     const recipe=req && this.connected.get(req.server)?.recipe;
     if (req && recipe && "url" in recipe && Object.keys(req.args).length)
       return [recipe.url,req.name,req.args];
+    return undefined;
   }
 
   async call(input:Record<string,unknown>|undefined, dispatch?: () => Promise<void>):Promise<ToolResult> {

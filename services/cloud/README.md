@@ -354,6 +354,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
 | `LUKAS_CLOUD_TEST_COMPUTER_MICROS` | no | Shared monthly limit for invited and temporary computers in micro-USD. Default and maximum 5,000,000. Zero disables new sponsored work. |
 | `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
+| `LUKAS_CLOUD_COMPUTER_PREPARE` | no | Set to `off` to use only an existing versioned base. Otherwise an enabled computer environment prepares its missing base once at service startup. |
 | `LUKAS_NIMBLE` | no | `on` selects sponsored web research across all plans, including guests and personal model keys. Read [Nimble setup](../../docs/nimble.md) first. |
 | `NIMBLE_API_KEY` | no | Service secret for one dedicated grant and database. |
 | `LUKAS_NIMBLE_TEMPLATES` | no | Approved HTTPS path prefixes mapped to URL-only Extract Templates. |
@@ -437,3 +438,9 @@ Eligible interactive chats on a paid plan or using a personal model key can insp
 A read-only inspection that finds no supported static form can open the same URL in a temporary Chromium session. On a landing page it can follow one clearly labeled same-origin application link. Detected verification stops static inspection. A live page can clear its own check during a short passive wait. An outstanding check ends the turn without interaction, handover, retries or an upgrade request.
 
 Live entry requires approval of the destination and values in chat. The site may save input immediately. Sending requires a separate one-time approval. Only a single, unambiguous same-origin POST form with a matching layout, original submitter and unchanged entries is supported. A successful response and a visible confirmation are required. If the result is uncertain, the chat action stays open for review. Closing the turn releases the temporary browser.
+
+### Prepared computer disks
+
+The computer environment must be dedicated to this service. A configured installation uses one temporary, billable, isolated builder when its regional base is missing. This is separate from customer compute. No customer checkpoint, repository, runtime environment variables or service credentials are copied to the disk. The builder installs the packages and checks Python, JavaScript, the working directory, privileges and network isolation before saving. Its disk name is derived from the region and the setup and verification scripts. Startup uses a PostgreSQL session lock across replicas. A failed build never publishes an incomplete disk or falls back to installing software during a user request. Inspect the error and correct the cause before restarting the service.
+
+Each new computer starts from that base. Restores use only the account's own UUID disk. A deletion keeps the prior meter generation and idle reservation in the cleanup queue until destruction is confirmed. Missing readings remain estimated for reconciliation. Never clear historical reservations based only on equal amounts or inferred ownership.

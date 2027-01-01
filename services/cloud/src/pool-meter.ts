@@ -99,3 +99,42 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
       return micros;
     });
 }
+
+// The deletion trigger retains the last counters even when the owner is gone.
+// A successful stop and a valid final reading are both needed to release credit.
+// This transaction is separate from network I/O; checkpoint removal can retry.
+export async function stoppedComputer(pool:pg.Pool,id:number,machine:string) {
+  await inTransaction(pool,async db=>{
+    await db.query("SELECT pg_advisory_xact_lock(726513912)");
+    const {rows:[last]}=await db.query<{generation:string|null;idle_hold:string|null;
+        up:number;cpu:number;elapsed:number|null;final_up:number|null;final_cpu:number|null;
+        final_gb:number|null}>(`SELECT generation,idle_hold,up,cpu,final_up,final_cpu,final_gb,
+      extract(epoch FROM sampled_at-metered_at)::float8 AS elapsed
+      FROM computer_waste WHERE id=$1 AND machine=$2 FOR UPDATE`,[id,machine]);
+    if(!last) return;
+    const sample=last.final_up!==null && last.final_cpu!==null && last.final_gb!==null
+      ? {up:last.final_up,cpu:last.final_cpu,gb:last.final_gb} : undefined;
+    if(last.generation) {
+      const {rows}=await db.query<{id:string}>(`SELECT id FROM charges
+        WHERE held AND model='computer' AND (id=$1 OR awaiting_meter=$2)
+        ORDER BY id FOR UPDATE`,[last.idle_hold,last.generation]);
+      if(rows.length && sample && last.elapsed!==null && sample.up>=last.up && sample.cpu>=last.cpu) {
+        const micros=boundedReading(last,sample);
+        // As in recordMeter, settle one cumulative interval, never one per hold.
+        const owner=rows.find(row=>row.id!==last.idle_hold) ?? rows[0]!;
+        for(const row of rows) {
+          if(await finishLocked(db,row.id,{real:row.id===owner.id ? micros : 0})!=="applied")
+            throw Error("Computer cleanup settlement conflict");
+        }
+        await db.query("UPDATE pool_meter_gaps SET resolved_at=clock_timestamp() WHERE generation=$1 AND resolved_at IS NULL",[last.generation]);
+      } else if(rows.length) {
+        // A missing final sample is not a zero bill. Retain the exposure and
+        // make it reconcilable by charge ID, including after account removal.
+        await db.query(`UPDATE charges SET estimated=true,held=false,settled_at=clock_timestamp()
+          WHERE id=ANY($1::bigint[]) AND held AND model='computer'`,[rows.map(row=>row.id)]);
+        logger.warn("Deleted computer needs final cost reconciliation");
+      }
+    }
+    await db.query("UPDATE computer_waste SET machine=NULL WHERE id=$1 AND machine=$2",[id,machine]);
+  });
+}

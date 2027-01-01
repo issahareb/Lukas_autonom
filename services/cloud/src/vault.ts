@@ -62,14 +62,17 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
     next();
   });
   app.put(chunk, express.raw({ type:"application/octet-stream", limit:PART, inflate:false }), async (req,res) => {
-    const account=who(req), { id,slot }=req.params, index=Number(slot), data=req.body;
-    if (typeof slot !== "string" || !/^(0|[1-9]\d{0,3})$/.test(slot) || !Buffer.isBuffer(data) || !data.length) throw invalid();
+    const account=who(req), { id,slot }=req.params;
+    const body: unknown = req.body;
+    if (typeof slot !== "string" || !/^(0|[1-9]\d{0,3})$/.test(slot) || !Buffer.isBuffer(body)) throw invalid();
+    const index=Number(slot), data=Buffer.from(body);
+    if (data.byteLength===0 || data.byteLength>PART) throw invalid();
     const hash=digest(data), key=randomUUID();
     // A second transaction after PUT rechecks ownership, cancellation and concurrent retries.
     const attach = (compressed?: boolean) => locked(account,async db => {
       const { rows:[file] }=await db.query("SELECT bytes::float8 AS bytes FROM vault_files WHERE account_id=$1 AND id=$2 AND NOT ready FOR UPDATE",[account,id]);
       if (!file) throw missing();
-      if (partSize(file.bytes,index)!==data.length) throw invalid();
+      if (partSize(file.bytes,index)!==data.byteLength) throw invalid();
       const { rows:[old] }=await db.query("SELECT hash FROM vault_parts WHERE account_id=$1 AND file_id=$2 AND slot=$3",[account,id,index]);
       if (old && old.hash!==hash) throw new Declined(409,"Part already uploaded");
       if (old) return true;

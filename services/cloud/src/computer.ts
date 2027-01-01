@@ -18,7 +18,7 @@ import { Halted, operatorEntitlement, planOf, type Hold, type PlanName } from ".
 import { inTransaction } from "./db";
 import { finishLocked } from "./settlement";
 import { idleMicros } from "./computer-budget";
-import { IDLE,recordMeter } from "./pool-meter";
+import { IDLE,recordMeter,stoppedComputer } from "./pool-meter";
 export { computerReservation,COMPUTER_MINUTE } from "./pool-meter";
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -283,7 +283,25 @@ export class Computers {
     if (!kept.rowCount) await this.pool.query("INSERT INTO computer_waste(name) VALUES($1)", [name]);
   }
   private async clear({ id, name, machine }: { id: number; name: string; machine: string | null }): Promise<void> {
-    if (machine) await (await this.machines.find(machine))?.end();
+    if (machine) {
+      const running = await this.machines.find(machine);
+      let sample: ReturnType<typeof meter>;
+      if (running) {
+        try {
+          const last = await running.run(METER, {seconds:10});
+          if (last.code === 0 && !last.late) sample = meter(last.err);
+        } catch { logger.warn("Could not read final computer counters"); }
+        // Persist the final sample before destruction. It must survive a crash
+        // after Railway accepts the destroy but before we commit the receipt.
+        const staged = await this.pool.query(`UPDATE computer_waste SET final_up=$3,
+          final_cpu=$4,final_gb=$5,sampled_at=clock_timestamp()
+          WHERE id=$1 AND machine=$2`,[id,machine,sample?.up,sample?.cpu,sample?.gb]);
+        if (!staged.rowCount) return;
+        // A failed destroy leaves both the cleanup job and the full hold intact.
+        await running.end();
+      }
+      await stoppedComputer(this.pool,id,machine);
+    }
     await this.machines.forget(name);
     await this.pool.query("DELETE FROM computer_waste WHERE id=$1", [id]);
   }

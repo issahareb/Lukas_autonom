@@ -31,7 +31,8 @@ setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
 const stopIndexing = startIndexing(pool);
 const web = outside(config.braveKey, config.nimble ? nimbleResearch(pool) : undefined);
-const jobs = new Jobs(pool), computers = !enabled("computer") ? undefined : config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
+const machines = enabled("computer") && config.computers ? railwayMachines(config.computers) : undefined;
+const jobs = new Jobs(pool), computers = machines && new Computers(pool, machines, config.grants);
 // Only this service process gets a dedicated read-only connection. No Personal
 // access token or connection setting belongs to the public account description.
 const link = personalSettings(process.env);
@@ -56,6 +57,14 @@ const timers = [every(60_000, () => maintainVault(pool)), every(300_000, () => m
 const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, x: !!config.x, ownKeys: keys.enabled, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 if (config.apple) void push.probe().then((ready) => logger.info({ ready }, "Notifications"));
 const stopVideo = attachVideo(listening, pool, config, chats);
+// Never install packages in a user's first request. Configuration must opt in to
+// computers, with a dedicated environment. Never retry a failed build in a loop.
+if (machines && process.env.LUKAS_CLOUD_COMPUTER_PREPARE !== "off") {
+  void machines.prepare(pool).then(
+    () => logger.info("Computer base preparation finished"),
+    () => logger.error("Computer base could not be prepared. Check the dedicated environment before retrying."),
+  );
+}
 let ending = false;
 const end = async () => {
   if (ending) return;

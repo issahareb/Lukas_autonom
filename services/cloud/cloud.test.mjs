@@ -169,7 +169,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "vault", "vault-storage", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "machines", "vault", "vault-storage", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";
 export { nimbleResearch } from "../../artifacts/api-server/src/lib/nimble-research";
 export { reserveNimble } from "@workspace/lukas-core/research/nimble-grant";
@@ -814,7 +814,16 @@ test("tools: search, read, remember, and pages cannot give orders", async () => 
   await anna.talk(await anna.chat(), "Hallo");
   assert.match(JSON.stringify(provider.calls.at(-1).input), /Mag Tee/, "in every new conversation");
   provider.script = [call("forget_memory", { id: fact.id }), say("Weg.")];
-  await anna.talk(other, "Vergiss das wieder");
+  const removal = anna.talk(other, "Vergiss das wieder");
+  const route = `/anthropic/conversations/${other}/frontier`;
+  const { karte } = await until(async () => {
+    const { data } = await anna.get(route);
+    return data.karte && data;
+  }, "approval for deleting the saved fact");
+  assert.equal(karte.grund, "chat-action");
+  assert.equal((await anna.get("/cloud/facts")).data[0].id, fact.id);
+  assert.equal((await anna.ask("POST", route, {karte: karte.id, erlauben:true, modell:"action:"+karte.id})).status, 200);
+  assert.deepEqual((await removal).events.filter(e => e.frontier).map(e => e.frontier.status), ["offen","erlaubt"]);
   assert.deepEqual((await anna.get("/cloud/facts")).data, []);
   // The last round has no tools: an answer always comes.
   provider.script = Array.from({ length: 3 }, () => call("web_search", { query: "y" })).concat(say("Mehr finde ich nicht."));
@@ -1193,6 +1202,8 @@ test("two temporary Pro computers retain separate disks without any purchase or 
     if (ide === undefined) delete config.ide; else config.ide = ide;
     for (const id of ids) await owner.ask("DELETE",path+"/"+id);
     await computers.wipe(a.id); await computers.wipe(b.id);
+    await computers.tick();
+    assert.equal(rail.running.size,0,"temporary machines have been collected");
   }
 });
 
@@ -3535,7 +3546,9 @@ test("tools that are called the wrong way", async () => {
   const box = new m.Toolbox(pool, anna.id, "Hallo https://a.example/lang.", site, "en"), use = (name, args) => box.run(name, args, AbortSignal.timeout(5000));
   for (const [name, args, text] of [["web_search", undefined, "query is missing"], ["web_search", { query: " " }, "query is missing"], ["fetch_url", { url: "no address" }, "This is not an address."], ["fetch_url", { url: "https://a.example/" }, "The page answered 404"],
     ["save_memory", {}, "fact is missing"], ["forget_memory", { id: 1.5 }, "No such fact."], ["forget_memory", { id: 2147483647 }, "No such fact."], ["fly", {}, "Unknown tool"], ["computer_run", { command: "ls" }, "Unknown tool"], ["plan_job", {}, "Unknown tool"], ["web_search", { query: "kaputt" }, "Failed: no line"]])
-    assert.deepEqual(await use(name, args), { ok: false, text }, name);
+    assert.deepEqual(await use(name, args), { ok: false, text,
+      ...(["query is missing", "This is not an address."].includes(text) ? {invalidArguments:true} : {}),
+      ...(name === "forget_memory" ? {noEffect:true} : {}) }, name);
   assert.deepEqual(await use("save_memory", { fact: "Likes  tea" }), { ok: true, text: "Remembered." });
   const [{ id, text }] = await facts();
   assert.equal(text, "Likes tea");
@@ -4254,7 +4267,7 @@ test("the last ways through the tools", async () => {
   const id = Number(/\[(\d+)\]/.exec((await job("list_jobs")).text)[1]);
   await pool.query("UPDATE jobs SET next_at=NULL, state='failed' WHERE id=$1", [id]);
   assert.match((await job("list_jobs")).text, /Tee: no further run \(last time: failed\)\n/);
-  for (const wrong of [{ id: "x" }, {}, undefined]) assert.deepEqual(await job("delete_job", wrong), { ok: false, text: "No such job." });
+  for (const wrong of [{ id: "x" }, {}, undefined]) assert.deepEqual(await job("delete_job", wrong), { ok: false, noEffect:true, text: "No such job." });
   assert.deepEqual(await job("delete_job", { id }), { ok: true, text: "Deleted." });
 });
 
@@ -5457,8 +5470,25 @@ test("IDE: five invited accounts and temporary Pro persist separately with zero 
       await assert.rejects(execute(0,{kind:"files"}),e=>e.status===429 && e.reason==="shared");
       await db.query("UPDATE temporary_plans SET revoked_at=now()");
       await assert.rejects(execute(5,{kind:"files"}),e=>e.status===403);
-      await Promise.all(people.map(id=>sessions[0].wipe(id)));
+      const held=async()=> (await db.query("SELECT count(*)::int n,coalesce(sum(micros),0)::int amount FROM charges WHERE held AND operator_computer")).rows[0];
+      assert.deepEqual(await held(),{n:6,amount:72000});
+      const before=(await db.query("SELECT idle_hold FROM computers")).rows.map(r=>r.idle_hold);
+      // A destroy can succeed just before the worker loses its response.
+      const lost=rail.running.get((await disks())[0].machine);
+      const stop=lost.end;
+      lost.end=async()=>{await stop();throw Error("Lost destroy acknowledgement");};
+      await Promise.all(people.slice(0,5).map(id=>sessions[0].wipe(id)));
+      await db.query("DELETE FROM accounts WHERE id=$1",[people[5]]);
+      await Promise.all(sessions.map(s=>s.tick()));
+      assert.deepEqual(await held(),{n:1,amount:12000});
+      assert.equal((await db.query("UPDATE computer_waste SET next_at=now()-interval '1 second' WHERE sampled_at IS NOT NULL AND final_cpu IS NOT NULL")).rowCount,1);
+      await Promise.all(sessions.map(s=>s.tick()));
       await sessions[0].tick();
+      assert.deepEqual(await held(),{n:0,amount:0});
+      assert.equal((await db.query("SELECT FROM computer_waste")).rowCount,0);
+      assert.equal((await db.query("SELECT FROM pool_receipts WHERE reservation=ANY($1::bigint[]) AND NOT conflict",[before])).rowCount,6);
+      assert.equal((await db.query("SELECT FROM charges WHERE estimated AND operator_computer")).rowCount,0);
+      assert.equal((await db.query("SELECT FROM pool_draws")).rowCount,0);
     });
   } finally {
     if (previous===undefined) delete process.env[key]; else process.env[key]=previous;
@@ -5580,4 +5610,51 @@ test("Vault HTTP: reservations, retries, deduplication, deletion, archive and ac
     service.close();
     await pool.query("DELETE FROM accounts WHERE id=ANY($1::uuid[])",[people]);
   }
+});
+
+test("Only a clean and verified regional base can become a new personal computer",async()=>{
+  const config={token:"fixture",region:"eu",environment:"computers"};
+  const base=m.baseName(config.region), personal="lukas-"+randomUUID();
+  const created=[],saved=[],checks=[],removed=[];
+  let bad=false,region=config.region,isolated=true,domains=[];
+  const sdk=async()=>({Sandbox:{
+    checkpoints:async()=>saved,
+    async create(...args){
+      created.push(args);
+      const opts=args.at(-1);
+      assert.equal(opts.networkIsolation,"ISOLATED");
+      assert.deepEqual(opts.domains,[]);
+      assert.deepEqual(opts.env,{});
+      const box={id:randomUUID(),region,environmentId:config.environment,status:"RUNNING",
+        networkIsolation:isolated?"ISOLATED":"PRIVATE",domains,
+        async exec(cmd){checks.push(cmd);return {exitCode:bad?1:0,timedOut:false};},
+        async checkpoint(key){const item={key,environmentId:config.environment};saved.push(item);return item;},
+        async destroy(){removed.push(box.id);}};
+      return box;
+    }
+  }});
+  const machines=m.railwayMachines(config,sdk);
+  const admin={connect:async()=>({query:async()=>({rows:[{acquired:true}]}),release:close=>assert.equal(close,true)})};
+  bad=true;
+  await assert.rejects(machines.prepare(admin));
+  assert.equal(removed.length,1);assert.equal(saved.length,0);
+  bad=false;
+  await machines.prepare(admin);
+  await machines.prepare(admin);
+  assert.equal(removed.length,2);
+  assert.equal(checks.length,3);
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].key,base);
+  assert.notEqual(m.baseName("other"),base);
+  assert.match(checks.at(-1),/unshare --net/);
+  const fresh=await machines.start();
+  await machines.start(personal);
+  assert.deepEqual(created.slice(2).map(([source])=>source),[base,personal]);
+  await assert.rejects(fresh.save(base));
+  await assert.rejects(machines.forget(base));
+  region="other";await assert.rejects(machines.start(personal));
+  region="eu";isolated=false;await assert.rejects(machines.start());
+  isolated=true;domains=[{}];await assert.rejects(machines.start());
+  assert.equal(removed.length,5);
+  assert.equal(checks.length,3,"starting or restoring never installs packages");
 });

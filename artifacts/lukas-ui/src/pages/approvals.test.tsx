@@ -51,7 +51,7 @@ describe("Freigaben", () => {
     render(<Approvals />);
     await screen.findByText("mcp_call");
     expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Einmal erlauben" })).toBeInTheDocument();
   });
   it("shows open approval with tool, stage and the real arguments", async () => {
     withApprovals([pending]);
@@ -74,7 +74,7 @@ describe("Freigaben", () => {
     render(<Approvals />);
     await screen.findByText("email_send");
 
-    await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Einmal erlauben" }));
 
     await waitFor(() => {
       const decision = callsValue.find((r) => r.init?.method === "POST");
@@ -102,7 +102,7 @@ describe("Freigaben", () => {
     render(<Approvals />);
     await screen.findByText("email_send");
 
-    await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Einmal erlauben" }));
 
     await waitFor(() => {
       const decision = callsValue.find((r) => r.init?.method === "POST");
@@ -117,7 +117,7 @@ describe("Freigaben", () => {
     await screen.findByText("email_send");
     const before = callsValue.filter((r) => r.init?.method !== "POST").length;
 
-    await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Einmal erlauben" }));
 
     await waitFor(() => {
       expect(callsValue.filter((r) => r.init?.method !== "POST").length).toBeGreaterThan(before);
@@ -135,7 +135,7 @@ describe("Freigaben", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: /Verlauf/ }));
     await screen.findByText("email_send");
-    expect(screen.queryByRole("button", { name: /Erlauben/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Einmal erlauben" })).not.toBeInTheDocument();
     expect(screen.getByText("abgelaufen")).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ it("Filters history and search text without unintentionally releasing open actio
   expect(screen.queryByText("file_read")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Verlauf/ }));
   expect(screen.getByText("file_read")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Erlauben/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Einmal erlauben" })).not.toBeInTheDocument();
   await userEvent.type(screen.getByRole("searchbox"), "unbekannt");
   expect(screen.getByText("Keine passenden Freigaben")).toBeInTheDocument();
   expect(callsValue.some(r => r.init?.method === "POST")).toBe(false);
@@ -172,7 +172,7 @@ it("Shows a rejected server response instead of faking a successful decision", a
   )));
   render(<Approvals />);
   await screen.findByText("email_send");
-  await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Einmal erlauben" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Entscheidung nicht gespeichert");
   expect(screen.getByText("email_send")).toBeInTheDocument();
 });

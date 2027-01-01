@@ -30,6 +30,7 @@ export function formAddress(text:string) {
     if (!url.username && !url.password && !url.search && !url.hash && !url.port &&
         !/delete|remove|log.?out|unsubscribe|confirm|activate|checkout|payment|bestätig|kündig|abmeld/i.test(url.pathname))
       return url.href;
+    return undefined;
   } catch { return; }
 }
 

@@ -102,7 +102,12 @@ export class ActionBook {
       if (closed.rowCount !== 1) throw Error("Action receipt unavailable");
     }
     if (!running && result.ok) throw Error("Missing action reservation");
-    if (running && !result.ok && !result.noEffect) return { ...result, ...blocked(`Action #${row.id} has an uncertain outcome. Ask the person to verify the result in this chat. Approval is not proof of completion.`) };
+    if (running && !result.ok && !result.noEffect) {
+      // A command can produce useful output and still have partial side effects.
+      // Keep that evidence without turning the exit code into permission to repeat it.
+      const output = tool === "computer_run" ? result.text + "\n" : "";
+      return { ...result, ...blocked(output + `Action #${row.id} has an uncertain outcome. Ask the person to verify the result in this chat. Approval is not proof of completion.`) };
+    }
     return result;
   }
 }

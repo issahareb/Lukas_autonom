@@ -243,7 +243,18 @@ CREATE TABLE IF NOT EXISTS computer_work (
 CREATE INDEX IF NOT EXISTS computer_work_active ON computer_work(account_id, machine, expires_at);
 CREATE TABLE IF NOT EXISTS computer_waste (id serial PRIMARY KEY, name text NOT NULL, machine text, next_at timestamptz NOT NULL DEFAULT now());
 -- The disk of a computer lies at another company. Whatever way an account goes, it is noted here until it is deleted there too.
-CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO cloud.computer_waste(name,machine) VALUES(OLD.name,OLD.machine); RETURN NULL; END $$;
+-- Keep only the meter and its exact reservation through a wipe or cascading
+-- account deletion. Never look up the account's replacement VM during cleanup.
+ALTER TABLE computer_waste ADD COLUMN IF NOT EXISTS generation uuid,
+  ADD COLUMN IF NOT EXISTS idle_hold bigint, ADD COLUMN IF NOT EXISTS up float8,
+  ADD COLUMN IF NOT EXISTS cpu float8, ADD COLUMN IF NOT EXISTS metered_at timestamptz,
+  ADD COLUMN IF NOT EXISTS final_up float8, ADD COLUMN IF NOT EXISTS final_cpu float8,
+  ADD COLUMN IF NOT EXISTS final_gb float8, ADD COLUMN IF NOT EXISTS sampled_at timestamptz;
+CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO cloud.computer_waste(name,machine,generation,idle_hold,up,cpu,metered_at)
+    VALUES(OLD.name,OLD.machine,OLD.meter_generation,OLD.idle_hold,OLD.up,OLD.cpu,OLD.metered_at);
+  RETURN NULL;
+END $$;
 CREATE OR REPLACE TRIGGER computer_gone AFTER DELETE ON computers FOR EACH ROW EXECUTE FUNCTION computer_gone();
 `;
 

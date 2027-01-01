@@ -18,8 +18,8 @@ const dir = mkdtempSync(path.join(service, ".computer-check-"));
 const own = process.argv.indexOf("--"), here = own > 0 ? process.argv.slice(own + 1) : undefined;
 let container;
 try {
-  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["pg", "pino", "pino-pretty"], stdin: { resolveDir: service, loader: "ts", contents: "export * from \"./src/computer\"; export {pdfCommand} from \"./src/pdf\";" } });
-  const { SETUP, install, offline, meter, pdfCommand } = await import(pathToFileURL(path.join(dir, "m.mjs")));
+  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["pg", "pino", "pino-pretty"], stdin: { resolveDir: service, loader: "ts", contents: "export * from \"./src/computer\"; export {verifyBase} from \"./src/machines\"; export {pdfCommand} from \"./src/pdf\";" } });
+  const { SETUP, verifyBase, install, offline, meter, pdfCommand } = await import(pathToFileURL(path.join(dir, "m.mjs")));
   // A container needs the right to open namespaces. The virtual machine at Railway has it by itself.
   container = here ? undefined : execFileSync("docker", ["run", "-d", "--privileged", "ubuntu:24.04", "sleep", "infinity"], { encoding: "utf8" }).trim();
   const shell = here ?? ["docker", "exec", "-i", container, "bash", "-c"];
@@ -35,6 +35,7 @@ try {
 
   const started = Date.now();
   await good(root(SETUP), "The set-up");
+  await good(root(verifyBase), "The empty regional checkpoint before saving");
   console.log(`Set up in ${Math.round((Date.now() - started) / 1000)} s`);
 
   // Exercise the same offline worker as the model, with the packages installed by SETUP.

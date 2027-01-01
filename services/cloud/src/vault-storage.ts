@@ -17,7 +17,7 @@ export const digest = (data: Buffer) => createHash("sha256").update(data).digest
 const compress = promisify(gzip), decompress = promisify(gunzip);
 export async function pack(data: Buffer) {
   const packed = await compress(data, { level: 4 });
-  return packed.length < data.length ? { bytes: packed, compressed: true } : { bytes: data, compressed: false };
+  return packed.byteLength < data.byteLength ? { bytes: packed, compressed: true } : { bytes: data, compressed: false };
 }
 export async function unpack(data: Buffer, compressed: boolean, hash: string) {
   const raw = compressed ? await decompress(data, { maxOutputLength: PART }) : data;

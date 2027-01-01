@@ -54,7 +54,7 @@ describe("Waiting for you", () => {
     render(<NeedsAttention />);
     await screen.findByText(tool);
     expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Einmal erlauben" })).toBeInTheDocument();
   });
   it("Shows notification and approval with what matters", async () => {
     withAnswer({
@@ -79,7 +79,7 @@ describe("Waiting for you", () => {
     render(<NeedsAttention />);
     await screen.findByText("email_send");
 
-    await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Einmal erlauben" }));
 
     await waitFor(() => {
       const post = callsValue.find((r) => r.init?.method === "POST");
@@ -134,7 +134,7 @@ describe("Waiting for you", () => {
     await screen.findByText("email_send");
 
     expect(screen.queryByRole("button", { name: /Für diese Sitzung immer erlauben/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Einmal erlauben" })).toBeInTheDocument();
   });
 
   it("Answers a message on site", async () => {

@@ -16,7 +16,6 @@ import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilit
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
 import { preferred } from "@workspace/lukas-core/model/reviewed-routing";
-import { tier } from "@workspace/lukas-core/model/auto-selection";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
@@ -422,7 +421,7 @@ export class Chats {
         return result;
       }
       if (name==="browser_do") return {ok:false,text:"This form session is unavailable. Do not retry."};
-      if (!names.includes(name)) return {ok:false,text:"Tool unavailable."};
+      if (!names.includes(name)) return {ok:false,text:"Unknown tool"};
       if (!args) return {ok:false,invalidArguments:true,text:"Invalid tool arguments."};
       if (job || !["plan_job","delete_job","save_memory","forget_memory",
           "computer_install","computer_run","computer_write","computer_download"].includes(name)) {
@@ -594,7 +593,7 @@ export class Chats {
         }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
-        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, raw));
         const evidence:string[] = [], failedReads:boolean[] = [];
         let invalidArguments = 0;
         for (const call of result.toolCalls) {

@@ -114,12 +114,6 @@ private struct PricePreview: View {
                     LabeledContent(t("Estimated processing","Geschätzte Zahlungsgebühr"),value:euros(tier.web.processor))
                     LabeledContent(t("Platform share","Anteil Hareb Digital"),value:euros(tier.web.platform))
                     LabeledContent(t("Estimated earnings","Voraussichtlicher Erlös"),value:euros(tier.web.creator))
-                    if tier.bps == 0 {
-                        LabeledContent(t("Web price after promotion","Webpreis nach der Aktion"),value:euros(quote.regular.web.gross))
-                    }
-                }
-                if tier.bps == 0 {
-                    LabeledContent(t("Later Apple estimate","Späterer Apple-Richtpreis"),value:euros(quote.regular.apple.gross))
                 }
             } else if failed {
                 Text(t("Price unavailable. Change the amount to retry.","Preis nicht verfügbar. Ändere den Betrag für einen neuen Versuch."))
