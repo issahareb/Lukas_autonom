@@ -2607,6 +2607,9 @@ export const GetLukasDashboardResponse = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })),
   "mediaJobs": zod.array(zod.object({
