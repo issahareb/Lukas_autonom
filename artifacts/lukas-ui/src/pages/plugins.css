@@ -31,7 +31,8 @@
   background: #fff; box-shadow: inset 0 0 0 1px #1d1e1b17; font-weight: 700; font-size: 18px;
 }
 .plugin-icon svg { width: 21px; height: 21px; }
-.plugin-icon[data-letter] { color: #fff; box-shadow: none; }
+.plugin-icon img { width: 28px; height: 28px; object-fit: contain; border-radius: 6px; }
+.plugin-icon[data-letter] { background: var(--hd-glow-soft); color: var(--hd-glow-text); box-shadow: none; }
 .plugin-icon[data-own] { background: var(--hd-glow-soft); color: var(--hd-glow-text); box-shadow: none; }
 
 /* ---- For you ---- */

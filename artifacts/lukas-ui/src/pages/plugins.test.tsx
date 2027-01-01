@@ -7,7 +7,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { clearHandoff, readHandoff } from "@/lib/chat-draft";
 import { LanguageProvider } from "@/lib/i18n";
 import { pluginCatalog } from "@/lib/plugin-catalog";
-import { pluginMarks } from "@/lib/plugin-icons";
+import { PluginIcon } from "@/components/plugin-icon";
 import Plugins from "./plugins";
 vi.mock("@/components/page", () => ({
   Page: ({ children }: { children: React.ReactNode }) => (
@@ -72,7 +72,6 @@ it("describes exactly the services the server knows, in both languages and witho
   for (const info of pluginCatalog) {
     // The kind has to fit what the server can do: only services with an address have a sign-in.
     expect([info.id, info.kind === "connect"]).toEqual([info.id, Boolean(pluginApps.find(app => app.id === info.id)!.url)]);
-    if (info.kind !== "built-in") expect(pluginMarks[info.id], info.id).toBeDefined();
     for (const words of [info.de, info.en]) {
       expect(words.text.length, info.id).toBeLessThan(70);
       expect(words.can.length, info.id).toBeGreaterThan(1);
@@ -80,6 +79,20 @@ it("describes exactly the services the server knows, in both languages and witho
       expect([words.text, ...words.can, ...words.prompts, words.note ?? ""].join(" ")).not.toMatch(/\bMCP\b|—|\bOAuth\b|\bAPI\b/);
     }
     expect(info.de.prompts).toHaveLength(info.en.prompts.length);
+  }
+});
+
+it("renders local artwork instead of an initial for every catalog entry", () => {
+  for (const info of pluginCatalog) {
+    const { container, unmount } = render(<PluginIcon id={info.id} name={info.name} />);
+    const image = container.querySelector("img");
+    if (image) {
+      expect(image.getAttribute("src"), info.id).toMatch(/^(?:\/(?!\/)|data:image\/)/);
+      expect(image.alt).toBe("");
+    } else {
+      expect(container.querySelector("svg path")?.getAttribute("d"), info.id).toBeTruthy();
+    }
+    unmount();
   }
 });
 
