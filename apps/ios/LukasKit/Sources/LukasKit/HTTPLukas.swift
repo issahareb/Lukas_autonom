@@ -131,6 +131,14 @@ public final class HTTPLukas: LukasService {
         _ = try await call("POST", "/lukas/push/follow", body: ["ticket": ticket, "conversation": conversation])
     }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
+    private struct UnreadMail: Decodable { let unread: Int?; let source: String? }
+
+    public func homeUnreadMail(cloud: Bool) async throws -> (count: Int, gmail: Bool)? {
+        let reply: UnreadMail = try await get(cloud ? "/cloud/mailbox/unread" : "/lukas/home/unread-mail")
+        guard let count = reply.unread, count > 0 else { return nil }
+        return (count, reply.source == "gmail")
+    }
+
     public func startHints() async throws -> StartHints { try await get("/lukas/prompt-suggestions") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 

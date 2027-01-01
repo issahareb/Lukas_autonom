@@ -507,3 +507,13 @@ export async function changeCampaign(
     }).parse(result);
   }
 }
+
+// A home counter never needs messages.list, a query or message contents.
+export async function gmailUnread(access: Access): Promise<number> {
+  if (access.id !== "gmail") throw Error("Provider");
+  const label = await providerJson(
+    "https://gmail.googleapis.com/gmail/v1/users/me/labels/INBOX?fields=messagesUnread",
+    { headers: { Authorization: "Bearer " + access.key } },
+  );
+  return z.object({ messagesUnread: z.number().int().nonnegative() }).parse(label).messagesUnread;
+}

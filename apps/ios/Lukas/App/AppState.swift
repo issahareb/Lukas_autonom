@@ -12,6 +12,7 @@ final class AppState {
     static let shared = AppState()
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
+    let homeWeather = HomeWeather()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -362,6 +363,7 @@ final class AppState {
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         AnswerReader.shared.stop()
+        if self.service != nil { homeWeather.setVisible(false); homeWeather.setEnabled(false) }
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
@@ -409,6 +411,8 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        homeWeather.setVisible(false)
+        homeWeather.setEnabled(false)
         matchedMessage = nil
         AnswerReader.shared.stop()
         SkillReturn.cancel(in: self)

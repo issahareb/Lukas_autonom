@@ -6,7 +6,13 @@ Die große Kachel übernimmt die Augenfarbe. Nur die Farbfläche ist abgerundet.
 
 Personal zeigt offene Ziele und Freigaben. Cloud zählt geplante, nicht pausierte Aufträge und ungelesene Ergebnisse. Ein einzelner positiver Zähler nutzt die volle Breite. Ohne positive Zähler bietet die Startseite einen nächsten Schritt aus den verfügbaren Hinweisen, Gesprächen oder Tagesideen an. Der Vorschlag für ein Handyspiel setzt ein angemeldetes Pro- oder Max-Konto ohne Gast- oder Einladungsstatus voraus. Ein Tipp auf eine neue Idee in der großen Kachel füllt den Entwurf. Die Anzeige selbst startet keinen Modellaufruf.
 
-Eine Mailverbindung bietet eine Zusammenfassung an. Nur ein explizit gelieferter positiver Ungelesen-Zähler darf als Zahl erscheinen. Der aktuelle Personal-Dienst liefert nur den Verbindungshinweis. Cloud nutzt den eigenen Verlauf und die Auftragsergebnisse. Es gibt keine zusätzliche Abfrage von Postfächern, Wetter oder Standort.
+Freie Plätze nach den Zählern gehen zuerst an ungelesene E-Mails, dann an das Wetter. Bleibt die Zeile leer, erscheint der nächste Schritt. Bei zwei belegten Plätzen ruht die zusätzliche Aktualisierung.
+
+### Live-Daten
+
+- Personal nutzt vorrangig das verbundene Gmail-Plugin, sonst das konfigurierte IMAP-Postfach. Cloud bietet unter Einstellungen → Plugins → E-Mail-Postfach eine eigene Verbindung pro angemeldetem Konto. Die Google-Anmeldung allein genügt nicht. Die Startseite fragt bei freiem Platz etwa alle zwei Minuten die Anzahl ungelesener Nachrichten im Posteingang ab. Der Cloud-Zähler öffnet die Verwaltung des Postfachs. Die App speichert dort keine Zugangsdaten.
+- Unter Einstellungen → Startseite → Wetter vor Ort kann der Nutzer die iOS-Freigabe anfordern. Die App rundet den Standort auf ein Raster von 0,05 Grad und ruft die aktuellen Bedingungen über Apple WeatherKit ab. Bei sichtbarer Startseite gilt der Wert zehn Minuten. Die Kachel verlinkt die Apple-Wetter-Datenquellen. Ohne Freigabe, Daten oder Quellenkennzeichnung bleibt sie verborgen.
+- WeatherKit ist laut Betreiber aktiviert. Das Distributionsprofil der Haupt-App muss die Berechtigung beim Export enthalten. Die Erweiterungen brauchen diese Berechtigung nicht. Keine Standortdaten an den LUKAS-Server senden.
 
 „Für dich“ zeigt eine Vorschau mit höchstens einer weiteren Kartenkante. Das Menü öffnet bei 44 Prozent der verfügbaren Höhe, wächst beim Hochziehen bis 82 Prozent und scrollt durch alle gelieferten Karten. Der Pfeil, Herunterziehen oder ein Tipp außerhalb schließen es. Die oberste Vorschau erscheint im Menü zuerst.
 

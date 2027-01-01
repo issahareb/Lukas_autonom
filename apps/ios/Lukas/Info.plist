@@ -30,6 +30,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>With your permission, Lukas uses your approximate location to show local weather from Apple Weather on the home screen.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Transcribe speech on this iPhone for spoken chat messages.</string>
 	<key>UIBackgroundModes</key>
