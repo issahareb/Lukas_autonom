@@ -4,10 +4,10 @@
 import { createHmac } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createReadStream, readFileSync, writeFileSync, realpathSync, statSync, mkdtempSync,
-  readdirSync, lstatSync, mkdirSync, createWriteStream } from 'node:fs';
+  readdirSync, utimesSync, lstatSync, mkdirSync, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { join, isAbsolute, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 function requireSafe(value) { if (!value) throw Error('HOLD'); }
@@ -23,7 +23,7 @@ async function fingerprint(key, file) {
   for await (const part of createReadStream(file)) hash.update(part);
   return hash.digest('hex');
 }
-async function tree(key, source, copy) {
+async function tree(key, source, copy, onFile) {
   const hash = createHmac('sha256',key);
   let files = 0, bytes = 0;
   async function visit(relative) {
@@ -37,7 +37,9 @@ async function tree(key, source, copy) {
       } else {
         requireSafe(st.isFile() && st.nlink === 1);
         if (copy) await pipeline(createReadStream(original), createWriteStream(join(copy,path),{flags:'wx',mode:0o600}));
+        if (copy) utimesSync(join(copy,path),st.atime,st.mtime);
         hash.update(JSON.stringify(['file', path, st.size, await fingerprint(key,original)]));
+        if (onFile) await onFile(path, original, st);
         files++;
         bytes += st.size;
       }
@@ -114,6 +116,8 @@ async function main() {
     writeFileSync(receipt,JSON.stringify(result),{flag:'wx',mode:0o600});
     process.stdout.write(JSON.stringify({status:'RESTORE_REQUIRED',folder:dest.split(sep).pop(),
       receiptMac:mac(key,JSON.stringify(result))})+'\n');
-  } else process.stdout.write('RESTORED_INVENTORY_MATCH_ONLY\n');
+  } else process.stdout.write(JSON.stringify({status:'RESTORED_INVENTORY_MATCH_ONLY',
+    restoreProof:mac(key,'restore/v1:'+input.receiptMac)})+'\n');
 }
-main().catch(()=>{ process.stderr.write('HOLD PRIVATE_COPY_INCOMPLETE\n'); process.exitCode=2; });
+export { mac, directory, tree };
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main().catch(()=>{ process.stderr.write('HOLD PRIVATE_COPY_INCOMPLETE\n'); process.exitCode=2; });

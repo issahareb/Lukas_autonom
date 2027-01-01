@@ -1,5 +1,7 @@
 # Persönlichen Server mit einem bestehenden Cloud-Konto verbinden
 
+Für eine eigenständige Kopie im Zielkonto den [Übernahmeplan](MOVE.md) verwenden. Die folgenden Grenzen gelten für den Lesemodus.
+
 Dieser Entwurf trennt die vollständige Sicherung vom Zugriff im Chat. Das Original bleibt auf dem persönlichen Server. Ein verifiziertes Cloud-Konto kann später freigegebene Inhalte direkt von dort lesen. Es behält seine eigenen Gespräche, sein Profil, seinen Tarif und seinen Rechner. Der alte Betreiberzugang bleibt bestehen. Für die spätere Verbindung ist kein erneuter Import in der iPhone-App nötig.
 
 **Stand des Entwurfs** — Alle Schritte ab der Sicherung erfordern eine gesonderte Freigabe. Die App richtet beim Start weder Tabellen noch Bindungen ein. Keine realen Adressen, Kontonummern, internen Hostnamen, Sicherungsdateien, Belege oder Schlüssel ins Repository, in den Chat oder in CI übernehmen.

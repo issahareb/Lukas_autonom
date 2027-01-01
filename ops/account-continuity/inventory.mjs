@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Operator-only. Read an isolated restored copy via a local PostgreSQL socket.
 // No app entry point, automatic migration, sign-in or mail. See README.md.
+import { pathToFileURL } from 'node:url';
 import { createHash, createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,7 +19,7 @@ function address(s) {
 
 // An allowlist, not a discovery-based export. Never query other schemas for data.
 const personal = [
-  'profil', 'firmenwissen', 'telefon_gedaechtnis', 'tagesberichte', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
+  'faktenpruefung', 'meldungen', 'profil', 'firmenwissen', 'telefon_gedaechtnis', 'tagesberichte', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
   'known_agents', 'status', 'emotions', 'character', 'diary', 'goals', 'ziel_arbeit',
   'ziel_berichte', 'skills', 'subagents', 'gruppen', 'gruppen_nachrichten',
   'conversations', 'messages', 'source_marks', 'attachments', 'attachment_chunks',
@@ -34,6 +35,14 @@ const relations = {
 };
 const personalCheck = `
  SELECT
+   EXISTS (SELECT FROM public.lukas_messages m WHERE NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=m.conversation_id)) AS missing_chat,
+   EXISTS (SELECT FROM public.lukas_gruppen_nachrichten m WHERE NOT EXISTS
+     (SELECT FROM public.lukas_gruppen g WHERE g.id=m.gruppe_id)) AS missing_group,
+   EXISTS (SELECT FROM public.lukas_attachment_chunks p WHERE NOT EXISTS
+     (SELECT FROM public.lukas_attachments a WHERE a.id=p.attachment_id)) AS orphan_chunk,
+   EXISTS (SELECT FROM public.lukas_attachments a WHERE a.size_bytes<0 OR NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=a.conversation_id)) AS missing_file_chat,
    (SELECT count(*) FROM public.lukas_profil WHERE id=1) <> 1 AS profile_missing,
    EXISTS (SELECT FROM public.lukas_memories m WHERE m.ersetzt_durch IS NOT NULL AND NOT EXISTS
      (SELECT FROM public.lukas_memories n WHERE n.id=m.ersetzt_durch)) AS memory_link,
@@ -42,6 +51,8 @@ const personalCheck = `
    EXISTS (SELECT FROM public.lukas_erfahrungen r WHERE
      (r.episode_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.lukas_episodes e WHERE e.id=r.episode_id)) OR
      (r.conversation_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.lukas_conversations c WHERE c.id=r.conversation_id))) AS learning_link,
+   EXISTS (SELECT FROM public.lukas_arbeitsfortschritt r WHERE r.conversation_id IS NOT NULL AND NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=r.conversation_id)) AS progress_link,
    EXISTS (SELECT FROM public.lukas_ziel_arbeit z WHERE NOT EXISTS
      (SELECT FROM public.lukas_goals g WHERE g.id=z.goal_id)) AS goal_link,
    EXISTS (SELECT FROM public.lukas_attachments a WHERE a.message_id IS NOT NULL AND NOT EXISTS
@@ -203,7 +214,9 @@ async function inventory(db, input) {
     await record('profile', 'cloud.accounts r WHERE r.id=$1',
       "to_jsonb(r) - ARRAY['email','session_start','week_start']::text[]");
     for (const name of direct) await record(name, `cloud.${name} r WHERE r.account_id=$1`);
-    for (const [name, from] of Object.entries(relations)) await record(name, from);
+    for (const [name, from] of Object.entries(relations)) await record(name, from, name==='files'
+      ? "jsonb_build_array(r.id,r.conversation_id,r.message_id,r.filename,r.mime_type,r.size_bytes,sha256(r.data),r.created_at,r.pdf_layout)"
+      : undefined);
     await record('workspace', 'cloud.computers r WHERE r.account_id=$1',
       'jsonb_build_array(r.account_id,r.name,r.saved)');
     for (const name of ['devices', 'own_keys', 'purchases', 'invites', 'quotas', 'news_consents', 'ide_runs']) {
@@ -266,7 +279,8 @@ async function main() {
     process.stdout.write(JSON.stringify(result) + '\n');
   } finally { await db.end(); }
 }
-main().catch(error => {
+export { personal, inventory, manifest, destination };
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main().catch(error => {
   process.stderr.write('HOLD ' + (error instanceof Hold ? error.message : 'INVENTORY_UNAVAILABLE') + '\n');
   process.exitCode = 2;
 });

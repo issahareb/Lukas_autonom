@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { hasPersonalHistory, historyPage } from "./personal-history";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -180,7 +181,19 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
       personalKnowledge: await chats.personalStatus(account),
+      ...(await hasPersonalHistory(pool,account) ? { personalHistory: true } : {}),
       storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+  });
+  app.get("/api/cloud/personal-history", async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const account = who(req), { section, before, room } = req.query;
+    const cursor = before === undefined ? Number.MAX_SAFE_INTEGER : Number(before);
+    const id = typeof room === "string" ? positiveId(room) : undefined;
+    if (typeof section !== "string" || !Number.isSafeInteger(cursor) || cursor <= 0 ||
+        (room !== undefined && !id) || !(await hasPersonalHistory(pool,account))) throw missing(req);
+    const rows = await historyPage(pool,account,section,cursor,id || undefined);
+    if (!rows) throw missing(req);
+    res.json(rows);
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);

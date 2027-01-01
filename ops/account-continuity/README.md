@@ -1,5 +1,7 @@
 # Betreiberwechsel ohne leeres Gedächtnis
 
+Für einen Umzug von Personal ins bestehende Cloud-Konto gilt [Vollständige Übernahme vorbereiten](MOVE.md). Für laufenden Lesezugriff gilt [Persönlichen Server verbinden](PERSONAL-LINK.md). Der folgende Ablauf betrifft den Wechsel einer Cloud-Anmeldeadresse.
+
 Entwurf für den Betrieb. Ein Wechsel der E-Mail-Adresse ist keine Datenübernahme.
 Dieses Verzeichnis fügt weder eine Route noch eine Startmigration hinzu. Es enthält
 ein ausschließlich lesendes Inventar für isolierte Wiederherstellungen und einen
