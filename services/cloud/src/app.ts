@@ -26,7 +26,8 @@ import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
 import { skillNotice } from "./workspace/store";
-import { shopPages } from "./workspace/shop";
+import { stripeEvents } from "./workspace/stripe-events";
+import { shopSession,shopToken,shopPages } from "./workspace/shop";
 import { workspaceRoutes, sharedResults, exportWorkspace } from "./workspace/workspace";
 import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
@@ -81,6 +82,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   for (const key of Object.keys(paths) as Array<keyof typeof paths>) {
     if (!enabled(key)) app.use(paths[key], (req, _res, next) => next(missing(req)));
   }
+  stripeEvents(app,pool,limit(300,MINUTE,"skill-stripe"));
   app.use(express.json({ limit: "1mb" }));
 
   // --- Without an account ---------------------------------------------------------------------
@@ -149,10 +151,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   sharePages(app, pool, limit(90, MINUTE, "skill-view"));
 
   // --- From here on somebody is signed in -------------------------------------------------------
+  shopSession(app,identity,entry);
   shopPages(app,pool,limit(90,MINUTE,"skill-shop"));
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
   app.use("/api", async (req, _res, next) => {
-    const token = bearer(req), account = await identity.account(token);
+    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
     if (!token || !account) throw new Declined(401, say(req).signIn);
     Object.assign(req, { account, token });
     next();

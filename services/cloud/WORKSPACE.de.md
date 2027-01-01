@@ -46,51 +46,55 @@ Für eine Rückgabe oder die Rücknahme einer Rückgabe eine eigene Referenz und
 
 Der Apple-Richtpreis kalkuliert beispielhaft mit 19 % deutscher Endkunden-USt. und 30 % Apple-Gebühr, optional 15 % bei tatsächlich geltenden Sonderkonditionen. Storefront, Steuerkategorie, Gebühren und verfügbare Preispunkte können abweichen. Die App ändert nie selbst die Apple-Preisstufen. Zum Aktionsende müssen die Preisstufen separat geplant werden. Die Apple-Finanzberichte und Überweisungen für Apple-Erlöse bleiben administrative Vorgänge. Ein Webkauf erzeugt keine Apple-Finanzzeile.
 
-### Eigener Web-Marktplatz
+### Web-Marktplatz mit Stripe Connect
 
-Die Cloud liefert unter /skills auf derselben HTTPS-Domain einen Marktplatz mit E-Mail-Code-Anmeldung, Suche, Angebotsdetails und Bestellübersicht vor der Zahlung. Für die geräteübergreifende Nutzung dieselbe bei LUKAS hinterlegte Identität verwenden. Die Websitzung hält das Token ausschließlich im Arbeitsspeicher. Nach der Rückkehr kann man sich erneut anmelden. Im iPhone-Kaufdialog bleibt ausschließlich StoreKit. Es gibt dort keine externen Zahlungslinks.
+Unter /skills zeigt die Cloud nach Anmeldung die freigegebenen Angebote. Die Anmeldung findet bei LUKAS statt. Der Käufer fordert beim ersten Anmelden selbst einen Code für seine bei LUKAS hinterlegte E-Mail-Adresse an. Für den Shop wird eine Sitzung für zwölf Stunden in einem Secure-, HttpOnly- und SameSite-Lax-Cookie gehalten. Nur ausdrücklich freigegebene Shop-Endpunkte akzeptieren das Cookie mit eigenem Request-Header und bei POST mit passendem Origin. Die restliche Cloud verlangt weiterhin Bearer-Anmeldung. Die öffentliche iPhone-Kaufansicht bleibt bei StoreKit und enthält keine externen Kaufverweise.
 
-[pricing.ts](src/workspace/pricing.ts) berechnet für den Webverkauf den kleinsten Centpreis ab 1 €, bei dem nach geschätzter Zahlungsgebühr und Provision mindestens der Wunschbetrag bleibt. Der Webtarif wird bei Bestellerstellung fixiert. Ab dem Stichtag wird der Preis für neue Aufträge automatisch neu ermittelt. Die 3 % beziehen sich hier auf den Web-Endpreis. Das Zahlungsentgelt trägt der Ersteller. Je Zahlart, Bank und Steuerstatus kann der tatsächlich verfügbare Betrag abweichen. Beispiel mit frei gewählten Testkosten von 1,5 % plus 25 Cent und 100 € Wunschbetrag ergibt 101,78 € zum Start und 104,97 € danach. Diese Testkosten sind kein Anbieterangebot.
+- [shop.ts](src/workspace/shop.ts) lädt Stripe.js erst beim Öffnen einer Bestellung. Das Express Checkout Element zeigt Apple Pay und Google Pay bei Geräte-, Browser- und Kontounterstützung. Darunter erscheint das eingebettete Payment Element für Karten. Stripe Link wird in beiden Elementen ausgeschlossen. Es ist kein zusätzliches Stripe-Konto für den Käufer erforderlich. Kartendaten gelangen direkt an Stripe.
+- Es gibt keine gehostete Checkout-Weiterleitung. Die Bestätigung nutzt redirect=if_required. Eine Bank kann eine externe Freigabe oder 3-D Secure verlangen. Die Rückkehr führt über /skills/checkout/return zu /skills. Keine Querystrings dieser Rückkehr-URL in Access-Logs oder Analytics erfassen. Nur die Bestell-ID darf für den Rückweg im Tab gespeichert werden. Die Kaufbestätigung mit Referenz erscheint erst nach serverseitiger Bestätigung.
+- [payments.ts](src/workspace/payments.ts) erstellt einmalige PaymentIntents mit dem Typ card für das verbundene Konto (Direct Charges). Es werden keine Stripe-Kundendatensätze angelegt, Karten gespeichert oder E-Mail-Belege per receipt_email angefordert. Automatische Stripe-Belege für erfolgreiche Zahlungen und Rückerstattungen sowie Link vor Freischaltung auf den betroffenen Konten in den Dashboard-Einstellungen kontrollieren und bei Bedarf deaktivieren. Banknachrichten und gesetzlich erforderliche Belege sind unabhängig. Die Kaufanzeige ersetzt keine vorgeschriebene Rechnung oder Vertragsbestätigung.
+- [pricing.ts](src/workspace/pricing.ts) berechnet ab 1 € den kleinsten Centpreis für den gewünschten Erstellererlös nach kalkulierten Zahlungs- und Plattformgebühren, vor eigenen Steuern. Bei beispielhaft 1,5 % plus 25 Cent ergeben sich für 100 € Zielbetrag 101,78 € zum Start und 104,97 € danach. Die Kostenannahmen gelten pro freigegebenem Verkäufer. Die tatsächliche Gebühr hängt unter anderem von Karte, Land und Vertrag ab. Bei 0 % entfällt application_fee_amount. Anschließend beträgt die Provision 3 % des Web-Endpreises. Für die Apple-Abrechnung zählt der Apple-Nettoerlös.
+- Der Zahlungsdienstleister verwaltet die Auszahlung auf das Bankkonto des Erstellers. Das Webjournal enthält den Kaufpreis und die kalkulatorische Provision. Es ist kein zweiter Überweisungsauftrag. Abo-Budgets und Apple-Buchungen bleiben separat.
 
-[checkout.ts](src/workspace/checkout.ts) verknüpft die Bestellung mit Käufer, festem Anbieterprofil, Fassung, Tarif und Betrag. Die Plattform behält die Verwaltung von Preisen, Kaufrechten und Erstattungen. [payments.ts](src/workspace/payments.ts) nutzt als ersten Adapter Mollie Connect mit direkt angebundenen Verkäuferkonten. Der Dienst übernimmt Zahlungsdaten, Wallet-Oberfläche und Auszahlung auf das Verkäuferkonto. Im gehosteten Checkout erscheinen die originalen Wallet-Buttons bei unterstütztem Gerät, Browser und freigeschaltetem Profil. Karten, PayPal und weitere Zahlungsmethoden hängen von der jeweiligen Freischaltung ab. Die Plattform erhebt während der Aktion keine Application Fee. Später wird der berechnete Centbetrag an den Abwickler übermittelt. Auf der Zielseite oder durch Clientdaten wird kein Kauf bestätigt.
+### Konfiguration für einen späteren Pilotbetrieb
 
-Vor einer späteren Aktivierung separat konfigurieren. Der Entwurf selbst hinterlegt weder Geheimnisse noch einen Starttermin.
+Die Webzahlung bleibt standardmäßig deaktiviert. Getrennte Datenbanken und Zugangsdaten für Sandbox und Produktion vorsehen. Keine Schlüssel in App, Chat, Beispieldateien oder Git hinterlegen.
 
 | Variable | Verwendung |
 |---|---|
-| LUKAS_SKILL_LAUNCH_UTC | Gemeinsamer erster Verkaufstag, YYYY-MM-DD um 00:00 UTC. Erster Zugriff speichert das Datum je Datenbank. Das Monatsende wird auf den letzten gültigen Tag begrenzt. Eine geänderte Konfiguration darf das Fenster nicht zurücksetzen. |
+| LUKAS_SKILL_LAUNCH_UTC | Gemeinsamer erster Verkaufstag, YYYY-MM-DD um 00:00 UTC. Erster Zugriff speichert das Datum je Datenbank. Das Monatsende wird auf den letzten gültigen Tag begrenzt. |
 | LUKAS_SKILL_APPLE_BPS | Optional 1500 statt der kalkulatorischen 3000 Basispunkte. |
-| LUKAS_SKILL_WEB | Standard aus. Für neue Webbestellungen explizit Sandbox oder Production, passend zu LUKAS_SKILL_STORE. |
+| LUKAS_SKILL_WEB | Standard aus. Explizit Sandbox oder Production, passend zu LUKAS_SKILL_STORE. |
 | LUKAS_SKILL_WEB_ORIGIN | Exakter öffentlicher HTTPS-Origin der Cloud ohne Pfad oder abschließenden Schrägstrich. |
-| LUKAS_SKILL_MOLLIE_ID und LUKAS_SKILL_MOLLIE_SECRET | Zugang der Connect-Anwendung im Secret Store. Getrennte Zugänge je Umgebung einsetzen. |
-| LUKAS_SKILL_MOLLIE_SELLERS | Geschütztes JSON-Objekt, dessen Schlüssel die Account-UUID des Erstellers ist. Pro UUID eine Liste freigegebener bzw. archivierter Profile. |
+| LUKAS_SKILL_STRIPE_PUBLIC | Veröffentlichbarer Plattformschlüssel für die jeweilige Umgebung. |
+| LUKAS_SKILL_STRIPE_SECRET | Geheimer Plattformschlüssel für den Server. |
+| LUKAS_SKILL_STRIPE_WEBHOOK | Signaturgeheimnis für den jeweiligen Connect-Endpunkt. |
+| LUKAS_SKILL_STRIPE_SELLERS | Serverseitige Zuordnung der LUKAS-Ersteller-UUID zum freigegebenen Stripe-Konto, Anbietername und Gebührenannahmen. |
 
-Struktur eines rein fiktiven Profils für die manuelle Pilotanbindung
+Schematisches Beispiel mit inaktivem Testeintrag
 
 ```json
 {
-  "00000000-0000-4000-8000-000000000001": [
-    {
-      "profile": "pfl_example",
-      "name": "Beispielanbieter",
-      "approved": false,
-      "refreshToken": "<secret-store>",
-      "costs": {"bps":150,"fixed":25}
-    }
-  ]
+  "00000000-0000-4000-8000-000000000001": {
+    "profile": "acct_example",
+    "name": "Beispielanbieter",
+    "approved": false,
+    "costs": {"bps":150,"fixed":25}
+  }
 }
 ```
 
-Der Betreiber muss die Verkäufer nach Identitäts-, Steuer- und Vertragsfreigabe dem richtigen Connect-Profil zuordnen. Das OAuth-Onboarding und die sichere Hinterlegung der Refresh-Tokens erfolgen im Pilot außerhalb der App. Benötigt werden onboarding.read, payments.read und payments.write. Alte Profile für spätere Erstattungen erhalten und auf approved=false setzen. Pro Konto genau ein aktives Profil vorsehen. Der Server fragt vor einer neuen Zahlung die Empfangs- und Auszahlungsfreigabe des Dienstleisters ab. Produktionsfreigabe erst nach Klärung von Vertragsrolle, Umsatzsteuer, Kundendokumenten, Widerruf, Anbieterbedingungen und Wallet-Verfügbarkeit.
+Der Betreiber ordnet im Pilot ein bestehendes verbundenes Verkäuferkonto nach Identitäts-, Steuer- und Vertragsfreigabe manuell zu. Verkäufer-Onboarding und Stripe-Dashboard bleiben außerhalb des Käufer-Checkouts. Der Server verlangt aktive Kartenannahme, charges_enabled und payouts_enabled. Vor dem ersten Verkauf die Domain für Wallets auf den betreffenden verbundenen Konten registrieren. Konto, Währung, Preis und Plattformanteil kommen ausschließlich vom Server. Den Rechtsrahmen für Verkäufe, Kundendokumente, Widerruf, Steuern, Verkäuferbedingungen und Gebühren vor Echtgeldbetrieb festlegen.
 
-### Abgleich und Fehlerfälle
+### Zahlungsstatus und Rückabwicklung
 
-- POST /skills/events/:id ist ein Wecksignal. Der Server prüft die gespeicherte Zahlungs-ID und ruft anschließend den Status direkt beim Anbieter ab. Profil, Bestell-ID, Betrag, EUR und Umgebung müssen übereinstimmen. Bei abgeschaltetem Webverkauf die alte Store-Umgebung und Zugangsdaten für Rückmeldungen erhalten.
-- Eine eindeutige offene Bestellung verhindert doppelte Aufträge. Bei unbekanntem Ergebnis von creating oder review niemals blind eine zweite Zahlung eröffnen. Die Bestellung über die UUID in den Zahlungsmetadaten beim Anbieter klären, eine gefundene Zahlung erst nach Zuordnungsprüfung verknüpfen und abgleichen. Nur nach dokumentiertem Nichtzustandekommen den Auftrag als fehlgeschlagen schließen.
-- Die Webansicht aktualisiert eigene offene Bestellungen zusätzlich zur Anbieterbenachrichtigung. Ein kompletter Refund oder Chargeback widerruft nur das betroffene Kaufrecht. Teilrückgaben reduzieren die erfassten Beträge. Die Differenzen im Webjournal sind Sollwerte für die Provisionsabrechnung. Bei fehlender automatischer Gebührenrückgabe beim Anbieter muss der Betreiber die Differenz separat gutschreiben. Kein automatischer Geldversand aus dem Journal.
-- Keine Vermischung von Webzahlungen mit Apple-Auszahlungen, Abo-Budgets oder Gratis-Skills. Die eigentliche Zahlungsgebühr kann vom Schätzwert abweichen. Bei der Abrechnung zählt der Anbieterbeleg.
+1. Im späteren Betrieb für Ereignisse auf verbundenen Konten den Snapshot-Webhook POST /skills/events/stripe einrichten. Mindestens payment_intent.succeeded, payment_intent.payment_failed, payment_intent.canceled, charge.refunded, charge.dispute.created, charge.dispute.updated und charge.dispute.closed abonnieren. Test- und Livezustellung getrennt halten.
+2. [stripe-events.ts](src/workspace/stripe-events.ts) verifiziert Zeitstempel und Signatur auf dem unveränderten Request-Body vor der JSON-Middleware. Je Connect-Konto, Umgebung und PaymentIntent sind nur passende LUKAS-Aufträge relevant. Das Ereignis stößt einen erneuten Abruf an. Eine Clientantwort oder die Rückkehrseite allein schaltet keinen Skill frei.
+3. [checkout.ts](src/workspace/checkout.ts) bindet pro Käufer und Angebot einen aktiven Auftrag an genau ein Verkäuferkonto und eine Edition. Checkout-Secrets werden nur dem Käufer für den aktuellen Vorgang übermittelt und nie als URL oder in der Datenbank hinterlegt. Bei einem abgebrochenen Formular dient derselbe Intent zum Fortsetzen. Vor einer Preisänderung muss Stripe die Stornierung eines veralteten offenen Intents bestätigen. Nach unsicherer Erstellung nur mit identischem Schlüssel und unveränderten Daten im sicheren Wiederholungsfenster fortsetzen. Ältere unklare Vorgänge im Anbieter-Dashboard anhand der Bestell-ID klären. Niemals blind ein zweites Mal belasten.
+4. Eine bestätigte Teilrückgabe reduziert den Erlös, eine vollständige Rückgabe oder ein voller aktiver Chargeback sperrt das zugehörige Kaufrecht. Ein gewonnenes Verfahren kann den Anspruch wiederherstellen. Weitere gültige Kaufrechte bleiben erhalten. Die aktuelle Anbieterhistorie und eine Versionssperre verhindern doppelte Buchungen. Der Webverkauf kann gestoppt werden. Für nachlaufende Meldungen die Store-Umgebung, Connect-Zugriff und Webhook-Schlüssel erhalten.
+5. Die Plattformprovision wird bei Direct Charges nicht in jedem Fall automatisch zurückgebucht. Bei Erstattungen die zugehörige Gebührenrückgabe bei Stripe veranlassen und mit dem Journal abgleichen. Diese Version löst weder Erstattungen noch Banküberweisungen selbst aus.
 
-Anbieterdokumentation für [Application Fees](https://docs.mollie.com/docs/application-fees), [Apple Pay](https://docs.mollie.com/docs/apple-pay), [Google Pay](https://docs.mollie.com/docs/google-pay) und [Zahlungsstatus](https://docs.mollie.com/reference/get-payment).
+Dokumentation zu [Direct Charges](https://docs.stripe.com/connect/direct-charges), [Zahlungsdomains](https://docs.stripe.com/payments/payment-methods/pmd-registration), [Wallets](https://docs.stripe.com/elements/express-checkout-element), [Kartenformular](https://docs.stripe.com/payments/payment-element), [Belegen](https://docs.stripe.com/receipts) und [Connect-Webhooks](https://docs.stripe.com/connect/webhooks).
 
 ## Lokal prüfen
 

@@ -4542,24 +4542,34 @@ test("skill purchases require a reviewed edition, verified buyer and current sig
     assert.equal(quote.regularFrom,"2025-07-31");
     assert.equal((await buyer.get(path+"/shop")).status,404);
     const vars={LUKAS_SKILL_WEB:"Sandbox",LUKAS_SKILL_WEB_ORIGIN:"https://shop.invalid",
-      LUKAS_SKILL_MOLLIE_ID:"fake",LUKAS_SKILL_MOLLIE_SECRET:"fake",
-      LUKAS_SKILL_MOLLIE_SELLERS:JSON.stringify({[author.id]:[{approved:true,profile:"pfl_fake",name:"Test",
-        refreshToken:"fake",costs:{bps:150,fixed:25}}]})};
+      LUKAS_SKILL_STRIPE_PUBLIC:"pk_test_fixture",LUKAS_SKILL_STRIPE_SECRET:"sk_test_fixture",
+      LUKAS_SKILL_STRIPE_WEBHOOK:"whsec_fixture",
+      LUKAS_SKILL_STRIPE_SELLERS:JSON.stringify({[author.id]:{approved:true,profile:"acct_fake",name:"Test",
+        costs:{bps:150,fixed:25}}})};
     const old=Object.fromEntries(Object.keys(vars).map(k=>[k,process.env[k]]));
     Object.assign(process.env,vars);
     try{
       const [entry]=(await buyer.get(path+"/shop")).data;
       let creates=0,state="paid",reversed=0;
-      const rail={create:async()=>{creates++;return {payment:"tr_fake",checkout:"https://test.invalid"}},
+      const rail={prepare:async o=>{if(!o.payment)creates++;return {payment:"pi_fake",clientSecret:"pi_fake_secret_fixture"}},
         status:async()=>({state,reversed})};
       await assert.rejects(m.checkout(pool,buyer.id,edition,"wrong",rail));
       const buy=()=>m.checkout(pool,buyer.id,edition,entry.digest,rail);
       await Promise.allSettled([buy(),buy()]);
       assert.equal(creates,1);
+      const resume=await buy();
+      assert.equal(resume.clientSecret,"pi_fake_secret_fixture");
+      assert.equal(resume.profile,"acct_fake");
+      assert.equal(resume.url,undefined);
+      assert.equal(creates,1);
       const order=(await pool.query("SELECT * FROM desk_web_orders WHERE buyer=$1",[buyer.id])).rows[0];
+      assert.equal(order.payment,"pi_fake");
+      assert.equal(order.provider,"stripe");
+      assert.equal(JSON.stringify(order).includes("secret_fixture"),false);
+      await assert.rejects(m.syncOrder(pool,order.id,undefined,author.id,rail));
       assert.equal(order.gross,10497);
-      await assert.rejects(m.syncOrder(pool,order.id,"tr_wrong",undefined,rail));
-      const sync=()=>m.syncOrder(pool,order.id,"tr_fake",undefined,rail);
+      await assert.rejects(m.syncOrder(pool,order.id,"pi_wrong",undefined,rail));
+      const sync=()=>m.syncOrder(pool,order.id,"pi_fake",undefined,rail);
       await sync();await sync();
       assert.equal((await list(buyer))[0].entitled,true);
       assert.equal(await act(buyer,"install",{edition}),200);

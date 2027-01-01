@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import { creatorPart, productID } from "./store";
 import { prepareStatement } from "./settlement";
 import { day, rate, regularFrom, webAmounts, webPrice, preview } from "./pricing";
-import { confirmPayment } from "./payments";
+import { confirmPayment, intentParams } from "./payments";
+import { createHmac } from "node:crypto";
+import { signedEvent } from "./stripe-events";
+import { shopToken } from "./shop";
 import { graph } from "./library";
 
 test("historical split is cumulative, reversible and conserves minor units",()=>{
@@ -61,14 +64,54 @@ test("minimum cent price after separately rounded fees",()=>{
   assert.throws(()=>webPrice(0,0,costs));
   assert.throws(()=>webPrice(100,300,{bps:-1,fixed:0}));
 });
-test("verified remote payment must match the order, currency, profile, environment and amount",()=>{
-  const order={id:"one",seller:"seller",profile:"pfl_one",gross:10000,platform:300,
-    environment:"Production",payment:"tr_A",provider:"mollie"};
-  const p={id:"tr_A",profileId:"pfl_one",metadata:{order:"one"},mode:"live",status:"paid",amount:{currency:"EUR",value:"100.00"}};
-  assert.deepEqual(confirmPayment(order,p),{state:"paid",reversed:0});
-  assert.equal(confirmPayment(order,{...p,status:"authorized"}).state,"open");
-  assert.equal(confirmPayment(order,{...p,amountChargedBack:p.amount}).state,"reversed");
-  for(const change of [{mode:"test"},{profileId:"pfl_two"},{metadata:{order:"two"}},{id:"tr_B"},
-    {amount:{currency:"USD",value:"100.00"}},{amount:{currency:"EUR",value:"10.00"}},
-    {amountRefunded:p.amount,amountChargedBack:p.amount}])assert.throws(()=>confirmPayment(order,{...p,...change}));
+const order={id:"one",seller:"seller",profile:"acct_one",gross:10000,platform:300,
+  environment:"Production",payment:"pi_A",provider:"stripe"};
+const charge={id:"ch_A",paid:true,captured:true,disputed:false,amount_captured:10000,amount_refunded:0,
+  payment_intent:"pi_A",currency:"eur"};
+const intent={id:"pi_A",object:"payment_intent",metadata:{order:"one",merchant:"acct_one",product:"lukas_skill"},
+  capture_method:"automatic",payment_method_types:["card"],livemode:true,status:"succeeded",amount:10000,currency:"eur",
+  amount_received:10000,application_fee_amount:300,latest_charge:charge};
+
+test("only card and its native wallets, no Link, email or saved credentials",()=>{
+  const params=intentParams(order);
+  assert.deepEqual(params.getAll("payment_method_types[]"),["card"]);
+  assert.equal(params.get("application_fee_amount"),"300");
+  assert.equal(intentParams({...order,platform:0}).has("application_fee_amount"),false);
+  for(const key of ["receipt_email","setup_future_usage","customer","automatic_payment_methods[enabled]"]){
+    assert.equal(params.has(key),false);
+  }
+});
+test("verified intent must match seller, scope, amount, fee and capture",()=>{
+  assert.deepEqual(confirmPayment(order,intent),{state:"paid",reversed:0});
+  assert.equal(confirmPayment(order,{...intent,status:"processing"}).state,"open");
+  assert.equal(confirmPayment(order,{...intent,status:"canceled"}).state,"failed");
+  for(const change of [{livemode:false},{metadata:{...intent.metadata,merchant:"acct_two"}},
+    {metadata:{...intent.metadata,order:"two"}},{id:"pi_B"},{currency:"usd"},{amount_received:9999},
+    {amount:1000},{application_fee_amount:310},{payment_method_types:["card","link"]},
+    {latest_charge:{...charge,captured:false}},{latest_charge:{...charge,amount_refunded:10001}}])
+    assert.throws(()=>confirmPayment(order,{...intent,...change}));
+});
+test("disputes and refunds use the latest authoritative charge, no additive webhook deltas",()=>{
+  const disputed={...intent,latest_charge:{...charge,disputed:true}};
+  const cases=(status:string)=>({has_more:false,data:[{charge:"ch_A",amount:10000,currency:"eur",status}]});
+  assert.throws(()=>confirmPayment(order,disputed));
+  assert.equal(confirmPayment(order,disputed,cases("lost")).state,"reversed");
+  assert.equal(confirmPayment(order,disputed,cases("won")).state,"paid");
+  assert.equal(confirmPayment(order,{...intent,latest_charge:{...charge,amount_refunded:10000}}).state,"reversed");
+  assert.deepEqual(confirmPayment(order,{...intent,latest_charge:{...charge,amount_refunded:4500}}),{state:"paid",reversed:4500});
+});
+test("Stripe Connect webhook signature covers the unparsed body and timestamp",()=>{
+  const body=Buffer.from('{"id":"evt_example"}'), secret="whsec_fixture",now=1800000000;
+  const digest=createHmac("sha256",secret).update(String(now)+".").update(body).digest("hex");
+  const header="t="+now+",v1="+"0".repeat(64)+",v1="+digest;
+  assert.equal(signedEvent(body,header,secret,now).id,"evt_example");
+  assert.throws(()=>signedEvent(Buffer.concat([body,Buffer.from(" ")]),header,secret,now));
+  assert.throws(()=>signedEvent(body,header,secret,now+301));
+  assert.throws(()=>signedEvent(body,header,secret,now-301));
+  assert.throws(()=>signedEvent(body,header,"other",now));
+});
+test("shop cookie is not authentication for general cloud APIs",()=>{
+  for(const originalUrl of ["/api/cloud/account","/api/cloud/workspace/shop/../market","/api/cloud/workspace/market"]){
+    assert.equal(shopToken({originalUrl,method:"POST"} as any),undefined);
+  }
 });

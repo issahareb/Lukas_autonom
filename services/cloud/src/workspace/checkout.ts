@@ -5,7 +5,7 @@ import { randomUUID,createHash } from "node:crypto";
 import { inTransaction } from "../db";
 import { eligible } from "./market";
 import { fee, launch, preview, rate, webPrice } from "./pricing";
-import { merchant, mollie, storefront, type PaymentRail } from "./payments";
+import { merchant, stripe, storefront, type PaymentRail } from "./payments";
 import { Rejected, uuid } from "./rooms";
 import { storeMode } from "./store";
 
@@ -36,10 +36,10 @@ export async function catalogue(db:PoolClient,buyer:string) {
   return rows.flatMap(row=>{const p=price(row,rate(start,today));return p?[p]:[]});
 }
 
-export async function checkout(pool:Pool,buyer:string,edition:unknown,digest:unknown,rail:PaymentRail=mollie){
+export async function checkout(pool:Pool,buyer:string,edition:unknown,digest:unknown,rail:PaymentRail=stripe){
   const site=storefront();
   if(!site)throw new Rejected(404);
-  const order=await inTransaction(pool,async db=>{
+  const reservation=await inTransaction(pool,async db=>{
     const active=await db.query(`SELECT FROM accounts WHERE id=$1 AND stopped_at IS NULL
       AND EXISTS(SELECT FROM identities WHERE account_id=$1) FOR NO KEY UPDATE`,[buyer]);
     if(!active.rowCount)throw new Rejected(403);
@@ -51,43 +51,55 @@ export async function checkout(pool:Pool,buyer:string,edition:unknown,digest:unk
     const prior=(await db.query(`SELECT * FROM desk_web_orders WHERE offer=$1 AND buyer=$2 AND environment=$3
       AND state IN ('creating','open','paid','review') FOR UPDATE`,[item.id,buyer,site.mode])).rows[0];
     if(prior){
-      if(prior.state!=="open"||prior.profile!==m.profile||prior.gross!==p.gross||
-        prior.edition!==item.edition||prior.commission_bps!==bps||!prior.checkout)throw new Rejected(409);
-      return prior;
+      if(prior.provider!=="stripe"||prior.state==="paid")throw new Rejected(409);
+      const stale=prior.profile!==m.profile||prior.gross!==p.gross||prior.edition!==item.edition||
+        prior.commission_bps!==bps||prior.seller!==item.creator;
+      if(prior.state==="open" && prior.payment)return {order:prior,stale};
+      // A lost create response may only be recovered under exactly the same idempotency key.
+      const age=Date.now()-new Date(prior.created).getTime();
+      if(stale||prior.payment||age<30000||age>=23*3600000)throw new Rejected(409);
+      return {order:prior,stale:false};
     }
     const q=webPrice(item.target_eur,bps,m.costs);
-    return (await db.query(`INSERT INTO desk_web_orders(id,offer,edition,buyer,seller,profile,environment,
-      sale_day,gross,commission_bps,platform,processor_estimate,provider,state)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'mollie','creating') RETURNING *`,
-      [randomUUID(),item.id,item.edition,buyer,item.creator,m.profile,site.mode,today,p.gross,bps,q.platform,q.processor])).rows[0];
+    const order=(await db.query(`INSERT INTO desk_web_orders(id,offer,edition,buyer,seller,profile,environment,
+      sale_day,gross,commission_bps,platform,processor_estimate,provider,state,seller_name)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'stripe','creating',$13) RETURNING *`,
+      [randomUUID(),item.id,item.edition,buyer,item.creator,m.profile,site.mode,today,p.gross,bps,q.platform,q.processor,m.name])).rows[0];
+    return {order,stale:false};
   });
-  if(order.checkout)return {url:order.checkout};
-  // Durable intent first. Never send a second charge when the result is uncertain.
+  const {order,stale}=reservation;
+  if(stale){
+    // A changed edition or tariff must not leave two payable intents. Never assume a cancellation succeeded.
+    await rail.cancel(order);
+    await syncOrder(pool,order.id,undefined,buyer,rail);
+    throw new Rejected(409);
+  }
   try{
-    const m=merchant(order.seller,order.profile);
-    if(!m?.approved)throw new Rejected(403);
-    const result=await rail.create(order,m,site.origin);
-    const saved=await pool.query(`UPDATE desk_web_orders SET payment=$2,checkout=$3,state='open'
-      WHERE id=$1 AND state='creating' AND payment IS NULL`,[order.id,result.payment,result.checkout]);
+    const result=await rail.prepare(order);
+    const saved=await pool.query(`UPDATE desk_web_orders SET payment=$2,state='open'
+      WHERE id=$1 AND buyer=$3 AND provider='stripe' AND
+      ((state IN ('creating','review') AND payment IS NULL) OR (state='open' AND payment=$2))`,
+      [order.id,result.payment,buyer]);
     if(!saved.rowCount)throw new Rejected(409);
-    return {url:result.checkout};
+    // Only the authenticated buyer sees the scoped client secret. It never enters the database.
+    return {order:order.id,profile:order.profile,publishable:site.publishable,
+      clientSecret:result.clientSecret,gross:order.gross,mode:site.mode};
   }catch(error){
-    await pool.query("UPDATE desk_web_orders SET state=$2 WHERE id=$1 AND state='creating'",
+    if(!order.payment)await pool.query("UPDATE desk_web_orders SET state=$2 WHERE id=$1 AND state='creating'",
       [order.id,error instanceof Rejected&&error.status===403?"failed":"review"]);
+    if(error instanceof Rejected)throw error;
     throw new Rejected(503);
   }
 }
 
 // The webhook only wakes the reconciler. Never trust a client or webhook status.
-export async function syncOrder(pool:Pool,id:string,notification:string|undefined,buyer?:string,rail:PaymentRail=mollie) {
+export async function syncOrder(pool:Pool,id:string,notification:string|undefined,buyer?:string,rail:PaymentRail=stripe) {
   const o=(await pool.query("SELECT * FROM desk_web_orders WHERE id=$1 AND environment=$2 AND ($3::uuid IS NULL OR buyer=$3)",
     [uuid(id),storeMode(),buyer??null])).rows[0];
-  if(!o||o.provider!=="mollie")throw new Rejected(404);
+  if(!o||o.provider!=="stripe")throw new Rejected(404);
   if(!o.payment)throw new Rejected(503);
   if(!buyer&&notification!==o.payment)throw new Rejected(404);
-  const m=merchant(o.seller,o.profile);
-  if(!m)throw new Rejected(503);
-  const update=await rail.status(o,m);
+  const update=await rail.status(o);
   await inTransaction(pool,async db=>{
     await db.query("SELECT FROM desk_offers WHERE id=$1 FOR UPDATE",[o.offer]);
     const current=(await db.query("SELECT * FROM desk_web_orders WHERE id=$1 FOR UPDATE",[o.id])).rows[0];
@@ -96,8 +108,7 @@ export async function syncOrder(pool:Pool,id:string,notification:string|undefine
     if(["paid","reversed"].includes(o.state)&&!["paid","reversed"].includes(update.state))throw new Rejected(409);
     const before=o.state==="paid"?o.gross-o.reversed:0;
     const after=update.state==="paid"?o.gross-update.reversed:0;
-    await db.query(`UPDATE desk_web_orders SET state=$2,reversed=$3,version=version+1,checkout=CASE WHEN $2='open'
-      THEN checkout ELSE NULL END WHERE id=$1`,[o.id,update.state,update.reversed]);
+    await db.query(`UPDATE desk_web_orders SET state=$2,reversed=$3,version=version+1 WHERE id=$1`,[o.id,update.state,update.reversed]);
     if(before!==after || (update.state==="reversed" && o.state==="open")){
       await db.query(`INSERT INTO desk_web_movements(order_id,version,gross_delta,fee_delta,reason)
         VALUES($1,$2,$3,$4,$5)`,[o.id,o.version+1,after-before,fee(after,o.commission_bps)-fee(before,o.commission_bps),update.state]);

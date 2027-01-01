@@ -10,7 +10,7 @@ import { marketAction, offers, photo } from "./market";
 import { flows,libraryAction } from "./library";
 import type { AppleStore } from "../apple-store";
 import { catalogue,estimate } from "./checkout";
-import { buySkill,refreshPurchases } from "./shop";
+import { buySkill,refreshPurchases,purchaseStatus } from "./shop";
 import { launch,minor,regularFrom } from "./pricing";
 import { receive,storeMode } from "./store";
 
@@ -130,6 +130,7 @@ export function workspaceRoutes(app:Express,pool:Pool,who:(r:Request)=>string,ow
   }));
   app.get(base+"/shop",guarded((_,db,a)=>catalogue(db,a)));
   app.post(base+"/shop/refresh",refreshPurchases(pool,who));
+  app.post(base+"/shop/status",purchaseStatus(pool,who));
   app.post(base+"/shop/checkout",buySkill(pool,who));
   app.get(base+"/quote/:target",guarded((req,db,a)=>estimate(db,a,minor(req.params.target))));
   app.post(base+"/:group",guarded(async(req,db,a,admin)=>{

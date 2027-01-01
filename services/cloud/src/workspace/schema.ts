@@ -88,10 +88,11 @@ CREATE TABLE IF NOT EXISTS desk_web_orders(
  created timestamptz NOT NULL DEFAULT now(), sale_day text NOT NULL,
  gross int NOT NULL CHECK(gross>0), commission_bps int NOT NULL CHECK(commission_bps IN (0,300)),
  platform int NOT NULL CHECK(platform>=0 AND platform<gross), processor_estimate int NOT NULL,
- polled timestamptz, provider text NOT NULL, payment text, checkout text, version int NOT NULL DEFAULT 0,
+ polled timestamptz, provider text NOT NULL, payment text, seller_name text, version int NOT NULL DEFAULT 0,
  state text NOT NULL CHECK(state IN ('creating','open','paid','failed','reversed','review')),
  reversed int NOT NULL DEFAULT 0 CHECK(reversed>=0 AND reversed<=gross),
  UNIQUE(provider,environment,payment));
+ALTER TABLE desk_web_orders ADD COLUMN IF NOT EXISTS seller_name text;
 CREATE UNIQUE INDEX IF NOT EXISTS desk_web_once ON desk_web_orders(environment,buyer,offer)
  WHERE state IN ('creating','open','paid','review');
 CREATE TABLE IF NOT EXISTS desk_web_movements(
