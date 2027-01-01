@@ -27,7 +27,8 @@ export async function subject(mutation, exercise) {
     await bundle({outfile,outExtension:undefined,plugins,external:["pg","pg-native"],
       stdin:{resolveDir:service,loader:"ts",contents:
         ["db","plans","portfolio","pool-policy","settlement","pool-reconciliation","pool-meter"]
-          .map(file=>'export * from "./src/'+file+'";').join("\n")}});
+          .map(file=>'export * from "./src/'+file+'";').join("\n") +
+            '\nexport {operatorComputers,computerCap} from "./src/computer-budget";' }});
     if(mutation && hits!==1) throw Error("Source mutation not applied");
     const m=await import(pathToFileURL(outfile).href);
     return await exercise(m);
@@ -338,5 +339,95 @@ export async function capacity(m,db){
     assert.equal(current.spendableEUR,n*720/100);
     assert.equal(current.bufferEUR,n*80/100);
     previous=n;
+  }
+}
+
+// No purchase, permanent grant, invitation secret or external account is needed.
+export async function operatorAccounts(db) {
+  const people=Array.from({length:6},()=>randomUUID()), owner=randomUUID();
+  await db.query("INSERT INTO accounts(id) SELECT unnest($1::uuid[])",[[...people,owner]]);
+  for (const [i,id] of people.slice(0,5).entries()) {
+    await db.query(`INSERT INTO invites(digest,note,plan,days,expires_at,redeemed_at,ends_at,account_id)
+      VALUES($1,'',$2,30,now()+interval '1 day',now(),now()+interval '30 days',$3)`,
+      [randomUUID(),i%2?"pro":"max",id]);
+  }
+  const trial=people[5], email=trial+"@example.invalid";
+  await db.query("INSERT INTO identities(provider,subject,account_id) VALUES('email',$1,$2)",[email,trial]);
+  await db.query(`INSERT INTO temporary_plans(id,account_id,issued_by,email,plan,created_at,ends_at)
+    VALUES($1,$2,$3,$4,'pro',now(),now()+interval '30 minutes')`,[randomUUID(),trial,owner,email]);
+  return people;
+}
+
+export async function operatorLimits(m,db,second) {
+  const key="LUKAS_CLOUD_TEST_COMPUTER_MICROS", previous=process.env[key];
+  try {
+    for(const bad of ["-1","1.5","Infinity","5000001",""]) {
+      process.env[key]=bad;
+      assert.throws(()=>m.computerCap());
+    }
+    const people=await operatorAccounts(db), [a,b]=people, trial=people[5];
+    const computer=(client,id,attemptKey=randomUUID())=>take(m,client,id,m.computerReservation(30),
+      {model:"computer",pot:"strong",requiresComputer:true,attemptKey});
+    const summary=()=>m.budgetSummary(db,a);
+    assert.equal((await summary()).waitingForBuyer,true);
+    assert.equal(await take(m,db,a,1),undefined,"models have no operator credit");
+    for (const mode of ["auto","enforce","shadow","off"]) {
+      process.env.LUKAS_POOL_MODE=mode;
+      process.env[key]="14000";
+      const race=(await Promise.all(people.map((id,i)=>computer(i%2?db:second,id)))).filter(Boolean);
+      assert.equal(race.length,1);
+      assert.equal((await m.operatorComputers(db)).left,0);
+      assert.equal((await db.query("SELECT FROM pool_draws")).rowCount,0);
+      assert.equal((await db.query("SELECT FROM pool_totals")).rowCount,0);
+      await race[0].settle(0);
+      assert.equal((await m.operatorComputers(db)).left,14000);
+    }
+    process.env.LUKAS_POOL_MODE="auto";
+    process.env[key]="0";
+    assert.equal(await computer(db,a),undefined);
+    process.env[key]="84000";
+    const holds=await Promise.all(people.map(id=>computer(db,id)));
+    assert.ok(holds.every(h=>h?.micros===14000));
+    await assert.rejects(computer(second,a,holds[0].attemptKey),m.AttemptReplay);
+    const before=await summary();
+    assert.deepEqual([before.customers,before.unfundedEUR,before.held,before.average],[0,0,0,null]);
+    await Promise.all(holds.slice(1).map(h=>h.settle(0)));
+    await db.query(`INSERT INTO computers(account_id,name,machine,idle_at,metered_at)
+      VALUES($1,'sponsored','M',now(),clock_timestamp())`,[a]);
+    const read=(sample,id,close=false)=>m.recordMeter(second,new Map(),a,"M",sample,id,close);
+    await read(undefined,holds[0].id);
+    assert.equal((await summary()).meterGaps,0);
+    assert.equal((await m.operatorComputers(db)).pending,14000);
+    const sample={up:0,cpu:0,gb:1};
+    await read(sample,holds[0].id);
+    await read(sample,holds[0].id);
+    assert.equal((await m.operatorComputers(db)).pending,12000,"one idle hold even after a zero reading");
+    await db.query("UPDATE invites SET revoked_at=now() WHERE account_id=$1",[a]);
+    await db.query("UPDATE computers SET metered_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[a]);
+    await read({up:60,cpu:0,gb:1},undefined,true);
+    assert.deepEqual(await m.operatorComputers(db),{limit:84000,booked:463,pending:0,risk:0,left:83537});
+    await assert.rejects(computer(db,a),m.Halted);
+    await db.query("DELETE FROM identities WHERE account_id=$1",[trial]);
+    await assert.rejects(computer(db,trial),m.Halted);
+    const charge=(await db.query("SELECT id FROM charges WHERE operator_computer")).rows[0].id;
+    const month=(await db.query("SELECT date_trunc('month',at AT TIME ZONE 'UTC')::date::text AS month FROM charges WHERE id=$1",[charge])).rows[0].month;
+    await m.reserveExposure(db,"pending",{charge},37);
+    assert.equal((await m.operatorComputers(db)).risk,37);
+    assert.equal((await summary()).riskEUR,0);
+    await m.reconcile(db,"invoice",{charge,previous:463,actual:500},{ref:"pending",micros:37,month});
+    await db.query("DELETE FROM accounts WHERE id=$1",[a]);
+    assert.equal((await m.operatorComputers(db)).booked,500,"account deletion cannot reopen credit");
+    assert.equal(await m.ledgerDifference(db,month),0);
+    const paid=await buyer(db,99);
+    assert.equal((await m.budgetSummary(db,paid)).left,7.2);
+    process.env[key]="500";
+    assert.equal(await computer(db,b),undefined,"no fallback to paying customers");
+    const own=await computer(second,paid);
+    assert.ok(own);
+    assert.equal((await m.budgetSummary(db,paid)).held,0.014);
+    await own.settle(0);
+    assert.equal((await m.budgetSummary(db,paid)).bookedEUR,0);
+  } finally {
+    if (previous===undefined) delete process.env[key]; else process.env[key]=previous;
   }
 }

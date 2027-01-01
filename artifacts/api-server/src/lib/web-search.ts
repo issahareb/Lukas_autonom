@@ -4,7 +4,7 @@ import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { jobStorage } from "./ai/result-store";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
-import { kindOf, placeOf, QUALITY_FIRST, ranked, refused, remember, restingAfter, rests, type SearchAge, type SearchKind, type SearchPlace, type WayName } from "./search-choice";
+import { kindOf, placeOf, searchKey, QUALITY_FIRST, ranked, refused, remember, restingAfter, rests, type SearchAge, type SearchKind, type SearchPlace, type WayName } from "./search-choice";
 
 export type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
@@ -165,7 +165,7 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: Se
     }
   }
   const key = running && JSON.stringify([turn, kind, age, !!thorough, braveKey === null,
-    providers?.map(providerId), placeOf(q, options.message, options.country), q.toLowerCase().replace(/\s+/g," ")]);
+    providers?.map(providerId), placeOf(q, options.message, options.country), searchKey(q)]);
   let search = key ? running?.get(key) : undefined;
   if (!search) {
     search = findOnWeb(q, options);

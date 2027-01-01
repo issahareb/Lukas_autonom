@@ -13,7 +13,7 @@ import { available } from "./modules";
 import { pdfCommand, pdfInput } from "./pdf";
 import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
-import { countryOf, oneOf, SEARCH_AGES, SEARCH_KINDS, type SearchAge, type SearchKind } from "../../../artifacts/api-server/src/lib/search-choice";
+import { countryOf, oneOf, placeOf, searchKey, SEARCH_AGES, SEARCH_KINDS, type SearchAge, type SearchKind } from "../../../artifacts/api-server/src/lib/search-choice";
 import { providerWays } from "../../../artifacts/api-server/src/lib/search-providers";
 import { BRAVE_MICROS, findOnWeb } from "../../../artifacts/api-server/src/lib/web-search";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
@@ -216,6 +216,9 @@ export class Toolbox {
   private brought = false;
   /** Searches of this turn that brought something. Their hits are still in front of the model. */
   private readonly searched = new Set<string>();
+  // Shared only by helpers of this exact turn. A pending result may serve
+  // several readers, but only its initiator reserves and reports the cost.
+  private pendingSearches = new Map<string, { signal: AbortSignal; result: Promise<ToolResult> }>();
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
   constructor(private readonly db: Db, private readonly account: string, private message: string, private readonly web: Outside, private readonly language: Language,
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
@@ -232,6 +235,7 @@ export class Toolbox {
   helper(): Toolbox {
     const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take, this.memory, this.searching);
     one.known = this.known;
+    one.pendingSearches = this.pendingSearches;
     one.above = () => { this.foreign = true; };
     return one;
   }
@@ -285,21 +289,36 @@ export class Toolbox {
           const query = value("query");
           if (!query) return { ok: false, text: "query is missing" };
           const kind = oneOf(SEARCH_KINDS, args?.kind), age = oneOf(SEARCH_AGES, args?.age), thorough = args?.thorough === true;
-          const same = [query.toLowerCase().replace(/\s+/g, " "), kind, age, thorough].join("\n");
+          const message = this.message, country = countryOf(this.searching.zone);
+          const same = JSON.stringify([searchKey(query),kind,age,thorough,placeOf(query,message,country)]);
           if (this.searched.has(same)) return { ok: true, text: "You have already searched for exactly this. The results are above." };
-          const usual = this.web.searchMicros, dear = this.searching.providers ? this.web.providerMicros : undefined;
-          // Without room for the dearer services the usual ones search.
-          let held = dear ? await this.take?.("web_search", dear) : undefined;
-          const providers = !!held;
-          if (!held && usual) held = await this.take?.("web_search", usual);
-          if (usual && this.take && !held) return { ok: false, text: "The budget of the plan has no room for another search. Answer with what you have, and say that you could not look it up." };
-          // If this throws, nobody knows whether the search is billed. What was taken stays taken.
-          const found = await this.web.search(query, timed, { kind, age, thorough, message: this.message, country: countryOf(this.searching.zone), providers }), text = found.text.slice(0, PAGE_CHARS);
-          await held?.settle(found.micros);
-          if (found.ok) this.searched.add(same);
-          this.stranger();
-          this.learn(text);
-          return { ok: found.ok, text, micros: found.micros };
+          signal.throwIfAborted();
+          const prior = this.pendingSearches.get(same);
+          const reused = prior?.signal === signal;
+          const result: Promise<ToolResult> = reused ? prior.result : (async () => {
+            const usual = this.web.searchMicros, dear = this.searching.providers ? this.web.providerMicros : undefined;
+            let held = dear ? await this.take?.("web_search", dear) : undefined;
+            const providers = !!held;
+            if (!held && usual) held = await this.take?.("web_search", usual);
+            if (usual && this.take && !held) return { ok: false, text: "The budget of the plan has no room for another search. Answer with what you have, and say that you could not look it up." };
+            // An unknown outcome leaves the reservation intact.
+            const found = await this.web.search(query,timed,{kind,age,thorough,message,country,providers});
+            await held?.settle(found.micros);
+            return { ok: found.ok, text: found.text.slice(0,PAGE_CHARS), micros: found.micros };
+          })();
+          if (!reused) this.pendingSearches.set(same,{signal,result});
+          try {
+            const found = await result;
+            signal.throwIfAborted();
+            if (found.ok) this.searched.add(same);
+            if (found.micros !== undefined) {
+              this.stranger();
+              this.learn(found.text);
+            }
+            return reused ? { ...found, micros: 0 } : found;
+          } finally {
+            if (this.pendingSearches.get(same)?.result === result) this.pendingSearches.delete(same);
+          }
         }
         case "fetch_url": {
           const url = normal(value("url"));

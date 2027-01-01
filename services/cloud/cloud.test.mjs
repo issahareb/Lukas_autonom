@@ -168,7 +168,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -5139,4 +5139,73 @@ test("priority correction supersedes unstarted effects and can only reach the in
   assert.equal(events.filter(e => e.hinzugefuegt?.key === key).length, 1);
   assert.deepEqual((await a.get("/cloud/facts")).data, []);
   assert.equal((await steer(turn)).status, 409);
+});
+
+test("IDE: five invited accounts and temporary Pro persist separately with zero paying customers", async () => {
+  const {disposable,operatorAccounts}=await import("./pool-scenarios.mjs");
+  const key="LUKAS_CLOUD_TEST_COMPUTER_MICROS", previous=process.env[key];
+  try {
+    process.env[key]="500000";
+    await disposable(m,async (_,db,second)=>{
+      const people=await operatorAccounts(db);
+      const settings={...config,grants:new Map(),ide:true};
+      const sessions=[db,second].map(client=>new m.Computers(client,machines,settings.grants));
+      const execute=(i,body,n=i%2)=>m.runInWorkspace(n?second:db,settings,sessions[n],people[i],
+        {requestID:randomUUID(),...body},new AbortController());
+      const file={name:"same.txt"};
+      const contents=people.map(()=>randomUUID());
+      assert.equal((await db.query("SELECT FROM purchases")).rowCount,0);
+      await Promise.all(people.map(async (_,i)=>{
+        const run=await execute(i,i%2 ? {kind:"python",source:"print(42)"} : {kind:"javascript",source:"console.log(42)"});
+        assert.equal(run.output.trim(),"42");
+        assert.equal((await execute(i,{kind:"save",...file,source:contents[i]})).code,0);
+      }));
+      const disks=async()=> (await db.query("SELECT account_id,name,machine,saved FROM computers ORDER BY account_id")).rows;
+      const running=await disks();
+      assert.equal(running.length,6);
+      assert.equal(new Set(running.map(c=>c.machine)).size,6);
+      assert.equal(new Set(running.map(c=>c.name)).size,6);
+      await db.query("UPDATE computers SET idle_at=now()-interval '1 second'");
+      await Promise.all(sessions.map(session=>session.tick()));
+      assert.ok((await disks()).every(c=>c.machine===null && c.saved));
+      await Promise.all(people.map(async (_,i)=>{
+        const restored=await execute(i,{kind:"read",...file},1-i%2);
+        assert.equal(restored.output,contents[i]);
+        assert.equal(restored.lost,false);
+      }));
+      assert.deepEqual((await disks()).map(c=>c.name),running.map(c=>c.name));
+      assert.equal((await db.query("SELECT FROM charges WHERE paid AND NOT operator_computer")).rowCount,0);
+      assert.equal((await db.query("SELECT FROM pool_draws")).rowCount,0);
+      process.env[key]="0";
+      await assert.rejects(execute(0,{kind:"files"}),e=>e.status===429 && e.reason==="shared");
+      await db.query("UPDATE temporary_plans SET revoked_at=now()");
+      await assert.rejects(execute(5,{kind:"files"}),e=>e.status===403);
+      await Promise.all(people.map(id=>sessions[0].wipe(id)));
+      await sessions[0].tick();
+    });
+  } finally {
+    if (previous===undefined) delete process.env[key]; else process.env[key]=previous;
+  }
+});
+
+test("parallel searches within one turn share one reservation, each reader gets the source", async () => {
+  const signal=new AbortController().signal;
+  const charges=[], settled=[], requests=[];
+  const external={searchMicros:5000,search:async(q,_signal,wishes)=>{
+    requests.push({q,wishes});
+    return {ok:true,text:"Source https://public.example/path",micros:5000};
+  }};
+  const box=()=>new m.Toolbox(pool,randomUUID(),"Was kostet das?",external,"de",false,undefined,undefined,false,
+    async(_model,amount)=>{charges.push(amount);return {settle:async actual=>settled.push(actual)};});
+  const parent=box(), helper=parent.helper();
+  const ask=(reader,query,options={})=>reader.run("web_search",{query,...options},signal);
+  const hits=await Promise.all([ask(parent,"Preise  Essen"),ask(helper,"preise essen")]);
+  assert.ok(hits.every(hit=>hit.ok && hit.text.includes("public.example")));
+  assert.equal(hits.reduce((a,r)=>a+r.micros,0),5000);
+  assert.deepEqual(charges,[5000]);
+  assert.deepEqual(settled,[5000]);
+  await Promise.all([ask(parent,"Preise Essen",{age:"week"}), ask(helper,"Preise Essen",{thorough:true}),
+    ask(parent,"Preise Essen",{kind:"news"}),ask(box(),"Preise Essen")]);
+  assert.equal(requests.length,5);
+  assert.deepEqual(charges,settled);
 });

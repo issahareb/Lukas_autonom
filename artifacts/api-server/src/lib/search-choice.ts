@@ -76,6 +76,11 @@ export const oneOf = <T extends string>(allowed: readonly T[], value: unknown): 
 const GERMAN = /[äöüß]|\b(?:der|die|das|und|ist|sind|wie|was|wer|wo|wann|für|mit|bei|von|vom|zum|zur|ein|eine|nicht|ich|mir|bitte|such|suche|preis|preise|kosten|kostet|teuer|kaufen|nachrichten|wetter|heute|morgen|gestern|aktuelle?|neueste)\b/i;
 const ENGLISH = /\b(?:the|of|and|is|are|how|what|who|where|when|for|with|from|best|price|prices|cost|buy|weather|today|tomorrow|latest|review|reviews|near)\b/i;
 /** Country and language for the hits. Services otherwise answer as if everybody lived in the United States. */
+// Index ordinary searches consistently. Exact expressions, paths and
+// URLs can be case-sensitive, so do not fold their contents.
+export const searchKey = (query: string) => /["`/]/.test(query)
+  ? query.trim() : query.trim().toLowerCase().replace(/\s+/g," ");
+
 export type SearchPlace = { country?: string; language?: "de" | "en" };
 export function placeOf(query: string, message = "", country = process.env.LUKAS_SEARCH_COUNTRY): SearchPlace {
   const german = GERMAN.test(query), english = !german && ENGLISH.test(query);

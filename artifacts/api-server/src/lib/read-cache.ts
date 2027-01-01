@@ -3,6 +3,7 @@
 // Only authorized idempotent reads may share a response within one task.
 // Callers still run policy, provenance and stop checks separately.
 import type { WebObservation, ObserveWeb } from "./research-sources";
+import { searchKey } from "./search-choice";
 import { jobStorage } from "./ai/result-store";
 import { actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
 import { isReusableRead, unusableRead } from "./read-outcome";
@@ -120,7 +121,7 @@ export async function readWebOnce(name: "web_search" | "fetch_url" | "browse_pag
   const state = cache(), entries = webEntries();
   if (!state || !entries || !canCacheRead(name)) return load(item => observe?.(item));
   const args = name === "web_search" && typeof input.query === "string"
-    ? { ...input, query: input.query.trim() } : input;
+    ? { ...input, query: searchKey(input.query) } : input;
   const key = actionFingerprint(name, args);
   let entry = entries.get(key);
   if (!entry || entry.generation !== state.generation || entry.expires <= Date.now() ||
