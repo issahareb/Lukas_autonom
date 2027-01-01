@@ -6,10 +6,10 @@
 export const memorySchema = `
 -- The sequence is global. With many large archives int4 can be exhausted even by small accounts.
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='cloud.facts'::regclass
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='facts'::regclass
              AND attname='id' AND atttypid='integer'::regtype) THEN
     ALTER TABLE facts ALTER COLUMN id TYPE bigint;
-    ALTER SEQUENCE cloud.facts_id_seq AS bigint;
+    ALTER SEQUENCE facts_id_seq AS bigint;
   END IF;
 END $$;
 ALTER TABLE facts ADD COLUMN IF NOT EXISTS managed boolean NOT NULL DEFAULT false,
