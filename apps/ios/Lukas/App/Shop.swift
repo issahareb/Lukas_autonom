@@ -73,7 +73,10 @@ final class Shop {
     func restore() async -> Result {
         do { try await AppStore.sync() } catch { return .cancelled }
         var result = Result.failed(t("No running subscription was found for this Apple Account.", "Zu diesem Apple Account gibt es kein laufendes Abo."))
-        for await found in StoreKit.Transaction.currentEntitlements { result = await settle(found) }
+        for await found in StoreKit.Transaction.currentEntitlements {
+            if case .verified(let tx) = found, tx.productID.hasPrefix("digital.hareb.lukas.skill.") { continue }
+            result = await settle(found)
+        }
         return result
     }
 
@@ -81,7 +84,15 @@ final class Shop {
     private func settle(_ found: VerificationResult<StoreKit.Transaction>) async -> Result {
         guard case .verified(let transaction) = found, let claim else { return .failed(nil) }
         do {
-            try await claim(found.jwsRepresentation)
+            if transaction.productID.hasPrefix("digital.hareb.lukas.skill.") {
+                let state = AppState.shared
+                guard let cloud = state.cloud, let buyer = transaction.appAccountToken,
+                      transaction.productType == .nonConsumable, state.account?.id == buyer,
+                      !state.isSignedOut, !state.isLocked else { return .waiting }
+                try await cloud.workspace.receipt(found.jwsRepresentation)
+            } else {
+                try await claim(found.jwsRepresentation)
+            }
             await transaction.finish()
             return .bought
         } catch LukasError.server(_, let message) { return .failed(message)

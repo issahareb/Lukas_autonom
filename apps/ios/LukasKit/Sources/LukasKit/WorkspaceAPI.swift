@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+
+public struct WorkspaceAPI: Sendable {
+    let line: ServerLine
+    static let path = "/cloud/workspace"
+    public func read() async throws -> DeskState { try await line.get(Self.path) }
+    public func start() async throws -> DeskStart { try await line.get(Self.path + "/start") }
+    public func photo(_ id: UUID) async throws -> Data {
+        try await line.call("GET", Self.path + "/photo/" + id.uuidString, limit: 3_000_000)
+    }
+    public enum Group: String, Sendable { case project, market, library, options }
+    public func update(_ group: Group, payload: Data) async throws {
+        guard let fields = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else { throw LukasError.notLukas }
+        _ = try await line.call("POST", Self.path + "/" + group.rawValue, body: fields)
+    }
+    public func record(_ trial: String, _ event: String) async throws -> Bool {
+        struct Reply: Decodable { let logged: Bool }
+        let data = try await line.call("POST", Self.path + "/event", body: ["trial":trial,"event":event])
+        return try ServerLine.decoded(Reply.self, data).logged
+    }
+    public func receipt(_ signed: String) async throws {
+        _ = try await line.call("POST", Self.path + "/market", body: ["action":"receipt","signed":signed])
+    }
+}
+public struct DeskTrial: Decodable, Sendable {
+    public let trial: String, arm: String, success: Bool, hinted: Bool
+}
+public struct DeskOptions: Decodable, Sendable {
+    public let focus: String, nickname: String, topics: String
+    public let research: Bool, upkeep: Bool, background: Bool
+}
+public struct DeskStart: Decodable, Sendable {
+    public let trial: DeskTrial?, settings: DeskOptions, answers: Int, verified: Int, waiting: Int
+}
+public struct DeskState: Decodable, Sendable {
+    public let settings: DeskOptions, mode: String, trial: DeskTrial?, metrics: [Metric]
+    public let projects: [Project], links: [Link], offers: [Offer], proceeds: [Earning]
+    public struct Metric: Decodable, Sendable {
+        public let trial: String, arm: String, assigned: Int, views: Int, checkouts: Int, eligible7: Int, day7: Int
+        public let eligible30: Int, buyers: Int, nonrenewing: Int, meanUSD: Double?
+    }
+    public struct Project: Decodable, Sendable, Identifiable {
+        public let id: UUID, title: String, notes: String, owner: Bool, target: Int, version: Int
+        public let invite: UUID?, members: [UUID], tasks: [Entry]
+        public struct Entry: Decodable, Sendable, Identifiable { public let id: UUID, text: String, done: Bool }
+    }
+    public struct Link: Decodable, Sendable, Identifiable { public let id: UUID, title: String, expires: Date }
+    public struct Story: Decodable, Sendable, Identifiable {
+        public let id: UUID, title: String, topic: String, summary: String, posted: Date
+    }
+    public struct Fact: Decodable, Sendable, Identifiable { public let id: UUID, text: String }
+    public struct Earning: Decodable, Sendable { public let currency: String, minor: String }
+    public struct Offer: Decodable, Sendable, Identifiable {
+        public let id: UUID, edition: UUID, title: String, summary: String, state: String
+        public let paid: Bool, mine: Bool, hidden: Bool, withdrawn: Bool, entitled: Bool
+        public let product: String?, steps: [String]?, author: String?, profile: UUID?, reports: Int
+        public let installed: UUID?, installed_version: UUID?, sync: Bool?, photos: [UUID]
+    }
+}
+
+public enum DeskLogic {
+    public static func share(_ messages: [Message], all: Bool, german: Bool) -> String {
+        let saved = messages.filter { $0.id > 0 && ($0.role == .user || $0.role == .assistant) && !$0.content.isEmpty }
+        if !all { return saved.last(where: { $0.role == .assistant })?.content ?? "" }
+        return saved.map { ($0.role == .user ? (german ? "Ich" : "Me") : "L.U.K.A.S.") + "\n" + $0.content }.joined(separator: "\n\n")
+    }
+}

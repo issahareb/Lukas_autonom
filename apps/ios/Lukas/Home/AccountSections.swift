@@ -175,6 +175,7 @@ private struct LearnedSkills: View {
     @State private var decision: Review?
     @State private var busy = false
     @State private var problem: String?
+    @State private var marketplaceAccount: UUID?
     private var proven: LukasCloud.Skill? {
         mine.filter { ($0.confirmed ?? 0) > 0 }.max { ($0.confirmed ?? 0) < ($1.confirmed ?? 0) }
     }
@@ -263,7 +264,7 @@ private struct LearnedSkills: View {
                             Button(t("Share by link", "Per Link freigeben")) { decision = Review(item: item, scope: "link") }
                         }
                         if item.scope != "public" {
-                            Button(t("Publish in gallery", "In der Galerie veröffentlichen")) { decision = Review(item: item, scope: "public") }
+                            Button(t("Submit to the free gallery", "In die kostenlose Galerie einreichen")) { decision = Review(item: item, scope: "public") }
                         }
                         Button(t("Delete", "Löschen"), role: .destructive) { decision = Review(item: item, scope: "delete") }
                     } label: {
@@ -284,7 +285,16 @@ private struct LearnedSkills: View {
                 }
                 if let candidate { copyView(candidate) }
             }
-            Section(t("Skill marketplace", "Skill-Marktplatz")) {
+            if let user = app.account?.id, user == marketplaceAccount {
+                Section {
+                    NavigationLink {
+                        MarketDestination(cloud: cloud, app: app, user: user)
+                    } label: { Label(t("Skill marketplace", "Skill-Marktplatz"),systemImage: "storefront") }
+                    Text(t("Offer a skill for free or as a one-time purchase. Include preview photos.",
+                           "Biete einen Skill kostenlos oder als Einmalkauf an. Ergänze Fotos zur Vorschau.")).font(.footnote)
+                }
+            }
+            Section(t("Free community templates", "Kostenlose Community-Vorlagen")) {
                 TextField(t("Search templates", "Vorlagen durchsuchen"), text: $query)
                     .onSubmit { work { catalog = try await cloud.catalog(search: query) } }
                 Button(t("Search", "Suchen")) { work { catalog = try await cloud.catalog(search: query) } }
@@ -300,6 +310,13 @@ private struct LearnedSkills: View {
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
         .navigationTitle("Skills").disabled(busy)
+        .task(id: app.account?.id) {
+            marketplaceAccount = nil
+            guard let user = app.account?.id, !app.isLocked, app.cloud === cloud,
+                  (try? await cloud.workspace.start()) != nil,
+                  !Task.isCancelled, user == app.account?.id, app.cloud === cloud else { return }
+            marketplaceAccount = user
+        }
         .overlay { if busy { ProgressView() } }
         .task { do { try await refresh() } catch { problem = SignInChoices.explain(error) } }
         .confirmationDialog(t("Allow this template for matching requests?", "Vorlage bei passenden Aufgaben verwenden?"),

@@ -615,3 +615,7 @@ extension LukasCloud {
         return data
     }
 }
+
+extension LukasCloud {
+    public var workspace: WorkspaceAPI { WorkspaceAPI(line: line) }
+}
