@@ -89,6 +89,14 @@ export function restrictedView(messages: Message[]): Message[] {
   return view;
 }
 
+// Length-only compaction previews must not register, refresh or evict handles.
+export function previewResult(text:string, _now?:number, source?:string):string|undefined {
+  const scope=resultScope.getStore();
+  if (!scope?.active || scope.denied.has("lies_ergebnis") || (source && scope.denied.has(source))) return;
+  const ref=handle(scope,text);
+  return scope.revoked.has(ref) ? undefined : ref;
+}
+
 export function storeResult(text: string, nowValue = Date.now(), source?: string): string | undefined {
   const scope = resultScope.getStore();
   if (!scope?.active) return undefined;

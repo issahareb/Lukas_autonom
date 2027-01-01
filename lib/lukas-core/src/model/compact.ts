@@ -4,8 +4,8 @@ import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
 import { questionEvidence } from "./evidence-windows.ts";
 import { analysisCache } from "./reusable-analysis.ts";
 import type OpenAI from "openai";
-import { storeResult as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
-import { contextAnchors } from "./context-facts.ts";
+import { storeResult, previewResult, resultCapacity, restrictedView } from "./result-store.ts";
+import { contextAnchors, messageTextChars } from "./context-facts.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Depth = { geschont?: number; abZeichen?: number };
@@ -84,7 +84,7 @@ function scanEvidence(text: string, start: number, end: number) {
   return offsets.length ? "[Datei-, Symbol-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
 }
 
-function shorten(text: string, retrievable: boolean, source?: string, requireOriginal = false, question = ""): string {
+function shorten(createFrom:typeof storeResult, text: string, retrievable: boolean, source?: string, requireOriginal = false, question = ""): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
@@ -146,7 +146,30 @@ export const COMPACTION_BATCH = setting(process.env.LUKAS_VERDICHTEN_BUENDEL, 40
 /** Prepare a disposable view of the transcript. Only tool text changes.
  * Keep call/result ordering, the original inputs, and the newest results.
  * An increased depth can always recover the original text. */
-export function compactToolResults(
+// Only IDs already past the protected tail can enter a first-use handoff.
+export function handoffCandidates(messages:Message[], retrievable:boolean, depth?:Depth) {
+  const ids=new Set<string>();
+  if(!retrievable) return ids;
+  const {min,protect}=retention(messages,depth);
+  let protectedLeft=protect;
+  for(let i=messages.length-1;i>=0;i--){
+    const m=messages[i];
+    if(m.role==="tool" && protectedLeft--<=0 && eligible(m,min)) ids.add(m.tool_call_id);
+  }
+  return ids;
+}
+
+export function compactToolResults(messages:Message[], retrievable=true, depth?:Depth,
+    batch=0, handoffReads?:ReadonlySet<string>):Message[] {
+  return compactView(storeResult,messages,retrievable,depth,batch,handoffReads);
+}
+
+export function immediateCompactChars(messages:Message[],retrievable:boolean,depth?:Depth) {
+  return messageTextChars(compactView(previewResult,messages,retrievable,depth));
+}
+
+function compactView(
+  createFrom:typeof storeResult,
   messages: Message[],
   retrievable = true,
   depth?: Depth,
@@ -171,7 +194,10 @@ export function compactToolResults(
     const normallyKept = protect-- > 0;
     // A changed model cannot reuse the old model's cached prefix. Compact
     // earlier successful reads once, keeping the latest batch and depth limits.
-    const transition = normallyKept && retrievable && protect < keep - recentResults &&
+    // A handoff keeps the same representation past the batch threshold.
+    // Otherwise an old duplicate can suddenly become a reference to a
+    // different message and invalidate every later byte.
+    const transition = retrievable && protect < keep - recentResults &&
       handoffReads?.has(message.tool_call_id) && eligible(message, min);
     if (transition) early.add(i);
     if (normallyKept && !transition) retained.add(i);
@@ -199,7 +225,7 @@ export function compactToolResults(
     if (original.includes(COMPACTED_MARKER)) return message;
     if (early.has(index)) {
       if (!addressable.has(original)) return message;
-      const content = shorten(original, true, sources.get(message.tool_call_id), true, question);
+      const content = shorten(createFrom, original, true, sources.get(message.tool_call_id), true, question);
       if (content === original) return message;
       changed = true;
       return { ...message, content };
@@ -213,7 +239,7 @@ export function compactToolResults(
     const folded = foldedByText.get(original) ?? foldRepeatedLines(original);
     // Never use offsets from the folded view to page through the full result.
     const content = folded.length > Math.max(min, head + tail + 64)
-      ? shorten(original, addressable.has(original), sources.get(message.tool_call_id), false, question) : folded;
+      ? shorten(createFrom, original, addressable.has(original), sources.get(message.tool_call_id), false, question) : folded;
     if (content === original) return message;
     changed = true;
     return { ...message, content };

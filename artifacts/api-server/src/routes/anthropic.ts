@@ -780,7 +780,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         idleTools: receiptChecked ? offeredTools : undefined,
         sharedTools: SHARED_TOOLS,
         messages: convo,
-        handoffForRoute: receiptChecked || hasVideo ? undefined : candidate => efficiency.forRoute(candidate),
+        handoffForRoute: receiptChecked || hasVideo ? undefined : (candidate, eligible) => efficiency.forRoute(candidate, eligible),
         onDelta: receiptChecked ? undefined : onDelta,
       }), loop.remainingMs()).catch(error=>{
         if(!receiptChecked)throw error;

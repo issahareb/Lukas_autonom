@@ -16,6 +16,7 @@
  * Therefore the request names the places that do repeat: the end of the stable instructions and the
  * earlier questions of the conversation.
  */
+import type { WritePlan } from "./cache-write-policy.ts";
 type Item = { role?: string; content?: unknown; [key: string]: unknown };
 export type CacheMode = "implicit" | "explicit";
 
@@ -57,14 +58,18 @@ function markedLines(item: Item): Item {
  * reads. With the automatic boundary it also looks at earlier questions by itself, so two marks are
  * enough there and the one after the instructions is always among those written.
  */
-export function withCacheBoundaries(input: Item[], hasTools: boolean, growingText = false, terminal = false): { input: Item[]; mode: CacheMode } {
+export function withCacheBoundaries(input: Item[], hasTools: boolean, growingText = false, terminal = false, plan:WritePlan = "automatic"): { input: Item[]; mode: CacheMode } {
   // A tool-free final synthesis quotes tool results as user messages. Those are
   // transient evidence, never reusable conversation boundaries. Keep the stable header.
   if (terminal && !hasTools && !growingText) {
     return { mode: "explicit", input: input.map((item, i) =>
       i === 0 && (item.role === "developer" || item.role === "system") ? marked(item) : item) };
   }
-  const mode: CacheMode = hasTools ? "implicit" : "explicit";
+  // Keep the tool-bearing layout identical during a pause. Never substitute
+  // the tool-free history policy (which can mark 20 stale questions).
+  const pause = hasTools && !growingText && plan!=="automatic";
+  if (pause && plan==="none") return {mode:"explicit",input};
+  const mode: CacheMode = hasTools && !pause ? "implicit" : "explicit";
   const questions = input.flatMap((item, index) => item.role === "user" ? [index] : []);
   const places = new Set(questions.slice(0, -1).slice(hasTools ? -2 : -20));
   if (input[0]?.role === "system" || input[0]?.role === "developer") places.add(0);

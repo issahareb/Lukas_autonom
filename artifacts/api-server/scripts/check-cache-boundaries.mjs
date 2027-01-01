@@ -24,6 +24,9 @@ export const openai = { responses: { create: async r => globalThis.__provider(r)
 writeFileSync(entry, `export { callLukasModel } from "../src/lib/ai/model-client.ts";
 export { withUsageJob } from "../src/lib/usage-job.ts";
 export { fitContextWithStats } from "../../../lib/lukas-core/src/model/context-window.ts";
+export { compactToolResults, handoffCandidates, immediateCompactChars } from "../../../lib/lukas-core/src/model/compact.ts";
+export { readResultSlice, resultCapacity, revokeToolResults, storeResult } from "../../../lib/lukas-core/src/model/result-store.ts";
+export { withLaterTools } from "../../../lib/lukas-core/src/model/request-prefix.ts";
 export { transcriptLines } from "../src/lib/phone-enquiries.ts";`);
 
 const tokens = text => Math.ceil(text.length / 4);
@@ -79,7 +82,9 @@ try {
     plugins: [{ name: "providers", setup(b) {
       b.onResolve({ filter: /(^|\/)(logger|daily-budget|email|sales)$/ }, () => ({ path: stub }));
     } }] });
-  const { callLukasModel, transcriptLines, withUsageJob, fitContextWithStats } = await import(pathToFileURL(join(dir, "test.mjs")));
+  const { callLukasModel, transcriptLines, withUsageJob, fitContextWithStats, withLaterTools,
+    compactToolResults, handoffCandidates, immediateCompactChars, readResultSlice, resultCapacity,
+    revokeToolResults, storeResult } = await import(pathToFileURL(join(dir, "test.mjs")));
   for (const key of Object.keys(process.env)) if (/^LUKAS_/.test(key)) delete process.env[key];
   const filler = (label, n) => Array.from({ length: n }, (_, i) => `${label} ${i} lorem ipsum dolor.`).join(" ");
   const soul = filler("Rule", 1200);
@@ -269,6 +274,73 @@ try {
     const withWaiting = fitContextWithStats([...history, { role: "user", content: "Now" }, { role: "tool", tool_call_id: "x", content: "y".repeat(30_000) }], 1, 30_000);
     check("the same exchanges stay in view", full.weggelassen === withWaiting.weggelassen);
   }
+
+  // Packing a long conversation preserves prior request bytes when an
+  // instruction arrives after an existing exchange, including safety hints.
+  {
+    const history=Array.from({length:18},(_,i)=>[
+      {role:"user",content:"Question "+i},{role:"assistant",content:filler("detail",250)}
+    ]).flat();
+    const messages=[system("packed"),...history,{role:"user",content:"Now"}];
+    const hint={role:"system",content:"Stop this operation."};
+    const before=fitContextWithStats(messages,1,0,true);
+    const after=fitContextWithStats([...messages,hint],1,0,true);
+    assert.ok(before.weggelassen>0);
+    assert.deepEqual(after.messages,[...before.messages,hint]);
+    assert.equal(after.weggelassen,before.weggelassen);
+  }
+  await withUsageJob("chat",9,async()=>{
+    const a={name:"a"},b={name:"b"},c={name:"c"},d={name:"d"};
+    const items=[{role:"system",content:"rule"},{type:"function_call_output",call_id:"x",output:"ok"}];
+    withLaterTools("scope",[a,b],items);
+    const first=withLaterTools("scope",[a,b,c,d],items);
+    assert.deepEqual(withLaterTools("scope",[d,b,c,a],items),first);
+    const changed=withLaterTools("scope",[d,{...a,description:"changed"}],items);
+    assert.equal(changed.tools[0].description,"changed");
+    assert.deepEqual(changed.input.at(-1).tools,[d]);
+    assert.equal(changed.tools.length,1);
+  });
+  await withUsageJob("chat",10,async()=>{
+    const msg=(id,content)=>({role:"tool",tool_call_id:id,content});
+    const body="middle-evidence ".repeat(600);
+    const group=[{role:"assistant",tool_calls:["1","2"].map(id=>({type:"function",id,function:{name:"fetch_url",arguments:"{}"}}))},
+      msg("1",body),msg("2",body),msg("3","fresh"),msg("4","fresh")];
+    const ids=handoffCandidates(group,true);
+    assert.deepEqual([...ids].sort(),["1","2"]);
+    const early=compactToolResults(group,true,undefined,40000,ids);
+    assert.ok(early[1].content.includes("lies_ergebnis"));
+    const longer=[...group,msg("5","x".repeat(45000)),msg("6","y"),msg("7","z")];
+    const later=compactToolResults(longer,true,undefined,40000,ids);
+    assert.deepEqual(later.slice(0,group.length),early);
+    assert.equal(compactToolResults(group,true,{geschont:4},40000,ids)[1].content,body);
+    assert.equal(compactToolResults(group,false,undefined,40000,ids)[1].content,body);
+    revokeToolResults(new Set(["fetch_url"]),group);
+    assert.doesNotMatch(JSON.stringify(compactToolResults(group,true,undefined,40000,ids)),/middle-evidence/);
+  });
+  await withUsageJob("chat",11,async()=>{
+    const ref=storeResult("keep this exact original");
+    const extra=Array.from({length:resultCapacity+4},(_,i)=>({role:"tool",tool_call_id:String(i),content:"x".repeat(8000)+i}));
+    immediateCompactChars(extra,true);
+    assert.match(readResultSlice(ref,0,500),/keep this exact original/);
+  });
+  // Synthetic tool results exercise the actual Responses adapter. Closing
+  // one question must also close its duplicate-output reference space.
+  await withUsageJob("chat",12,async()=>{
+    const c=cache(); globalThis.__provider=c.receive;
+    const body="unique-tool-data".repeat(100);
+    const messages=[system(1),{role:"user",content:"first"}];
+    for(const id of ["1","2","3"]){
+      if(id==="3") messages.push({role:"user",content:"second"});
+      messages.push({role:"assistant",content:"",tool_calls:[{type:"function",id,function:{name:"tool_1",arguments:"{}"}}]},
+        {role:"tool",tool_call_id:id,content:body});
+    }
+    await callLukasModel({route:route("gpt-6-luna"),quelle:"chat",tools,messages,allowFallback:false});
+    const out=c.sum.requests[0].body.input.filter(v=>v.type==="function_call_output");
+    assert.deepEqual(out.map(v=>v.call_id),["1","2","3"]);
+    assert.equal(out[0].output,body);
+    assert.match(out[1].output,/Identical tool output/);
+    assert.equal(out[2].output,body);
+  });
 
   // 6. Customers stay apart, older models get the request they know, and a refusal costs no answer.
   {

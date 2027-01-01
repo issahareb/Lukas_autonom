@@ -4,7 +4,8 @@ import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
 import { createHash } from "node:crypto";
 import { isReusableRead, unusableRead } from "./read-outcome";
 
-type Route = { provider: string; model: string };
+type Route = { provider: string; model: string; base?:string };
+const routeId = (route:Route) => JSON.stringify([route.provider,route.model,route.base]);
 type Call = { id: string; name: string };
 type Hint = { role: "system"; content: string };
 
@@ -18,6 +19,7 @@ export class TurnEfficiency {
     this.priorRound=0;
     this.seen.clear();
     this.handoff.clear();
+    this.candidate=undefined;
     this.earlier.clear();
     this.latest=[];
     this.suggested=false;
@@ -28,7 +30,10 @@ export class TurnEfficiency {
   private readonly seen = new Set<string>();
   private readonly earlier = new Set<string>();
   private latest: string[] = [];
-  private readonly handoff = new Set<string>();
+  // Freeze only the IDs, never the text or the authorization. A probe for
+  // a skipped fallback must not disturb another model's warm prefix.
+  private readonly handoff = new Map<string,ReadonlySet<string>>();
+  private candidate?: {key:string; reads:ReadonlySet<string>};
   private progress = 0;
   private lookups = 0;
   private suggested = false;
@@ -41,16 +46,24 @@ export class TurnEfficiency {
     return this.priorRound;
   }
 
-  forRoute(route: Route) {
-    const key = JSON.stringify([route.provider, route.model]);
-    if (this.last && key !== this.last) {
-      for (const id of this.earlier) this.handoff.add(id);
+  forRoute(route: Route, eligible?:ReadonlySet<string>) {
+    const key=routeId(route);
+    const saved=this.handoff.get(key);
+    if (saved) return saved.size ? saved : undefined;
+    const reads=new Set<string>();
+    if (this.last && key!==this.last) {
+      for (const id of this.earlier) if (!eligible || eligible.has(id)) reads.add(id);
     }
-    return this.handoff.size ? this.handoff : undefined;
+    this.candidate={key,reads};
+    return reads.size ? reads : undefined;
   }
 
   observe(route: Route, calls: readonly Call[], answers: readonly string[], failed: readonly boolean[]): Hint[] {
-    this.last = JSON.stringify([route.provider, route.model]);
+    this.last = routeId(route);
+    if (!this.handoff.has(this.last)) {
+      this.handoff.set(this.last,this.candidate?.key===this.last ? this.candidate.reads : new Set<string>());
+    }
+    this.candidate=undefined;
     for (const id of this.latest) this.earlier.add(id);
     this.latest = [];
     const redirect = this.strategy.observe(calls,answers,failed);

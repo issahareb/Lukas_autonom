@@ -33,3 +33,21 @@ test("catalog is shared only while pending in the same cancellation scope",async
     assert.equal(n,4);
   });
 });
+
+test("warm A/B views ignore skipped candidates and later returns do not grow the ID set",()=>{
+  const e=new TurnEfficiency();
+  const a={provider:"openai",model:"first"}, b={...a,model:"next"}, c={...a,model:"skipped"};
+  const step=(route:typeof a,id:string)=>e.observe(route,[{id,name:"fetch_url"}],["body".repeat(80)],[false]);
+  step(a,"1"); step(a,"2"); step(a,"3");
+  assert.deepEqual([...(e.forRoute(c)??[])],["1","2"]);
+  assert.equal(e.forRoute(a),undefined);
+  step(a,"4");
+  assert.deepEqual([...(e.forRoute(b,new Set(["1","2"]))??[])],["1","2"]);
+  step(b,"5");
+  assert.equal(e.forRoute(a),undefined);
+  step(a,"6");
+  assert.deepEqual([...(e.forRoute(b)??[])],["1","2"]);
+  assert.deepEqual([...(e.forRoute(c)??[])],["1","2","3","4","5"]);
+  e.reset();
+  assert.equal(e.forRoute(b),undefined);
+});

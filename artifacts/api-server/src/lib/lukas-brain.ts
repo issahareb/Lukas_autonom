@@ -231,7 +231,7 @@ export async function runLukasTurn(opts: {
       allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route: premium ?? route,
-      handoffForRoute: opts.scopedExecutor ? undefined : candidate => efficiency.forRoute(candidate),
+      handoffForRoute: opts.scopedExecutor ? undefined : (candidate, eligible) => efficiency.forRoute(candidate, eligible),
       tools,
       sharedTools: SHARED_TOOLS,
       messages: convo,

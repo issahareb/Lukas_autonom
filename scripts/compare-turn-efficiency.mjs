@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Offline only. Consumes reviewed, paired observations. Never calls a model.
+import { cacheWriteTarget } from "./cache-write-target.mjs";
 import { reviewedRoutes } from "./reviewed-routes.mjs";
 import { readFileSync } from "node:fs";
 
@@ -51,7 +52,9 @@ const deltaUsd = (before.costMicros-after.costMicros)/1e6;
 const comparable = !regressions.length && after.solved === pairs.length && before.solved > 0;
 let projection = null;
 if (input.completeAccountDay === true) {
-  const eur = after.costMicros / 1e6 * days / usdPerEur;
+  const fees=input.additionalDailyMicros===undefined ? 0 : input.additionalDailyMicros;
+  if(!Number.isSafeInteger(fees) || fees<0 || !Number.isSafeInteger(after.costMicros+fees)) throw Error("Invalid fees");
+  const eur = (after.costMicros+fees) / 1e6 * days / usdPerEur;
   projection = {monthlyEur:eur,withinIndividualTarget:eur<=8,withinOrdinaryShare:eur<=7.2};
   // This is a measurement target, never a throttle. Keep the optional
   // incremental hosting cost separate when it is not already in the receipts.
@@ -90,6 +93,7 @@ if (input.completeAccountDay === true) {
   }
 }
 const routingEvidence = input.reviewRouting===true ? reviewedRoutes(pairs) : undefined;
-console.log(JSON.stringify({summary,regressions,deltaUsd,projection,routingEvidence,
+const writes=cacheWriteTarget(input,summary,comparable);
+console.log(JSON.stringify({summary,regressions,deltaUsd,projection,routingEvidence,writes,
   lowerCostAtReviewedQuality:comparable && deltaUsd>0,
   savingsFraction:comparable && before.costMicros ? deltaUsd*1e6/before.costMicros : null}, null, 2));
