@@ -56,13 +56,23 @@ if (input.completeAccountDay === true) {
   if (input.mix) {
     const {paying,similar,otherMonthlyEur,riskEur,exits} = input.mix;
     if (![paying,similar,exits].every(n=>Number.isSafeInteger(n)&&n>=0) || !paying || similar>paying || exits>paying ||
-        ![otherMonthlyEur,riskEur].every(n=>Number.isFinite(n)&&n>=0)) throw Error("Invalid mix");
+        ![input.mix.cohorts ? 0 : otherMonthlyEur,riskEur].every(n=>Number.isFinite(n)&&n>=0)) throw Error("Invalid mix");
     const ceiling = Math.max(0, Math.min(7.2*paying,8*(paying-exits)-riskEur));
-    const spend = eur*similar + otherMonthlyEur*(paying-similar);
+    // Optional distinct cohorts avoid applying a nonlinear protection floor
+    // to the average of high and low users. End-of-service-month upper bound.
+    const groups = input.mix.cohorts ?? [{count:paying-similar,eur:otherMonthlyEur}];
+    if (!Array.isArray(groups) || groups.some(g=>!Number.isSafeInteger(g?.count) || g.count<0 ||
+      !Number.isFinite(g.eur) || g.eur<0) || groups.reduce((n,g)=>n+g.count,0)!==paying-similar)
+      throw Error("Invalid mix cohorts");
+    const all = [...groups,{count:similar,eur}];
+    const spend = all.reduce((n,g)=>n+g.eur*g.count,0);
     const protectedEur = 0.75*7.2;
-    const committed = Math.max(eur,protectedEur)*similar + Math.max(otherMonthlyEur,protectedEur)*(paying-similar);
-    projection.mix = {meanEur:spend/paying,ceilingEur:ceiling,headroomAfterProtectionEur:ceiling-committed,
-      withinPoolBeforePlanLimits:committed<=ceiling && (!similar || eur<=ceiling/paying*(paying===1?1:3))};
+    const flexible=paying>1 && !riskEur && !exits;
+    const floor=flexible ? protectedEur/2 : protectedEur;
+    const committed=all.reduce((n,g)=>n+Math.max(g.eur,floor)*g.count,0);
+    const perAccount=ceiling/paying*(paying===1 ? 1 : flexible ? 5 : 3);
+    projection.mix = {endOfPeriodOnly:true,protectedFloorEur:floor,individualUpperBoundEur:perAccount,meanEur:spend/paying,ceilingEur:ceiling,headroomAfterProtectionEur:ceiling-committed,
+      withinPoolBeforePlanLimits:committed<=ceiling && all.every(g=>!g.count || g.eur<=perAccount)};
   }
 }
 const routingEvidence = input.reviewRouting===true ? reviewedRoutes(pairs) : undefined;

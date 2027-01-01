@@ -119,11 +119,12 @@ export async function planOf(db: Db, account: string, grants: ReadonlyMap<string
 export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false, lockedReservation = false, timestamp?:string): Promise<Standing> {
   const found = await planOf(db, account, grants);
   const bonus = await rewardCount(db,account) * 0.05;
-  const shared = pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp) : undefined;
+  const shared = pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp,!!found.purchase) : undefined;
   const month = found.plan.month;
   const state = month
     ? await monthly(db,account,found,{...month,
-        // Extra instant allowance cannot displace the protected premium or search share.
+        // Pool extras expand the flexible monthly amount (including strong).
+        // Keep instant, search, background and emergency reserves distinct.
         micros:month.micros + Math.floor(month.instant*bonus) + (shared?.extra ?? 0),
         instant:month.instant + Math.floor(month.instant*bonus)},begin)
     : await windowed(db,account,found,begin,bonus);
