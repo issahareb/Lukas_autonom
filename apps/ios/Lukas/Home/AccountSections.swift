@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 struct AccountSections: View {
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
-    @AppStorage("skillReturnTarget") private var returnTo = ""
     @State private var manages = false
     @State private var export: ExportFile?
     @State private var problem: String?
@@ -38,13 +37,6 @@ struct AccountSections: View {
                 }
                 if let cloud = app.cloud, !account.isLoose {
                     NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
-                        .sheet(isPresented: Binding(get: { !app.isLocked && returnTo == account.id.uuidString },
-                                                    set: { if !$0 { returnTo = "" } })) {
-                            NavigationStack {
-                                LearnedSkills(cloud: cloud)
-                                    .toolbar { Button(t("Close", "Schließen")) { returnTo = "" } }
-                            }
-                        }
                 }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
@@ -210,7 +202,7 @@ struct LearnedSkills: View {
             }
             Section {
                 if let account = app.account {
-                    ReturnChoice(cloud: cloud, account: account.id, skills: mine)
+                    ReturnChoice(cloud: cloud, account: account.id).id(account.id)
                     NavigationLink(t("Refer a friend", "Freunde werben")) { ReferralPage(cloud: cloud) }
                     if account.owner == true {
                         NavigationLink(t("Moderation and results", "Moderation und Kennzahlen")) { CommunityDesk(cloud: cloud) }
@@ -413,7 +405,7 @@ struct LearnedSkills: View {
     }
     private func refresh() async throws {
         mine = try await cloud.skills()
-        if let id = app.account?.id, app.cloud === cloud { SkillReturn.schedule(cloud, account: id, known: mine) }
+        if let id = app.account?.id, app.cloud === cloud { SkillReturn.schedule(cloud, account: id, force: true) }
         catalog = try await cloud.catalog(search: query)
     }
     private func work(_ task: @escaping @MainActor () async throws -> Void) {

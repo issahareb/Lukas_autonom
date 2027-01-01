@@ -90,6 +90,17 @@ final class AppState {
     /// The last word after an account was deleted.
     var farewell: String?
     var approvalTap: ApprovalTap?
+    var routineTap: RoutineTap?
+    var readyRoutine: RoutineTap? {
+        guard !isLocked, !isSignedOut, !isConnecting, !isMeeting, !isArriving, newProviders.isEmpty,
+              let routineTap, routineTap.account == account?.id, chat != nil else { return nil }
+        return routineTap
+    }
+
+    func updateRoutines() {
+        guard let cloud, let account, !account.isLoose else { return }
+        SkillReturn.schedule(cloud, account: account.id, force: true)
+    }
     var tab: Tab = .chat { didSet { showsTools = false } }
     /// The page of the own server that is open in the app.
     private(set) var webTool = Tool.studio
@@ -313,6 +324,7 @@ final class AppState {
             SkillReturn.cancel(forget: true)
         }
         account = candidate.account
+        updateRoutines()
         if let talk { open(talk) }
         if !isOnStage { chat?.draft = draft }
         if isNew && !isOnStage {

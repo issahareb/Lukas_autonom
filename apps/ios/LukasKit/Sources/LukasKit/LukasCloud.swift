@@ -498,6 +498,13 @@ extension LukasCloud {
         let data = try await line.call("POST", "/cloud/learned/suggest/\(message)", body: ["action": manual ? "review" : "auto"])
         return try ServerLine.decoded(ReviewResult.self, data)
     }
+    public struct Routine: Decodable, Sendable {
+        public let id: UUID
+        public let title: String
+        public let revision: Int
+        public let uses: [Date]
+    }
+    public func routines() async throws -> [Routine] { try await line.get("/cloud/learned/routines") }
     public func skills() async throws -> [Skill] { try await line.get("/cloud/learned") }
     public func catalog(search: String = "") async throws -> [SharedSkill] {
         try await line.get("/cloud/learned/catalog", query: search.isEmpty ? [:] : ["q":search])
