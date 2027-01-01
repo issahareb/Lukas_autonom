@@ -89,8 +89,12 @@ class CloudWalk: XCTestCase {
         find(app.buttons["tool-" + tool]).tapTool()
     }
     func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
-    func scrollTo(_ element: XCUIElement) {
-        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-home"].frame.minY }
+    func scrollTo(_ element: XCUIElement, above obstruction: XCUIElement? = nil) {
+        func isReachable() -> Bool {
+            guard element.isHittableAtRest, element.frame.maxY <= app.buttons["tab-home"].frame.minY else { return false }
+            guard let obstruction else { return true }
+            return obstruction.exists && element.frame.maxY <= obstruction.frame.minY
+        }
         for _ in 0..<12 {
             if isReachable() { break }
             app.swipeUp(velocity: .slow)
