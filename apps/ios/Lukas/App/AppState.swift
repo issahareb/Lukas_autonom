@@ -323,7 +323,7 @@ final class AppState {
         isMeeting = isNew && isOnStage
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         if let prior = UserDefaults.standard.string(forKey: SkillReturn.key), prior != candidate.account?.id.uuidString {
-            SkillReturn.cancel(forget: true)
+            SkillReturn.cancel(in: self)
         }
         account = candidate.account
         updateRoutines()
@@ -411,7 +411,7 @@ final class AppState {
     func forget() {
         matchedMessage = nil
         AnswerReader.shared.stop()
-        SkillReturn.cancel(forget: true)
+        SkillReturn.cancel(in: self)
         chat?.close()
         diagnostics.enable(false)
         reviewCadence.resetSession()
@@ -470,7 +470,7 @@ final class AppState {
         }
         catch LukasError.unauthorized {
             guard self.cloud === cloud else { return false }
-            SkillReturn.cancel(forget: true)
+            SkillReturn.cancel(in: self)
             AnswerReader.shared.stop()
             isSignedOut = true
         }

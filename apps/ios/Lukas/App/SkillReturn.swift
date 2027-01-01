@@ -40,16 +40,16 @@ enum SkillReturn {
         }
     }
 
-    static func cancel(forget: Bool = false) {
+    // Called by AppState.forget() during launch as well. Using the singleton
+    // here would re-enter its own one-time initialization.
+    static func cancel(in app: AppState) {
         pending?.cancel()
         generation = UUID()
         refreshed = nil
         removeNotification()
-        if forget {
-            defaults.removeObject(forKey: key)
-            defaults.removeObject(forKey: "skillReturnTarget")
-            AppState.shared.routineTap = nil
-        }
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: "skillReturnTarget")
+        app.routineTap = nil
     }
 
     private static func current(_ cloud: LukasCloud, _ account: UUID) -> Bool {
@@ -60,12 +60,12 @@ enum SkillReturn {
 
     static func schedule(_ cloud: LukasCloud, account: UUID, force: Bool = false) {
         guard enabled(account) else {
-            if defaults.string(forKey: key) == account.uuidString { cancel(forget: true) }
+            if defaults.string(forKey: key) == account.uuidString { cancel(in: AppState.shared) }
             return
         }
         guard current(cloud, account) else { return }
         if defaults.string(forKey: key) != account.uuidString {
-            cancel(forget: true)
+            cancel(in: AppState.shared)
             defaults.set(account.uuidString, forKey: key)
         }
         let recentlyLoaded = !force && (refreshed.map { Date.now.timeIntervalSince($0) < 300 } ?? false)
@@ -76,7 +76,7 @@ enum SkillReturn {
         pending = Task {
             let settings = await center.notificationSettings()
             guard token == generation, current(cloud, account) else { return }
-            guard permitted(settings) else { cancel(forget: true); return }
+            guard permitted(settings) else { cancel(in: AppState.shared); return }
             if recentlyLoaded { return }
             // A transient network error must not erase a valid reminder.
             guard let items = try? await cloud.routines(), token == generation, current(cloud, account) else { return }
@@ -179,7 +179,7 @@ struct ReturnChoice: View {
     private func choose(_ on: Bool) {
         guard !waiting, app.account?.id == account, app.cloud === cloud else { return }
         decision = on
-        if !on { SkillReturn.cancel(forget: true); return }
+        if !on { SkillReturn.cancel(in: app); return }
         waiting = true
         Task {
             defer { waiting = false }
