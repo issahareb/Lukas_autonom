@@ -1,0 +1,12 @@
+{
+  "name": "lukas-synthetic-speech-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}
