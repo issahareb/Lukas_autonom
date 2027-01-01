@@ -52,7 +52,10 @@ export function skillNotice(pool:Pool, tx:Record<string,any>,bundle:string) {
 // Only an authoritative net settlement import may call this, never the app.
 // Use cumulative minor units per product and currency to prevent repeated rounding drift.
 export function creatorPart(net:bigint) {
-  return net<0n ? -((-net*9n+5n)/10n) : (net*9n+5n)/10n;
+  // Every sale uses the same 95/5 split. Round the creator share symmetrically
+  // so a reversal can undo the original cumulative amount exactly.
+  const share = ((net < 0n ? -net : net) * 95n + 50n) / 100n;
+  return net < 0n ? -share : share;
 }
 export async function bookNet(pool:Pool,reference:string,product:string,currency:string,net:bigint) {
   if(!reference.trim()||reference.length>180||!productID.test(product)||!/^[A-Z]{3}$/.test(currency)) throw new Rejected();

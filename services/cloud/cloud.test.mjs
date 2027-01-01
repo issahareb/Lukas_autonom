@@ -706,7 +706,7 @@ test("the best search is picked per question, and a dearer one only where it is 
   const anna = await pro("suchwahl@example.com"), asked = [], signal = new AbortController().signal, hold = [], settled = [];
   const site = { searchMicros: 5000, providerMicros: 65_000, search: async (query, _signal, wishes) => { asked.push([query, wishes]); return { ok: true, text: "Treffer", micros: 12_000 }; } };
   const room = { value: Infinity }, take = async (_model, micros) => { if (micros > room.value) return; hold.push(micros); return { settle: async (real) => { settled.push(real); } }; };
-  const box = (searching) => new m.Toolbox(pool, anna.id, "Was kostet das?", site, "de", false, undefined, undefined, false, take, searching);
+  const box = (searching) => new m.Toolbox(pool, anna.id, "Was kostet das?", site, "de", false, undefined, undefined, false, take, undefined, searching);
   await box({ providers: true, zone: "Europe/Vienna" }).run("web_search", { query: "Preis", kind: "prices", age: "week", thorough: true }, signal);
   assert.deepEqual(asked[0][1], { kind: "prices", age: "week", thorough: true, message: "Was kostet das?", country: "AT", providers: true });
   assert.deepEqual([hold, settled], [[65_000], [12_000]], "the most is taken before, the real price stays");
@@ -4620,7 +4620,9 @@ test("skill purchases require a reviewed edition, verified buyer and current sig
     const statement = {report:"test",period:"2026-12",rows:[line]};
     for(let i=0;i<2;i++) await m.postStatement(pool,statement);
     await assert.rejects(m.postStatement(pool,{...statement,rows:[{...line,netMinor:"1001"}]}));
-    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"900"}]);
+    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"950"}]);
+    const split = await pool.query("SELECT creator_minor, platform_minor FROM desk_revenue WHERE reference=$1",[m.prepareStatement(statement)[0].reference]);
+    assert.deepEqual(split.rows, [{creator_minor:"950",platform_minor:"50"}]);
     assert.deepEqual((await buyer.get(path)).data.proceeds,[]);
   } finally { delete process.env.LUKAS_SKILL_STORE; }
 });

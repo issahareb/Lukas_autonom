@@ -103,8 +103,8 @@ struct SubmitSkill: View {
                     Text(t("One-time purchase","Einmalkauf")).tag(true)
                 }.pickerStyle(.segmented)
                 if paid {
-                    Text(t("One approved Apple product per skill. 90% of settled net proceeds go to the creator, 10% to Hareb Digital. The price comes from Apple.",
-                           "Ein freigegebenes Apple-Produkt pro Skill. Vom abgerechneten Nettoerlös gehen 90 % an den Ersteller und 10 % an Hareb Digital. Apple liefert den Preis.")).font(.footnote)
+                    Text(t("One approved Apple product per skill. From the first sale, the creator receives 95% of settled net proceeds and Hareb Digital receives 5%. The price comes from Apple.",
+                           "Ein freigegebenes Apple-Produkt pro Skill. Ab dem ersten Verkauf gehen 95 % des abgerechneten Nettoerlöses an den Ersteller und 5 % an Hareb Digital. Apple liefert den Preis.")).font(.footnote)
                 }
                 Text(t("Updates keep the original access type. The current public preview is replaced after approval.",
                        "Updates behalten die ursprüngliche Zugangsart. Nach der Freigabe ersetzen sie die bisherige Vorschau.")).font(.footnote)
