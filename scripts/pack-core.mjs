@@ -25,7 +25,7 @@ author home-metrics hooks logger prompt-filter sms
 agent/action-lease agent/action-ledger agent/agent-loop agent/amount-review
 agent/answer-review agent/argument-schema agent/attempt-key agent/calendar-context
 agent/calendar-file agent/calendar-instant agent/effect-receipt agent/file-validation
-agent/knowledge-privacy agent/linked-decision agent/memory-relevance agent/opinion-trial
+agent/follow-up agent/knowledge-privacy agent/linked-decision agent/memory-relevance agent/opinion-trial
 agent/order-proof agent/raster agent/review-verdict agent/rrf agent/serialize-data
 agent/skill-learning-core agent/skill-trial agent/source-card agent/step-graph
 agent/strict-json agent/work-references
