@@ -4602,3 +4602,36 @@ test("late background encoding cannot restore a forgotten memory", async () => {
   assert.ok(called);
   assert.equal((await pool.query("SELECT id FROM facts WHERE account_id=$1", [a.id])).rowCount, 0);
 });
+
+test("context lanes keep original text, typed goals, ownership and budget", async () => {
+  const a = await signIn("drafts-a@example.com"), b = await signIn("drafts-b@example.com");
+  const document = "Vorlage für Ziel #10\nBetreff: Angebot\n\n" + "Sehr geehrtes Team,\n".repeat(90);
+  assert.equal((await a.ask("POST", "/cloud/facts", { facts: [document, "Ich mag Tee.", "Für Projekt Orion", "Nur heute Kaffee"] })).data.saved, 4);
+  const documents = (await a.get("/cloud/facts?space=document&limit=1")).data;
+  assert.equal(documents.length, 1);
+  const [row] = documents;
+  assert.equal(row.text, document);
+  assert.deepEqual(row.goalRefs, [10]);
+  assert.deepEqual((await a.get("/cloud/facts?space=personal")).data.map(x => x.text), ["Ich mag Tee."]);
+  assert.deepEqual((await b.get("/cloud/facts?space=document")).data, []);
+  const budget = { remaining: 4096 };
+  const lookup = (account, query) => m.searchMemory(pool, account.id, query, budget, async () => undefined);
+  assert.deepEqual(await lookup(a, "Vorlage für Ziel #100"), []);
+  assert.equal((await lookup(a, "Vorlage für Ziel #10"))[0].id, row.id);
+  const key = "original:" + row.id;
+  assert.deepEqual(await lookup(b, key), []);
+  const [part] = await lookup(a, key);
+  assert.equal(JSON.parse(part.text).text, document);
+  assert.ok(budget.remaining > 0 && budget.remaining < 4096);
+  await a.ask("DELETE", "/cloud/facts/" + row.id);
+  assert.deepEqual(await lookup(a, key), []);
+});
+
+test("re-index existing rows independently of the encoder and without changing their identity", async () => {
+  const a = await signIn("old-docs@example.com");
+  const text = "Finale Vorlagen für Ziel #10\nBetreff: Anfrage\n\nHallo.";
+  await pool.query("INSERT INTO facts(id,account_id,text,style_keys) VALUES(-31,$1,$2,'{}')", [a.id, text]);
+  for (let i=0; i<2; i++) await m.indexMemories(pool, async () => undefined);
+  const rows = (await a.get("/cloud/facts?space=document")).data;
+  assert.deepEqual(rows.map(x => [x.id,x.text,x.goalRefs]), [[-31,text,[10]]]);
+});

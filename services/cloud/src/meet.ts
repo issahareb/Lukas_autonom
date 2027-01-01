@@ -7,6 +7,7 @@
  * NOTHING HERE IS REMEMBERED ON ITS OWN. A website and an answer of another AI are foreign text.
  * They become a list of suggestions, the person takes out what is wrong, and only then it is saved.
  */
+import { SECRET } from "./memory-input";
 import type { Db } from "./db";
 import { read, type Outside } from "./tools";
 import type { Language } from "./texts";
@@ -41,7 +42,7 @@ export async function introduce(db: Db, account: string, input: Record<string, u
       "name" in input ? line(input.name, 80) : null, input.met === true]);
 }
 
-const SECRET = /(?:pass(?:wor[dt]|code|phrase)|kennwort|\bpin\b|\btan\b|api[- _]?key|secret|token|iban|kreditkart|credit card|\bcvv?\b)\s*(?:\w+\s*)?[:=]|\bsk-[\w-]{16,}|\b(?:\d[ -]?){13,19}\b|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,}/i;
+
 /**
  * One line, one fact. The prompt in the app asks for exactly that; notes of one's own work too.
  * A heading is no fact, and a password or a card number does not belong into a memory.

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { libMemoryImportMessages as localizedCopy } from "../locales/de";
 /*
  * Take memories from other AI apps. The operator lets ChatGPT, Claude, Gemini & Co. give you a list
@@ -88,13 +89,19 @@ export async function saveMemories(entries: unknown, provider: unknown): Promise
   const a = alsProvider(provider);
   const list = (Array.isArray(entries) ? entries : []).map((e) => clean(e as Partial<MemoryProposal>)).filter((e): e is MemoryProposal => !!e).slice(0, MAX_ENTRIES);
   if (!list.length) return 0;
+  const indexed = list.map(e => {
+    const tags = ["import", `import:${a}`, `category:${e.kategorie}`];
+    const { contextSpace, goalRefs } = contextIndex(e.inhalt, "external", tags);
+    return { tags, space: contextSpace, goals: goalRefs };
+  });
   const { rowCount } = await pool.query(
-    `INSERT INTO lukas_memories (content, category, importance, tags)
-     SELECT n.content, 'external', n.importance, n.tags::jsonb
-     FROM (SELECT DISTINCT ON (lower(content)) * FROM unnest($1::text[], $2::int[], $3::text[]) WITH ORDINALITY AS u(content, importance, tags, place) ORDER BY lower(content), place) n
+    `INSERT INTO lukas_memories (content, category, importance, tags, context_space, goal_refs)
+     SELECT n.content, 'external', n.importance, n.meta->'tags', n.meta->>'space',
+       ARRAY(SELECT jsonb_array_elements_text(n.meta->'goals')::int)
+     FROM (SELECT DISTINCT ON (lower(content)) * FROM unnest($1::text[], $2::int[], $3::jsonb[]) WITH ORDINALITY AS u(content, importance, meta, place) ORDER BY lower(content), place) n
      WHERE NOT EXISTS (SELECT 1 FROM lukas_memories m WHERE m.gueltig_bis IS NULL AND m.ersetzt_durch IS NULL AND lower(m.content) = lower(n.content))
      ORDER BY n.place`,
-    [list.map((e) => e.inhalt), list.map((e) => e.wichtigkeit), list.map((e) => JSON.stringify(["import", `import:${a}`, `category:${e.kategorie}`]))],
+    [list.map((e) => e.inhalt), list.map((e) => e.wichtigkeit), indexed.map(e => JSON.stringify(e))],
   );
   return rowCount ?? 0;
 }

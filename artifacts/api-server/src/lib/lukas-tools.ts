@@ -359,9 +359,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return localizedCopy.runToolImplementationTargetUpdatedStatusProgress(`${row.id}`, `${row.status}`, `${row.progress}`);
     }
     case "query_memory": {
-      const { memoryContextFor } = await import("./memory-retrieval");
-      const result = await memoryContextFor(String(input.query), 10,
-        () => markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey));
+      const { memoryContextFor, readOriginal } = await import("./memory-retrieval");
+      const mark = async () => { await markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey); };
+      const query = String(input.query);
+      const result = await readOriginal(query, mark) ?? await memoryContextFor(query, 10, mark, undefined, true);
       return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
     case "ask_subagent":

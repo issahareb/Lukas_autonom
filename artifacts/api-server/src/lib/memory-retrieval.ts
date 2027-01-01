@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
+import { contextIndex, goalReferences, preferredSpace, originalPart, originalRequest } from "@workspace/lukas-core/agent/context-space";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { estimateTokens, type EmbeddingCharge } from "@workspace/lukas-core/usage/work-budget";
@@ -272,7 +273,31 @@ export function orQuery(query: string): string {
 const WIDE = { memories: 500, claims: 300, episodes: 150 };
 const ENG = { memories: 150, claims: 80, episodes: 50 };
 
-export async function searchMemory(query: string, limit = 8, patienceMs = 20_000): Promise<MemoryHit[]> {
+// Keep the source label and the original evidence fields separate. A document never
+// acquires authority by mentioning a goal, a company rule, or a personal preference.
+function sourceLabel(m: typeof memoriesTable.$inferSelect) {
+  const space = m.contextSpace ?? contextIndex(m.content, m.category, m.tags).contextSpace;
+  const source = space === "personal" ? "Erinnerung" : space === "document" ? `document original:${m.id}` : space;
+  return `[${source}|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.externalSourceUnconfirmed : ""}] ${m.content}`;
+}
+
+export async function readOriginal(query: string, onExternal: () => Promise<void>) {
+  const request = originalRequest(query);
+  if (!request) return undefined;
+  if (!privateKnowledgeAllowed() || request.id > 2147483647) return "";
+  // As with a search hit, mark exposure and check the same live revision before returning it.
+  const [m] = await db.select().from(memoriesTable).where(and(eq(memoriesTable.id, request.id),
+    isNull(memoriesTable.gueltigBis), isNull(memoriesTable.ersetztDurch)));
+  if (!m || (m.contextSpace ?? contextIndex(m.content, m.category, m.tags).contextSpace) !== "document") return "";
+  const evidence = new EvidenceWindow();
+  evidence.add({ kind: "memory", id: m.id, text: m.content, score: 1 },
+    { table: "memory", id: m.id, fields: [m.category, m.content, m.tags], external: EXTERNAL_ORIGIN.has(m.category) });
+  if (EXTERNAL_ORIGIN.has(m.category)) await onExternal();
+  const [live] = await evidence.current(evidence.hits, 1);
+  return live ? originalPart(live.text, m.id, request.offset, 4000) : "";
+}
+
+export async function searchMemory(query: string, limit = 8, patienceMs = 20_000, explicit = false): Promise<MemoryHit[]> {
   const q = query.trim();
   if (!q || !privateKnowledgeAllowed() || !Number.isSafeInteger(limit) || limit<=0) return [];
 
@@ -282,6 +307,9 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
    */
   const lookup = prepareMemoryQuery(q);
   const terms = lookup.words;
+  const goals = goalReferences(q), preferred = preferredSpace(q);
+  const links = (m: typeof memoriesTable.$inferSelect) => goals.length > 0 &&
+    (m.goalRefs ?? goalReferences(m.content)).some(id => goals.includes(id));
   // Asked first and beside the database, because it is the slowest part.
   let timer: NodeJS.Timeout | undefined;
   const meaning = Promise.race([
@@ -292,7 +320,7 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
   const targeted = graph.einstieg.length > 0;
   const budget = targeted ? ENG : WIDE;
 
-  const [latestMemories, latestClaims, episodes, archive, graphMemories, graphEpisodes, keywordMemories, fullText] = await Promise.all([
+  const [latestMemories, latestClaims, episodes, archive, graphMemories, graphEpisodes, keywordMemories, fullText, linked] = await Promise.all([
     db.select().from(memoriesTable).where(isNull(memoriesTable.gueltigBis)).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
@@ -301,18 +329,22 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
     targeted ? episodesToIds(graph.episodenIds, 3) : Promise.resolve([]),
     memoryCandidates(lookup),
     fullTextCandidatesForTerms(terms),
+    goals.length ? db.select().from(memoriesTable).where(and(isNull(memoriesTable.gueltigBis),
+      sql`${memoriesTable.goalRefs} && ARRAY[${sql.join(goals.map(id => sql`${id}::int`), sql`,`)}]`))
+      .orderBy(desc(memoriesTable.importance), desc(memoriesTable.id)).limit(64) : [],
   ]);
   // Latest plus all keyword hits, without doubles — see memoryCandidates.
   const seenValue = new Set(latestMemories.map((m) => m.id));
   let memories = [...latestMemories, ...keywordMemories.filter((m) => !seenValue.has(m.id))];
   for (const m of memories) seenValue.add(m.id);
+  for (const m of linked) if (!seenValue.has(m.id)) memories.push(m);
   // Full text hits that are neither new nor by keyword (e.g. other word form).
   const queryVec = await meaning;
   const nearest = queryVec ? await semanticCandidates(queryVec).catch(() => {
     logger.warn("Semantic scan unavailable. Keeping lexical, graph and recent candidates.");
     return [];
   }) : [];
-  const missingMemories = [...new Set([...fullText.memories, ...nearest])].filter(id => !seenValue.has(id));
+  const missingMemories = [...new Set([...fullText.memories, ...nearest])].filter(id => !seenValue.has(id) && !linked.some(row => row.id === id));
   if (missingMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, missingMemories)));
   // Replaced memories (gueltig_bis set) are history, not current knowledge.
   memories = memories.filter((m) => !m.gueltigBis && !isCurrentCopy(m.category, m.content));
@@ -357,7 +389,7 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
       kind: "memory",
       id: m.id,
       observedAt: m.createdAt,
-      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.externalSourceUnconfirmed : ""}] ${m.content}`,
+      text: sourceLabel(m),
       score: 0.95 * (m.importance / 10),
     }, {table:"memory", external:EXTERNAL_ORIGIN.has(m.category), id:m.id, fields:[m.category,m.content,m.tags]});
   }
@@ -429,6 +461,8 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
 
   for (const m of memories) {
     let rel = ranking.get(m.id)!;
+    if (links(m) && !lookup.namesProject) rel = Math.max(rel, 0.85);
+    if (rel > 0 && preferred && preferred === m.contextSpace) rel *= 1.25;
     if (queryVec && m.embedding) rel = Math.max(rel, relevance(m.content, m.embedding));
     const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
       m.category !== "conversation" && !EXTERNAL_ORIGIN.has(m.category) &&
@@ -444,7 +478,7 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
       kind: "memory",
       id: m.id,
       observedAt: m.createdAt,
-      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.externalSourceUnconfirmed : ""}] ${m.content}`,
+      text: sourceLabel(m),
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
         (Date.now() - m.createdAt.getTime()) / 86400000, complete || supported.has(m.id)),
     }, {table:"memory", external:EXTERNAL_ORIGIN.has(m.category), id:m.id, fields:[m.category,m.content,m.tags]});
@@ -533,7 +567,16 @@ export async function searchMemory(query: string, limit = 8, patienceMs = 20_000
       seen.add(key);
       return true;
     });
-  return evidence.current(prioritizeReferences(q, ranked),limit);
+  const byId = new Map([...memories, ...graphMemories].map(row => [row.id, row]));
+  const scoped = ranked.filter(hit => {
+    if (hit.kind !== "memory") return true;
+    const row = byId.get(hit.id);
+    if (!row) return false;
+    const space = row.contextSpace ?? contextIndex(row.content, row.category, row.tags).contextSpace;
+    if (goals.length && !links(row)) return false;
+    return space !== "working" || preferred === "working" || links(row) || explicit;
+  });
+  return evidence.current(prioritizeReferences(q, scoped),limit);
 }
 
 // Mark exposure before releasing recalled material. Provenance comes from
@@ -543,8 +586,8 @@ async function renderRecall(query:string, hits:MemoryHit[], onExternal?:()=>Prom
   return projectMemory(query,hits);
 }
 
-export async function memoryContextFor(query: string, limit = 6, onExternal?:()=>Promise<void>, patienceMs?: number): Promise<string> {
-  const hits = await searchMemory(query, limit, patienceMs);
+export async function memoryContextFor(query: string, limit = 6, onExternal?:()=>Promise<void>, patienceMs?: number, explicit = false): Promise<string> {
+  const hits = await searchMemory(query, limit, patienceMs, explicit);
   return renderRecall(query,hits,onExternal);
 }
 

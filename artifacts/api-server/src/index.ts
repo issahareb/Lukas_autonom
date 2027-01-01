@@ -4,6 +4,7 @@ import { moduleEnabled } from "./lib/modules";
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { secretStatus, SECRET_FILE } from "./lib/secrets";
+import { startContextIndex } from "./lib/context-backfill";
 import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
@@ -216,6 +217,7 @@ const server = app.listen(bind, (err) => {
     if (moduleEnabled("social")) startMoltbookWorker();
     startAutonomy();
     if (moduleEnabled("development")) startSelfRepair();
+    startContextIndex();
     startConsolidationWorker();
     if (moduleEnabled("sandbox")) startSandboxCleanup();
     startSchedule();

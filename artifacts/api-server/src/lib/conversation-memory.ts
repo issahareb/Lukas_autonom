@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { privateKnowledgeAllowed, cleanKnowledge } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
@@ -59,6 +60,7 @@ export async function rememberConversationMessage(
     await db.insert(memoriesTable).values({
       content: `${prefix}: ${text}`.slice(0, 4000),
       category: CONVERSATION_CATEGORY,
+      ...contextIndex(text.slice(0, 4000), CONVERSATION_CATEGORY),
       // Chat recordings remain weighted lower than curated facts.
       importance: text.length > 200 ? 4 : 3,
       tags: ["chat", source, role],

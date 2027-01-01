@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { db, memoriesTable as memories } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
@@ -67,6 +68,7 @@ export async function publishMemory(
       .values({
         content,
         category: origin,
+        ...contextIndex(content, origin, tags),
         importance,
         tags,
         createdAt: sql`clock_timestamp()`,

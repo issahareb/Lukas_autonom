@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { styleKeys } from "./conversation-style";
 import { inTransaction } from "./db";
 
@@ -92,7 +93,7 @@ type Pending = { id: string; text: string; account_id: string };
 export async function indexMemories(pool: pg.Pool, encode: Encode = localEncode): Promise<boolean> {
   return inTransaction(pool, async (db) => {
     if (!(await db.query("SELECT pg_try_advisory_xact_lock(726513923) AS acquired")).rows[0].acquired) return false;
-    const pending = await db.query<Pending>("SELECT id,account_id,text FROM facts WHERE style_keys IS NULL ORDER BY id LIMIT 256");
+    const pending = await db.query<Pending>("SELECT id,account_id,text FROM facts WHERE style_keys IS NULL OR context_space IS NULL ORDER BY id LIMIT 256");
     const more = pending.rows.length === 256;
     // Finish slow inference before acquiring any row locks. A concurrent deletion
     // must be free to commit, even if the encoder itself waits for that deletion.
@@ -100,10 +101,13 @@ export async function indexMemories(pool: pg.Pool, encode: Encode = localEncode)
     const batch = ready ? (await db.query<Pending>("SELECT id,account_id,text FROM facts WHERE memory_bits IS NULL ORDER BY id LIMIT 8")).rows : [];
     const bits = batch.length ? await encode(batch.map((row) => row.text)) : undefined;
     if (pending.rows.length) {
-      const styles = pending.rows.map((row) => ({ ...row, keys: styleKeys(row.text) }));
-      await db.query(`UPDATE facts f SET style_keys=p.keys
-        FROM jsonb_to_recordset($1::jsonb) p(id bigint, account_id uuid, text text, keys text[])
-        WHERE f.id=p.id AND f.account_id=p.account_id AND f.text=p.text AND f.style_keys IS NULL`, [JSON.stringify(styles)]);
+      const styles = pending.rows.map(row => {
+        const { contextSpace, goalRefs } = contextIndex(row.text);
+        return { ...row, keys: contextSpace === "personal" ? styleKeys(row.text) : [], space: contextSpace, goals: goalRefs };
+      });
+      await db.query(`UPDATE facts f SET style_keys=p.keys, context_space=p.space, goal_refs=p.goals
+        FROM jsonb_to_recordset($1::jsonb) p(id bigint, account_id uuid, text text, keys text[], space text, goals integer[])
+        WHERE f.id=p.id AND f.account_id=p.account_id AND f.text=p.text AND (f.style_keys IS NULL OR f.context_space IS NULL)`, [JSON.stringify(styles)]);
     }
     if (!bits) return more;
     await db.query(`UPDATE facts f SET memory_bits=p.bits::bit(384)

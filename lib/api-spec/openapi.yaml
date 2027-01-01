@@ -2747,6 +2747,18 @@ paths:
       tags: [lukas]
       summary: Get all memories
       parameters:
+        - name: space
+          in: query
+          schema:
+            type: ["string", "null"]
+        - name: before
+          in: query
+          schema:
+            type: ["integer", "null"]
+        - name: goal
+          in: query
+          schema:
+            type: ["integer", "null"]
         - name: category
           in: query
           schema:
@@ -5969,6 +5981,14 @@ components:
           type: array
           items:
             type: string
+        contextSpace:
+          type: ["string", "null"]
+        goalRefs:
+          type: ["array", "null"]
+          items:
+            type: integer
+        superseded:
+          type: boolean
         createdAt:
           type: string
           format: date-time

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { libBackupMessages as localizedCopy } from "../locales/de";
 /**
  * Export operator data without credentials or MCP tokens. The setup wizard
@@ -231,7 +232,9 @@ export async function importBackup(data: unknown, selection: ImportSelection): P
         const stamp = typeof m.created_at === "string" ? Date.parse(m.created_at) : NaN;
         const category = typeof m.category==="string" && /^[a-z][a-z0-9_-]{0,59}$/.test(m.category) ?
           m.category : "external";
-        current.set(key,{content, category:tags.includes("import") ? "external" : category,
+        const origin = tags.includes("import") ? "external" : category;
+        const { contextSpace, goalRefs } = contextIndex(content, origin, tags);
+        current.set(key,{content, category:origin, space:contextSpace, goals:goalRefs,
           importance:Math.min(10, Math.max(1, number(m.importance,5))), tags,
           observed:Number.isFinite(stamp) && stamp > 0 && stamp <= Date.now() ? new Date(stamp).toISOString() : null});
       }
@@ -239,9 +242,9 @@ export async function importBackup(data: unknown, selection: ImportSelection): P
       // history including superseded versions. A new copy cannot revive one.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('memory-transfer', 92))");
       const imported = await client.query(`
-        INSERT INTO lukas_memories(content,category,importance,tags,created_at)
-        SELECT x.content,x.category,x.importance,x.tags,COALESCE(x.observed AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC')
-        FROM jsonb_to_recordset($1::jsonb) AS x(content text,category text,importance int,tags jsonb,observed timestamptz)
+        INSERT INTO lukas_memories(content,category,importance,tags,context_space,goal_refs,created_at)
+        SELECT x.content,x.category,x.importance,x.tags,x.space,x.goals,COALESCE(x.observed AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC')
+        FROM jsonb_to_recordset($1::jsonb) AS x(content text,category text,importance int,tags jsonb,space text,goals integer[],observed timestamptz)
         WHERE NOT EXISTS (SELECT 1 FROM lukas_memories old WHERE normalize(btrim(old.content), NFC) = normalize(x.content, NFC))`,
         [JSON.stringify([...current.values()])]);
       result.erinnerungen = imported.rowCount??0;

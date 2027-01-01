@@ -41,6 +41,8 @@ import { Push } from "./push";
 import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts, type Language } from "./texts";
 import type { Outside } from "./tools";
+import { isSpace } from "@workspace/lukas-core/agent/context-space";
+import { SECRET } from "./memory-input";
 import { remember } from "./memory";
 
 type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; push?: Push; pulse?: number };
@@ -220,7 +222,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/meet/memories", limit(30, 10 * MINUTE, "memories"), (req, res) => { res.json({ facts: factsFrom(String(req.body?.text ?? ""), previewSize) }); });
   // Whoever moves in with years of projects sends them in parts. Nothing is kept twice, so a part can be sent again.
   app.post("/api/cloud/facts", limit(120, 10 * MINUTE, "facts"), async (req, res) => {
-    const facts = (Array.isArray(req.body?.facts) ? req.body.facts : []).filter((fact: unknown) => typeof fact === "string").slice(0, 500).flatMap((fact: string) => factsFrom("- " + fact.replace(/\s+/g, " "), 5));
+    const facts = (Array.isArray(req.body?.facts) ? req.body.facts : []).filter((fact: unknown) => typeof fact === "string").slice(0, 500).filter((fact: string) =>
+      fact.trim().length >= 4 && fact.length <= 20_000 && /\p{L}{2}/u.test(fact) &&
+      !SECRET.test(fact) && !fact.includes("\0"));
     res.json({ saved: facts.length ? await remember(pool, who(req), facts) : 0 });
   });
 
@@ -309,9 +313,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const before = req.query.before === undefined ? null : factId(req.query.before);
     const size = req.query.limit === undefined ? 100 : positiveId(req.query.limit);
     if (!size || (req.query.before !== undefined && !before)) throw new Declined(400, say(req).refused.invalid);
-    const rows = await pool.query(`SELECT id::float8 AS id,text,created_at AS "createdAt" FROM facts
-      WHERE account_id=$1 AND ($2::bigint IS NULL OR id<$2) ORDER BY facts.id DESC LIMIT $3`,
-      [who(req), before, page ? Math.min(size, 200) : null]);
+    const space = req.query.space;
+    if (space !== undefined && !isSpace(space)) throw new Declined(400, say(req).refused.invalid);
+    const rows = await pool.query(`SELECT id::float8 AS id,text,created_at AS "createdAt",
+        context_space AS "contextSpace",goal_refs AS "goalRefs" FROM facts
+      WHERE account_id=$1 AND ($2::bigint IS NULL OR id<$2)
+        AND ($4::text IS NULL OR context_space=$4 OR ($4='unsorted' AND context_space IS NULL))
+      ORDER BY facts.id DESC LIMIT $3`, [who(req), before, page ? Math.min(size, 200) : null, space ?? null]);
     res.json(rows.rows);
   });
   app.delete("/api/cloud/facts/:id", async (req, res) => {
@@ -334,7 +342,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
-      account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
+      account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),
       projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
       lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),
       conversations: await list(`SELECT c.id, c.title, c.created_at, c.archived, c.pinned,
