@@ -354,6 +354,8 @@ private struct EmptyChat: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @State private var unreadMail: Int?
+    @State private var mailOwner: ObjectIdentifier?
     @State private var projects = false
     @State private var countersVisible = true
     @State private var detent: PresentationDetent = .fraction(0.44)
@@ -374,6 +376,37 @@ private struct EmptyChat: View {
         if app.isHosted { return app.hasLoadedJobs ? app.jobs.reduce(0) { $0 + $1.news } : nil }
         guard let inbox = app.inbox, inbox.isLoaded else { return nil }
         return inbox.openApprovals.count
+    }
+
+    private var availableSlots: Int {
+        2 - ((jobs ?? 0) > 0 ? 1 : 0) - ((decisions ?? 0) > 0 ? 1 : 0)
+    }
+
+    private var mayRefresh: Bool {
+        attention.active && !isWriting && !app.isDemo && !app.isSignedOut &&
+            app.service != nil && (!app.isHosted || (app.account != nil && app.account?.guest == nil)) &&
+            availableSlots > 0
+    }
+
+    private var mailbox: HTTPLukas? {
+        guard !app.isHosted, !app.isDemo, !app.isSignedOut, !app.isLocked,
+              app.hints.contains(where: { $0.kind == "mail" }) else { return nil }
+        return app.service as? HTTPLukas
+    }
+
+    private var mailCount: Int? {
+        guard availableSlots > 0, let mailbox, mailOwner == ObjectIdentifier(mailbox) else { return nil }
+        return unreadMail
+    }
+
+    private var localReading: HomeWeather.Reading? {
+        guard availableSlots > (mailCount == nil ? 0 : 1), !app.isLocked, !app.isSignedOut,
+              !app.isDemo, app.homeWeather.enabled else { return nil }
+        return app.homeWeather.reading
+    }
+
+    private var promotesCard: Bool {
+        availableSlots == 2 && mailCount == nil && localReading == nil
     }
 
     private var attention: BentoAttention {
@@ -423,6 +456,32 @@ private struct EmptyChat: View {
         .animation(still ? nil : .smooth(duration: 0.31), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
+        .task(id: mayRefresh ? mailbox.map { ObjectIdentifier($0) } : nil) {
+            guard mayRefresh, let server = mailbox else {
+                if mailbox == nil || phase != .active { unreadMail = nil }
+                return
+            }
+            while !Task.isCancelled {
+                // Debounce transient appearances, navigation and keyboard changes.
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard mayRefresh, mailbox === server else { return }
+                let count = try? await server.homeUnreadMail()
+                guard !Task.isCancelled, mayRefresh, mailbox === server else { return }
+                mailOwner = ObjectIdentifier(server)
+                unreadMail = count
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            }
+        }
+        .task(id: mayRefresh && app.homeWeather.enabled && availableSlots > (mailCount == nil ? 0 : 1)) {
+            let weather = app.homeWeather
+            let visible = mayRefresh && weather.enabled && availableSlots > (mailCount == nil ? 0 : 1)
+            weather.setVisible(visible)
+            guard visible else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                weather.refresh()
+            }
+        }
         .task {
             // A new sign-in can open Home without a foreground transition.
             guard jobs == nil || decisions == nil else { return }
@@ -435,7 +494,12 @@ private struct EmptyChat: View {
                 if !Task.isCancelled, app.chat === chat, decisions == nil { await app.inbox?.load() }
             }
         }
-        .onDisappear { selectedCard = nil; app.showsSuggestions = false }
+        .onDisappear {
+            app.homeWeather.setVisible(false)
+            unreadMail = nil
+            selectedCard = nil
+            app.showsSuggestions = false
+        }
         .onChange(of: app.tab) { _, tab in
             if tab != .chat { selectedCard = nil; app.showsSuggestions = false }
         }
@@ -570,7 +634,22 @@ private struct EmptyChat: View {
                 }
                 .accessibilityIdentifier("bento-decisions")
             }
-            if work == 0 && pending == 0, let card = cards.first {
+            if let count = mailCount {
+                Button {
+                    chat.draft = t("Summarize my unread emails. Do not send anything.",
+                                   "Fasse meine ungelesenen E-Mails zusammen. Sende nichts.")
+                } label: {
+                    BentoCount(title: count == 1 ? t("Unread email", "Ungelesene E-Mail") : t("Unread emails", "Ungelesene E-Mails"),
+                               count: count, symbol: "envelope", dark: pending == 0, height: height)
+                }
+                .disabled(!chat.draft.isEmpty || !chat.pending.isEmpty || chat.isUploading)
+                .accessibilityHint(t("Prepare a draft", "Entwurf vorbereiten"))
+                .accessibilityIdentifier("bento-unread")
+            }
+            if let reading = localReading {
+                LocalWeatherTile(reading: reading, height: height)
+            }
+            if promotesCard, let card = cards.first {
                 Button {
                     if case .ask(let prompt) = card.step {
                         // A promoted idea is a draft. Never spend on a preview.
@@ -596,7 +675,7 @@ private struct EmptyChat: View {
             }
         }
         .buttonStyle(.plain)
-        .animation(still ? nil : .smooth(duration: 0.32), value: [work, pending])
+        .animation(still ? nil : .smooth(duration: 0.32), value: [work, pending, mailCount ?? 0, localReading == nil ? 0 : 1])
     }
 
     private var canBrowseProjects: Bool {
@@ -629,7 +708,7 @@ private struct EmptyChat: View {
     }
 
     @ViewBuilder private func suggestions(_ cards: [StartCard]) -> some View {
-        let promoted = (jobs ?? 0) == 0 && (decisions ?? 0) == 0
+        let promoted = promotesCard
         if let front = promoted && cards.count > 1 ? cards.dropFirst().first : cards.first {
             VStack(alignment: .leading, spacing: 6) {
                 Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 5)
@@ -676,7 +755,7 @@ private struct EmptyChat: View {
 
     private var suggestionSheet: some View {
         let cards = app.startCards
-        let promoted = (jobs ?? 0) == 0 && (decisions ?? 0) == 0
+        let promoted = promotesCard
         let ordered = promoted && cards.count > 1 ? Array(cards.dropFirst()) + Array(cards.prefix(1)) : cards
         return VStack(spacing: 0) {
             HStack {

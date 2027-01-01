@@ -6,7 +6,13 @@ Die große Kachel übernimmt die Augenfarbe. Nur die Farbfläche ist abgerundet.
 
 Personal zeigt offene Ziele und Freigaben. Cloud zählt geplante, nicht pausierte Aufträge und ungelesene Ergebnisse. Ein einzelner positiver Zähler nutzt die volle Breite. Ohne positive Zähler bietet die Startseite einen nächsten Schritt aus den verfügbaren Hinweisen, Gesprächen oder Tagesideen an. Der Vorschlag für ein Handyspiel setzt ein angemeldetes Pro- oder Max-Konto ohne Gast- oder Einladungsstatus voraus. Ein Tipp auf eine neue Idee in der großen Kachel füllt den Entwurf. Die Anzeige selbst startet keinen Modellaufruf.
 
-Eine Mailverbindung bietet eine Zusammenfassung an. Nur ein explizit gelieferter positiver Ungelesen-Zähler darf als Zahl erscheinen. Der aktuelle Personal-Dienst liefert nur den Verbindungshinweis. Cloud nutzt den eigenen Verlauf und die Auftragsergebnisse. Es gibt keine zusätzliche Abfrage von Postfächern, Wetter oder Standort.
+Freie Plätze nach den Zählern gehen zuerst an ungelesene E-Mails, dann an das Wetter. Bleibt die Zeile leer, erscheint der nächste Schritt. Bei zwei belegten Plätzen ruht die zusätzliche Aktualisierung.
+
+### Live-Daten
+
+- Personal fragt den authentifizierten Endpunkt `GET /lukas/home/unread-mail` nur bei einem Mail-Hinweis ab. Der private Server liest bei aktiviertem Mailmodul mit dem eingerichteten IMAP-Zugang ausschließlich `STATUS INBOX (UNSEEN)`. Gleichzeitige Aufrufe teilen die laufende Anfrage. Nur positive Werte erscheinen. Die sichtbare Startseite aktualisiert nach etwa zwei Minuten. Ein Tipp erstellt einen Entwurf. Reine MCP-Hinweise und die Cloud-Anmeldeadresse liefern keinen IMAP-Zähler.
+- Unter Einstellungen → Startseite → Wetter vor Ort kann der Nutzer die iOS-Freigabe anfordern. Die App rundet den Standort auf ein Raster von 0,05 Grad und ruft die aktuellen Bedingungen über Apple WeatherKit ab. Bei sichtbarer Startseite gilt der Wert zehn Minuten. Die Kachel verlinkt die Apple-Wetter-Datenquellen. Ohne Freigabe, Daten oder Quellenkennzeichnung bleibt sie verborgen.
+- Für den Geräteexport der Haupt-App WeatherKit in den App-ID-Funktionen und den App-Diensten bei Apple aktivieren und das Profil aktualisieren. Die Erweiterungen brauchen diese Berechtigung nicht. Keine Standortdaten an den LUKAS-Server senden.
 
 „Für dich“ zeigt eine Vorschau mit höchstens einer weiteren Kartenkante. Das Menü öffnet bei 44 Prozent der verfügbaren Höhe, wächst beim Hochziehen bis 82 Prozent und scrollt durch alle gelieferten Karten. Der Pfeil, Herunterziehen oder ein Tipp außerhalb schließen es. Die oberste Vorschau erscheint im Menü zuerst.
 

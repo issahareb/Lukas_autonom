@@ -7,6 +7,7 @@
  */
 import type { McpServer } from "@workspace/db";
 import { githubRequest } from "./github";
+import { moduleEnabled } from "./modules";
 import { logger } from "./logger";
 import { allowedTools } from "./mcp-contract";
 import { conversationTitle, plainLine } from "./plain-line";
@@ -134,7 +135,7 @@ function usableConnections(rows: McpServer[]): PromptSuggestion[] {
 
 export async function promptSuggestions(db: Query, connections: () => Promise<McpServer[]>, patience = 1_200) {
   const [own, servers, github] = await Promise.all([readOwnState(db), connections(), repositories(patience)]);
-  const mail: PromptSuggestion[] = process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD ? [{ kind: "mail", subject: "" }] : [];
+  const mail: PromptSuggestion[] = moduleEnabled("mail") && process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD ? [{ kind: "mail", subject: "" }] : [];
   const found = [...own, ...github.found, ...usableConnections(servers), ...mail].filter(item => item.subject || item.kind === "mail" || item.kind === "calls");
   return { suggestions: rankSuggestions(found), pending: github.pending };
 }

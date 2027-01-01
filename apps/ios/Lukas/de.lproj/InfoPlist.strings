@@ -4,3 +4,4 @@
 "NSLocalNetworkUsageDescription" = "Die App verbindet sich mit deinem Lukas, wenn er in deinem Heimnetz läuft.";
 "NSMicrophoneUsageDescription" = "Sprache für den Chat wird auf dem iPhone erkannt. Im separaten Live-Modus geht der Ton direkt an OpenAI.";
 "NSSpeechRecognitionUsageDescription" = "Das iPhone erkennt gesprochene Nachrichten lokal und sendet den Text an deinen Chat.";
+"NSLocationWhenInUseUsageDescription" = "Lukas verwendet deinen ungefähren Standort für das lokale Wetter von Apple Wetter auf der Startseite.";

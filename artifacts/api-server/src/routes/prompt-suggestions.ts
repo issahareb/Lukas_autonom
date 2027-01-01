@@ -16,6 +16,19 @@ router.get("/lukas/prompt-suggestions", async (_req, res) => {
   catch (err) { logger.warn({ err }, "Prompt suggestions not readable"); res.status(503).json({ error: "Prompt suggestions unavailable" }); }
 });
 
+// Personal only, behind lukasAuth. A separate request keeps the rest of
+// the home feed independent of slow or unavailable mail providers.
+router.get("/lukas/home/unread-mail", async (_req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  if (!process.env.LUKAS_API_TOKEN?.trim()) return void res.sendStatus(401);
+  try {
+    const { homeUnread } = await import("../lib/email");
+    res.json({ unread: await homeUnread() });
+  } catch {
+    res.json({ unread: null });
+  }
+});
+
 router.get("/lukas/plugin-use", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   try { res.json(await pluginUse(pool, () => db.select().from(mcpServers))); }

@@ -4,3 +4,4 @@
 "NSLocalNetworkUsageDescription" = "The app connects to your Lukas when it runs in your home network.";
 "NSMicrophoneUsageDescription" = "Spoken chat messages are transcribed on this iPhone. Separate live calls send audio directly to OpenAI.";
 "NSSpeechRecognitionUsageDescription" = "This iPhone transcribes your speech locally and sends text to your chat.";
+"NSLocationWhenInUseUsageDescription" = "With your permission, Lukas uses your approximate location to show local weather from Apple Weather on the home screen.";

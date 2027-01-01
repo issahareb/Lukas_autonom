@@ -15,6 +15,9 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 if app.isDemo { Section { DemoNote() }.plainRow() }
+                if !app.isDemo && !app.isSignedOut && (!app.isHosted || app.account?.guest == nil) {
+                    HomeWeatherSection()
+                }
                 Group {
                     Section {
                         NavigationLink { ColourPage() } label: {
