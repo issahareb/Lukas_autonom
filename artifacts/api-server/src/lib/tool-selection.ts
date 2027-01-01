@@ -36,7 +36,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/\b(?:melde?|logge?)\s+dich\b.{0,60}\b(?:an|ein)\b|\b(?:log|sign)\s+(?:in|into)\b/i, ["browser_do", "wallet"]],
   [/\b(?:bestelle?n?|kaufe?n?|bezahle?n?)\b.{0,80}\b(?:bei|beim|auf|im|online|shop|karte)\b|\b(?:order|buy|purchase|pay)\b.{0,80}\b(?:from|at|on|online|shop|card)\b/i, ["browser_do", "wallet"]],
   [/\bwallet\b|\b(?:passw[oö]rt(?:er|en)?|anmeldedaten|zugangsdaten|kreditkarten?|lieferadresse|passwords?|credit card|shipping address)\b/i, ["wallet"]],
-  [/browser_uebergabe|browser.*(?:[uü]bernehm|[uü]bergeb|steuer)|(?:[uü]bergib|[uü]bergeb|\bgib|\bgive|\bhand|\btake)\b.{0,60}\bbrowser|captcha/i, ["browser_do", "browser_uebergabe"]],
+  [/browser_uebergabe|browser.*(?:[uü]bernehm|[uü]bergeb|steuer)|(?:[uü]bergib|[uü]bergeb|\bgib|\bgive|\bhand|\btake)\b.{0,60}\bbrowser/i, ["browser_do", "browser_uebergabe"]],
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
   [WEBSITE_METRICS, ["lese_website_kennzahlen", "website_diagnose"]],
   [/website.{0,40}(?:diagnos|auswert|verbesser|analysier|abspr[iu]ng|ausstieg)|(?:diagnos|auswert|verbesser|analysier).{0,40}website|\b(?:diagnose|analy[sz]e|improve)\b.{0,40}\b(?:web)?site\b/i, ["website_diagnose", "lese_website_kennzahlen"]],

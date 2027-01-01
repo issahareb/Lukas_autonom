@@ -77,7 +77,7 @@ export type Question = { account: string; conversation: number; text: string; fi
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 /** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
-export type Card = { id: string; grund: "knapp" | "skill-install" | "skill-transfer" | "chat-action" | "form-fill" | "form-submit" | "form-live" | "browser-help"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil?: number };
+export type Card = { id: string; grund: "knapp" | "skill-install" | "skill-transfer" | "chat-action" | "form-fill" | "form-submit" | "form-live"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil?: number };
 /** Which model works, and which part of the month pays for it (plans.ts). */
 function nextStep(turn:Turn,kind:"modelStep"|"toolStep") {
   const step=turn[kind]=(turn[kind]??0)+1;
@@ -384,17 +384,8 @@ export class Chats {
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }), memory);
     const connections = new SkillConnections(tools,signal,live,
       detail=>decideOnce("skill-transfer",detail,"transfer:"+detail),amount=>{turn.micros+=amount;});
-    const handoff = async (browserKey:string,reason:"captcha"|"navigate"|"review")=>{
-      if (!question.asks || inspectOnly || !await live(false)) return false;
-      const until=Date.now()+Math.min(240_000,this.patience*2);
-      const card:Card={id:randomUUID(),grund:"browser-help",modelle:[],status:"offen",bis:new Date(until).toISOString(),
-        bisher:reason==="captcha" ? (language==="de" ? "Bitte bestätige die Sicherheitsabfrage im Browser und tippe auf Fertig." : "Complete the security check in the browser, then tap Done.")
-          : reason==="navigate" ? (language==="de" ? "Öffne das Formular, ohne es abzusenden. Tippe dann auf Fertig." : "Open the form without submitting, then tap Done.")
-          : (language==="de" ? "Prüfe die Eingaben. Nur du kannst hier absenden. Wenn du fertig bist, gib den Browser zurück." : "Review the entries. Only you can click Submit here. Return the browser when done.")};
-      return await this.waitForCard(turn,card,until,send,browserKey) && await live(false);
-    };
     let forms = url && this.config.formBrowser && !inspectOnly
-      ? new FormTurn(this.config.formBrowser,url,signal,book,decideOnce,fetch,handoff) : undefined;
+      ? new FormTurn(this.config.formBrowser,url,signal,book,decideOnce) : undefined;
     const formSession=forms;
     const runTool = async (name:string, args:Record<string,unknown>|undefined):Promise<ToolResult> => {
       if (name==="browser_do" && forms && !job && await live(false)) {
@@ -493,7 +484,7 @@ export class Chats {
           messages.push({ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "ask_helpers", arguments: JSON.stringify({ tasks: ["Prepare this task."] }) } }] }, { role: "tool", tool_call_id: id, content: report });
         }
       }
-      for (let round = 1; ; round++) {
+      rounds: for (let round = 1; ; round++) {
         if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
         if (turn.added?.length) { browser = undefined; forms = undefined; writing = false; }
         await hear();
@@ -600,6 +591,12 @@ export class Chats {
           if (outcome.micros) turn.micros += outcome.micros;
           const step: Step = { tool: call.name, input:stepInput, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           show(step);
+          if (formSession?.blocked) {
+            content = language==="de"
+              ? "Die Website verlangt eine Sicherheitsprüfung. Ich habe angehalten. Ein Versand ist nicht bestätigt."
+              : "The site requires verification. I stopped. Submission is unconfirmed.";
+            break rounds;
+          }
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
         }
         browser?.tools(result.toolCalls.length, invalidArguments, false);
@@ -681,9 +678,9 @@ export class Chats {
     const card: Card = { id: randomUUID(), grund: "knapp", bisher: modelName(usual.model), modelle: [{ spec: `${best.provider}:${best.model}`, name: modelName(best.model) }], status: "offen", bis: new Date(until).toISOString(), anteil };
     return this.waitForCard(turn,card,until,send);
   }
-  private async waitForCard(turn:Turn,card:Card,until:number,send:(event:ChatEvent)=>void,browserKey?:string) {
+  private async waitForCard(turn:Turn,card:Card,until:number,send:(event:ChatEvent)=>void) {
     const {signal} = turn.controller;
-    await this.pool.query("INSERT INTO cards(id,conversation_id,card,browser_key) VALUES($1,$2,$3,$4)", [card.id, turn.conversation, JSON.stringify(card),browserKey??null]);
+    await this.pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [card.id, turn.conversation, JSON.stringify(card)]);
     send({ frontier: card });
     let allowed: boolean | null = null;
     while (allowed === null && !signal.aborted && !turn.added?.length && Date.now() < until) {
@@ -715,7 +712,6 @@ export class Chats {
           WHEN 'skill-transfer' THEN $4::text='transfer:'||k.id::text
           WHEN 'chat-action' THEN $4::text='action:'||k.id::text
           WHEN 'form-fill' THEN $4::text='fill:'||k.id::text
-          WHEN 'browser-help' THEN k.browser_key IS NOT NULL AND k.browser_state='returned' AND $4::text='return:'||k.id::text
           WHEN 'form-live' THEN $4::text='live:'||k.id::text
           WHEN 'form-submit' THEN $4::text='submit:'||k.id::text
           ELSE false END)) RETURNING k.card`,[conversation,id,allow,typeof choice==="string"?choice:null,account]);

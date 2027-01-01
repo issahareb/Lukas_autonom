@@ -71,7 +71,7 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
         ctx.onHumanCheck?.(session);
         const acted = e.schritte?.some(s => !["oeffne","warte","scrolle"].includes(s.art));
         return JSON.stringify({status:acted ? "unklar" : "blocked", reason:"human_verification",
-          detail:"Pause for a human check. Request browser_uebergabe with art=captcha in this exact session. Never attempt the check yourself. After handback inspect the page. Never repeat a possible submission."});
+          detail:"Site verification required. Stop. Never retry, transfer control or attempt the challenge."});
       }
       if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
       // A transport failure can arrive after a submit. Keep the reservation
@@ -118,6 +118,8 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
       return complete ? detail : JSON.stringify({ status: "unklar", detail });
     }
     case "browser_uebergabe": {
+      if (input.art==="captcha" || /captcha|turnstile|cloudflare|sicherheitsabfrage|human verification/i.test(String(input.grund)))
+        return JSON.stringify({status:"blocked",reason:"human_verification",detail:"Stop. No transfer or retry."});
       const { requestHandover } = await import("./browser-view");
       return requestHandover(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }

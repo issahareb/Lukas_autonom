@@ -75,7 +75,7 @@ import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 import { noticeContext, noticeExists } from "../lib/read-notices";
-import { handoverRoutingText, requestHandover } from "../lib/browser-view";
+import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
 
 /** A finished answer and the films made for it belong together, also when the turn was stopped. */
@@ -1011,11 +1011,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (stopTools()) break;
       convo.push(...toolMessages);
       if (verification.session) {
-        const grund=language==="en" ? "Please complete the security check in the browser, then tap Done."
-          : "Bitte bestätige die Sicherheitsabfrage im Browser und tippe danach auf Fertig.";
-        const handover=requestHandover({sitzung:verification.session,art:"captcha",grund},convId);
-        stepsValue.push(showStep("browser_uebergabe",{},handover,true,0,send));
-        lastRound=grund;
+        lastRound=language==="en" ? "The site requires verification. I stopped. I cannot confirm completion."
+          : "Die Website verlangt eine Sicherheitsprüfung. Ich habe angehalten und kann den Abschluss nicht bestätigen.";
         stillWorking=false;
         break;
       }

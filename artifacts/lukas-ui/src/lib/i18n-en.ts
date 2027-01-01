@@ -6,7 +6,7 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  */
 export const EN: Record<string, string> = {
   "Diese Angaben auf der Webseite eintragen?": "Enter these values on the live page?",
-  "Die Seite kann Angaben schon bei der Eingabe speichern. Den letzten Klick übernimmst du.": "The site may save values as soon as they are entered. You control the final click.",
+  "Die Seite kann Angaben schon bei der Eingabe speichern. Zum Absenden fragt Lukas separat.": "The site may save values as soon as they are entered. Lukas asks separately before submitting.",
   "Freigabe erfasst. Das Ergebnis steht noch aus.": "Permission recorded. Awaiting the result.",
   "Aktion abgelehnt.": "Action declined.",
   "Diese Software auf deinem Cloud-Rechner installieren?": "Install this software on your cloud computer?",

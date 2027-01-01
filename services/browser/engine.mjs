@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { liveForm, humanCheck } from './live-form.mjs';
+import { liveForm, verificationPending } from './live-form.mjs';
 import { cloudForm } from './cloud-form.mjs';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
@@ -446,25 +446,13 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       } finally { active--; if(state) state.busy=false; }
     }
     if (!state?.formOrigin || state.busy || state.deadline<Date.now()) return unavailable;
-    if (['watch','takeover','control'].includes(input.phase)) {
-      if (!state.viewing) return unavailable;
-      if (input.phase==='control' && (!Array.isArray(input.eingaben) ||
-          input.eingaben.some(e=>!['klick','scroll','text','taste','waehle'].includes(e?.art)))) return unavailable;
-      const view=await oversee(input.phase,{...input,sitzung:name});
-      if (view.url) view.url=new URL(view.url).origin;
-      return view;
-    }
-    if (!['open','resume','apply','finish','view'].includes(input.phase)) return unavailable;
+    if (!['open','apply','submit'].includes(input.phase)) return unavailable;
     if (held(state)) return unavailable;
     state.busy=true;
-    state.viewing=false;
     state.used=Date.now();
     try {
-      if (input.phase==='view') { state.viewing=true; return {ok:true}; }
-      const result=await liveForm(state,input);
-      state.viewing=!!result.help || input.phase==='apply' && result.ok;
-      return result;
-    } catch { return {ok:false,dispatched:!!state.applied}; }
+      return await liveForm(state,input,navigate);
+    } catch { return {ok:false,dispatched:input.phase==='submit' ? !!state.submitted : !!state.applied}; }
     finally { state.busy=false; }
   }
 
@@ -624,7 +612,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         return element;
       };
       const steps = []; let alone = false;
-      const needsPerson = () => ({ok:false,humanCheck:true,schritte:steps});
+      const verificationBlocked = () => ({ok:false,humanCheck:true,schritte:steps});
       for (const [index, step] of input.schritte.entries()) {
         if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
@@ -632,7 +620,8 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
             await checkPayment(payment);
             throw new Refused('Zahlung nur durch den Nutzer im geschützten Browser abschließen.');
           }
-          if (step.art!=='oeffne' && await humanCheck(state.page)) return needsPerson();
+          if (step.art!=='oeffne' && await verificationPending(state.page)) return verificationBlocked();
+          if (interrupted()) break;
           const checked = await watch(step);
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
@@ -661,7 +650,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           break;
         }
       }
-      if (await humanCheck(state.page)) return needsPerson();
+      if (await verificationPending(state.page)) return verificationBlocked();
       // A quick takeover and release still invalidates the old plan and its snapshot.
       const result = interrupted() ? null : await snapshot(state, true);
       if (!result || interrupted()) return { ok: false, uebernommen: true, schritte: steps };

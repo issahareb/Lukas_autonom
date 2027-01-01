@@ -80,7 +80,6 @@ function Stage({ session, handover, onClose }: StageProps) {
   const [error, setError] = useState("");
   const [lost, setLost] = useState(false);
   const [text, setText] = useState("");
-  const managed = session.startsWith("cloud-");
   const [address, setAddress] = useState<string | null>(null);
   const [touch, setTouch] = useState<{ x: number; y: number; id: number } | null>(null);
   const [height, setHeight] = useState<number>();
@@ -181,11 +180,11 @@ function Stage({ session, handover, onClose }: StageProps) {
   return (
     <Dialog.Content className="browser-buehne" style={height ? { height } as CSSProperties : undefined} onEscapeKeyDown={e => e.preventDefault()} onOpenAutoFocus={e => { e.preventDefault(); area.current?.focus(); }}>
       <header className="browser-leiste">
-        <button type="button" disabled={managed} onClick={() => send({ art: "zurueck" })} aria-label={t("Previous page")}><ArrowLeft aria-hidden="true" /></button>
-        <button type="button" disabled={managed} className="browser-neu" onClick={() => send({ art: "neu" })} aria-label={t("Reload page")}><RotateCw aria-hidden="true" /></button>
+        <button type="button" onClick={() => send({ art: "zurueck" })} aria-label={t("Previous page")}><ArrowLeft aria-hidden="true" /></button>
+        <button type="button" className="browser-neu" onClick={() => send({ art: "neu" })} aria-label={t("Reload page")}><RotateCw aria-hidden="true" /></button>
         <form onSubmit={e => { e.preventDefault(); if (address?.trim()) send({ art: "gehe", url: address.trim() }); setAddress(null); area.current?.focus(); }}>
           <Lock aria-hidden="true" />
-          <input disabled={managed} value={address ?? siteName(view?.url)} aria-label={t("Web address")} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          <input value={address ?? siteName(view?.url)} aria-label={t("Web address")} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             onFocus={e => { setAddress(view?.url ?? ""); requestAnimationFrame(() => e.target.select()); }} onBlur={() => setAddress(null)} onChange={e => setAddress(e.target.value)} />
         </form>
         <Button size="sm" onClick={() => finish(true)}><Check aria-hidden="true" />{t("Done")}</Button>
@@ -217,7 +216,7 @@ function Stage({ session, handover, onClose }: StageProps) {
             {text && <button type="submit" aria-label={t("Enter text")}><ArrowUp aria-hidden="true" /></button>}
           </form>
         )}
-        <button type="button" onClick={() => setKeysOpen(!keysOpen)} disabled={managed || !target || lost} aria-expanded={keysOpen} aria-label={t("From the wallet")}><KeyRound aria-hidden="true" /></button>
+        <button type="button" onClick={() => setKeysOpen(!keysOpen)} disabled={!target || lost} aria-expanded={keysOpen} aria-label={t("From the wallet")}><KeyRound aria-hidden="true" /></button>
         <button type="button" onClick={() => send({ art: "taste", taste: "Backspace" })} aria-label={t("Delete a character")}><Delete aria-hidden="true" /></button>
         <button type="button" onClick={() => { insert(); send({ art: "taste", taste: "Tab" }); }} aria-label={t("Next field")}><ArrowRightToLine aria-hidden="true" /></button>
         <button type="button" className="browser-enter" onClick={() => { insert(); send({ art: "taste", taste: "Enter" }); }}><CornerDownLeft aria-hidden="true" />{t("Enter")}</button>

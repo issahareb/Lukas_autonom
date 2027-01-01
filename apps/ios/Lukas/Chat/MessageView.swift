@@ -347,11 +347,7 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let handover = Handover(card: card) {
-                CloudHandoff(chat: chat, handover: handover) { done in
-                    decide(done, done ? "return:" + card.id : nil)
-                }.id(card.id).disabled(isBusy)
-            } else if ["chat-action", "form-fill", "form-submit", "form-live"].contains(card.grund) {
+            if ["chat-action", "form-fill", "form-submit", "form-live"].contains(card.grund) {
                 let liveEntry = card.grund == "form-live"
                 let submit = card.grund == "form-submit"
                 let fill = card.grund == "form-fill"
@@ -364,8 +360,8 @@ struct FrontierCardView: View {
                 Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
                     .environment(\.layoutDirection, .leftToRight)
                 if liveEntry {
-                    Text(t("The site may save values as soon as they are entered. You control the final click.",
-                           "Die Seite kann Angaben schon bei der Eingabe speichern. Den letzten Klick übernimmst du."))
+                    Text(t("The site may save values as soon as they are entered. Lukas asks separately before submitting.",
+                           "Die Seite kann Angaben schon bei der Eingabe speichern. Zum Absenden fragt Lukas separat."))
                         .font(.subheadline).foregroundStyle(.muted)
                 } else if fill {
                     Text(t("Filling it in does not authorize submission.", "Zum Absenden fragt Lukas separat."))

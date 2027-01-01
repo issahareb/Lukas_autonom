@@ -114,26 +114,21 @@ struct BrowserStage: View {
 
     private var bar: some View {
         HStack(spacing: 8) {
-            if browser.session.hasPrefix("cloud-") {
-                Label(browser.view?.site ?? "", systemImage: "globe")
-                    .lineLimit(1).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Button { browser.send(.back) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(t("Previous page", "Vorige Seite"))
-                HStack(spacing: 7) {
-                    Image(systemName: "globe").font(.caption2).foregroundStyle(.muted)
-                    TextField(t("Web address", "Webadresse"), text: Binding { address ?? browser.view?.site ?? "" } set: { address = $0 })
-                        .focused($focus, equals: .address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
-                        .font(.subheadline.weight(.medium))
-                        .onSubmit {
-                            if let wanted = address?.trimmingCharacters(in: .whitespaces), !wanted.isEmpty { browser.send(.open(wanted)) }
-                            address = nil
-                        }
-                        .onChange(of: focus) { _, now in address = now == .address ? browser.view?.url ?? "" : nil }
-                    Button { browser.send(.reload) } label: { Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).frame(width: 34, height: 40) }
-                        .foregroundStyle(.muted).accessibilityLabel(t("Reload page", "Seite neu laden"))
-                }
-                .padding(.leading, 13).padding(.trailing, 3).frame(height: 44).background(Color.sunken, in: .capsule)
+            Button { browser.send(.back) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(t("Previous page", "Vorige Seite"))
+            HStack(spacing: 7) {
+                Image(systemName: "globe").font(.caption2).foregroundStyle(.muted)
+                TextField(t("Web address", "Webadresse"), text: Binding { address ?? browser.view?.site ?? "" } set: { address = $0 })
+                    .focused($focus, equals: .address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
+                    .font(.subheadline.weight(.medium))
+                    .onSubmit {
+                        if let wanted = address?.trimmingCharacters(in: .whitespaces), !wanted.isEmpty { browser.send(.open(wanted)) }
+                        address = nil
+                    }
+                    .onChange(of: focus) { _, now in address = now == .address ? browser.view?.url ?? "" : nil }
+                Button { browser.send(.reload) } label: { Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).frame(width: 34, height: 40) }
+                    .foregroundStyle(.muted).accessibilityLabel(t("Reload page", "Seite neu laden"))
             }
+            .padding(.leading, 13).padding(.trailing, 3).frame(height: 44).background(Color.sunken, in: .capsule)
             Button { finish(true) } label: {
                 if isClosing { ProgressView().tint(.onAction) } else { Text(t("Done", "Fertig")) }
             }
@@ -339,37 +334,5 @@ extension View {
     }
     @ViewBuilder func browserZoom(_ space: Namespace.ID) -> some View {
         if #available(iOS 18, *) { navigationTransition(.zoom(sourceID: "browser", in: space)) } else { self }
-    }
-}
-
-
-/// The server resumes the waiting turn. No synthetic chat message or tool grant.
-struct CloudHandoff: View {
-    let chat: ChatModel
-    let handover: Handover
-    let decide: (Bool) -> Void
-    @State private var browser: BrowserModel?
-    @State private var wheel: Wheel?
-
-    var body: some View {
-        VStack(spacing: 10) {
-            if let browser {
-                BrowserCard(browser: browser, handover: handover, isLive: false) {
-                    wheel = Wheel(browser: browser, handover: handover)
-                }
-            } else { ProgressView() }
-            Button(t("Cancel", "Abbrechen")) { decide(false) }.buttonStyle(.quietWide)
-        }
-        .task(id: wheel != nil) {
-            guard wheel == nil else { return }
-            if browser == nil { browser = BrowserModel(service: chat.service, session: handover.session) }
-            await browser?.watch { .seconds(4) }
-        }
-        .fullScreenCover(item: $wheel) { taken in
-            BrowserStage(wheel: taken) { done in
-                wheel = nil
-                if done { decide(true) }
-            }
-        }
     }
 }

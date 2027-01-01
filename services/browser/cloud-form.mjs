@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { humanCheck } from './live-form.mjs';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 
@@ -43,7 +44,11 @@ export async function cloudForm(launch, allowed, input, configure) {
       return route.abort();
     });
     const first = await page.goto(target.href, { waitUntil:'domcontentloaded', timeout:20000 });
-    if (!first?.ok() || page.url() !== target.href) return refused;
+    // A blocked static read must never trigger the dynamic-form fallback.
+    const verification=async()=>await humanCheck(page) ||
+      !!await page.locator('.cf-turnstile,.g-recaptcha,.h-captcha,iframe[src*="captcha"],iframe[src*="challenges.cloudflare.com"],script[src*="recaptcha"],script[src*="hcaptcha"],script[src*="challenges.cloudflare.com"]').count();
+    if (await verification()) return {...refused,blocked:'verification'};
+    if (!first?.ok() || page.url() !== target.href) return {ok:false};
     const plan = await page.evaluate(() => {
       const candidates = [...document.forms].filter(f => f.method === 'post');
       if (candidates.length !== 1) return null;
@@ -61,7 +66,7 @@ export async function cloudForm(launch, allowed, input, configure) {
         }
         if (!['text','email','tel','url','textarea'].includes(e.type) || !e.name || names.has(e.name) || e.value || e.readOnly) return null;
         const label = (e.labels?.[0]?.innerText || e.getAttribute('aria-label') || e.placeholder || e.name).trim();
-        if (label.length > 200 || e.name.length > 100 || /passwor|kennwort|one-time|otp|pin\b|cvv|cc-|iban|kreditkart|card.?num|secret/i.test([label,e.name,e.autocomplete].join(' '))) return null;
+        if (label.length > 200 || e.name.length > 100 || /passwor|kennwort|one-time|otp|pin\b|cvv|cc-|iban|kreditkart|card.?num|secret|captcha|challenge|turnstile/i.test([label,e.name,e.autocomplete].join(' '))) return null;
         names.add(e.name);
         fields.push({name:e.name,label,type:e.type,required:e.required});
       }
@@ -95,6 +100,7 @@ export async function cloudForm(launch, allowed, input, configure) {
     ]);
     // HTTP acceptance alone cannot establish that an application arrived.
     if (!dispatched || !response || response.request().method()!=='POST') return {ok:false,dispatched};
+    if (await verification()) return {ok:false,dispatched,blocked:'verification'};
     const text = await page.locator('body').innerText({timeout:3000});
     const receipt = response.ok() && page.url()===dest.href && await page.locator('form').count()===0 &&
       /(?:we (?:have )?received your (?:application|message|request)|your (?:application|message|request) (?:has been|was) (?:received|submitted|sent)|(?:bewerbung|nachricht|anfrage) (?:ist (?:bei uns )?eingegangen|wurde (?:erfolgreich )?(?:gesendet|übermittelt|eingereicht)))[.!]/iu.test(text);
