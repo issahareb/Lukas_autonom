@@ -10,9 +10,9 @@ Freie Plätze nach den Zählern gehen zuerst an ungelesene E-Mails, dann an das 
 
 ### Live-Daten
 
-- Personal fragt den authentifizierten Endpunkt `GET /lukas/home/unread-mail` nur bei einem Mail-Hinweis ab. Der private Server liest bei aktiviertem Mailmodul mit dem eingerichteten IMAP-Zugang ausschließlich `STATUS INBOX (UNSEEN)`. Gleichzeitige Aufrufe teilen die laufende Anfrage. Nur positive Werte erscheinen. Die sichtbare Startseite aktualisiert nach etwa zwei Minuten. Ein Tipp erstellt einen Entwurf. Reine MCP-Hinweise und die Cloud-Anmeldeadresse liefern keinen IMAP-Zähler.
+- Personal nutzt vorrangig das verbundene Gmail-Plugin, sonst das konfigurierte IMAP-Postfach. Cloud bietet unter Einstellungen → Plugins → E-Mail-Postfach eine eigene Verbindung pro angemeldetem Konto. Die Google-Anmeldung allein genügt nicht. Die Startseite fragt bei freiem Platz etwa alle zwei Minuten die Anzahl ungelesener Nachrichten im Posteingang ab. Der Cloud-Zähler öffnet die Verwaltung des Postfachs. Die App speichert dort keine Zugangsdaten.
 - Unter Einstellungen → Startseite → Wetter vor Ort kann der Nutzer die iOS-Freigabe anfordern. Die App rundet den Standort auf ein Raster von 0,05 Grad und ruft die aktuellen Bedingungen über Apple WeatherKit ab. Bei sichtbarer Startseite gilt der Wert zehn Minuten. Die Kachel verlinkt die Apple-Wetter-Datenquellen. Ohne Freigabe, Daten oder Quellenkennzeichnung bleibt sie verborgen.
-- Für den Geräteexport der Haupt-App WeatherKit in den App-ID-Funktionen und den App-Diensten bei Apple aktivieren und das Profil aktualisieren. Die Erweiterungen brauchen diese Berechtigung nicht. Keine Standortdaten an den LUKAS-Server senden.
+- WeatherKit ist laut Betreiber aktiviert. Das Distributionsprofil der Haupt-App muss die Berechtigung beim Export enthalten. Die Erweiterungen brauchen diese Berechtigung nicht. Keine Standortdaten an den LUKAS-Server senden.
 
 „Für dich“ zeigt eine Vorschau mit höchstens einer weiteren Kartenkante. Das Menü öffnet bei 44 Prozent der verfügbaren Höhe, wächst beim Hochziehen bis 82 Prozent und scrollt durch alle gelieferten Karten. Der Pfeil, Herunterziehen oder ein Tipp außerhalb schließen es. Die oberste Vorschau erscheint im Menü zuerst.
 

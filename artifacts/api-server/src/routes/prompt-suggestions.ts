@@ -12,7 +12,14 @@ const router = Router();
 
 router.get("/lukas/prompt-suggestions", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  try { res.json(await promptSuggestions(pool, () => db.select().from(mcpServers).orderBy(desc(mcpServers.id)))); }
+  try {
+    const feed = await promptSuggestions(pool, () => db.select().from(mcpServers).orderBy(desc(mcpServers.id)));
+    if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && process.env.LUKAS_API_TOKEN?.trim()) {
+      const connected = await pool.query("SELECT 1 FROM lukas_personal_plugins WHERE id='gmail' AND secret IS NOT NULL").catch(() => null);
+      if (connected?.rows.length) return void res.json({ ...feed, suggestions: [...feed.suggestions, { kind: "gmail", subject: "" }] });
+    }
+    res.json(feed);
+  }
   catch (err) { logger.warn({ err }, "Prompt suggestions not readable"); res.status(503).json({ error: "Prompt suggestions unavailable" }); }
 });
 
@@ -22,6 +29,9 @@ router.get("/lukas/home/unread-mail", async (_req, res) => {
   res.set("Cache-Control", "private, no-store");
   if (!process.env.LUKAS_API_TOKEN?.trim()) return void res.sendStatus(401);
   try {
+    const { marketplace } = await import("../plugins/runtime");
+    const gmail = await marketplace.unreadGmail().catch(() => null);
+    if (gmail !== null) return void res.json({ unread: gmail, source: "gmail" });
     const { homeUnread } = await import("../lib/email");
     res.json({ unread: await homeUnread() });
   } catch {

@@ -17,7 +17,7 @@ export const bundle = (options) => build({
   loader: { ".py": "text" },
   platform: "node", format: "esm", bundle: true, outExtension: { ".js": ".mjs" }, sourcemap: "linked", logLevel: "warning",
   // These load parts of themselves at run time and break inside a bundle.
-  external: ["*.node", "undici", "nodemailer", "pg-native", "zod", "zod/*", "ssh2", "ws", "playwright"],
+  external: ["*.node", "undici", "nodemailer", "imapflow", "pg-native", "zod", "zod/*", "ssh2", "ws", "playwright"],
   plugins: [esbuildPluginPino({ transports: ["pino-pretty"] })],
   banner: { js: `import { createRequire as __req } from "node:module";
 import __path from "node:path";

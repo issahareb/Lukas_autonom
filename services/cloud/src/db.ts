@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
 -- Keys of AI providers that people brought along, encrypted with LUKAS_CLOUD_SECRET (keys.ts).
+CREATE TABLE IF NOT EXISTS home_mailboxes (
+  account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  revision uuid NOT NULL UNIQUE,
+  provider text NOT NULL,
+  sealed text,
+  state_hash text,
+  proof_hash text,
+  session_hash text,
+  expires_at timestamptz,
+  CHECK ((sealed IS NULL) = (expires_at IS NOT NULL))
+);
 CREATE TABLE IF NOT EXISTS own_keys (
   id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, provider text NOT NULL CHECK (provider IN ('openai','anthropic')),
   sealed text NOT NULL, hint text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (account_id, provider));

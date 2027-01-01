@@ -91,6 +91,7 @@ public final class LukasCloud: Sendable {
         /// Questions left without signing in. nil: not a guest.
         public var guest: Int?
         /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
+        public var mailbox: UUID?
         public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
     }
@@ -309,6 +310,32 @@ public final class LukasCloud: Sendable {
 
     /// For somebody who already has an account.
     public func redeem(invite code: String) async throws { _ = try await line.call("POST", "/cloud/invite", body: ["code": code]) }
+
+    public struct Mailbox: Decodable, Sendable {
+        public let provider: String?
+        public let choices: [String]
+    }
+    public struct GmailGrant: Decodable, Sendable {
+        public let url: URL
+        public let state: String
+        public let verifier: String
+    }
+    public func mailbox() async throws -> Mailbox { try await line.get("/cloud/mailbox") }
+    public func startGmail() async throws -> GmailGrant {
+        try ServerLine.decoded(GmailGrant.self, await line.call("POST", "/cloud/mailbox/gmail", body: [:]))
+    }
+    public func finishGmail(_ grant: GmailGrant, code: String) async throws -> Mailbox {
+        try ServerLine.decoded(Mailbox.self, await line.call("POST", "/cloud/mailbox/gmail/finish",
+            body: ["state": grant.state, "verifier": grant.verifier, "code": code]))
+    }
+    public func connectIMAP(_ provider: String, user: String, password: String) async throws -> Mailbox {
+        guard line.request("PUT", "/cloud/mailbox/imap").url?.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        return try ServerLine.decoded(Mailbox.self, await line.call("PUT", "/cloud/mailbox/imap",
+            body: ["provider": provider, "user": user, "password": password]))
+    }
+    public func disconnectMailbox() async throws -> Mailbox {
+        try ServerLine.decoded(Mailbox.self, await line.call("DELETE", "/cloud/mailbox"))
+    }
 
     // MARK: Keys of one's own
 

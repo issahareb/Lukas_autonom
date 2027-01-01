@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { mailboxRoutes, gmailReturn } from "./mailbox";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -149,6 +150,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   // --- From here on somebody is signed in -------------------------------------------------------
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
+  app.get("/api/plugins/google/callback", limit(60, MINUTE, "gmail-callback"), gmailReturn);
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
     if (!token || !account) throw new Declined(401, say(req).signIn);
@@ -156,6 +158,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next();
   });
   const who = (req: Request) => (req as Signed).account;
+
+  mailboxRoutes(app, pool, config.secret, who, bearer, limit(30, MINUTE, "mailbox"), limit(8, 10 * MINUTE, "mail-connect"));
 
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
@@ -174,12 +178,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get("/api/cloud/account", async (req, res) => {
     const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
-    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
-      `SELECT name, email, profile, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
+    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; mailbox: string | null; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
+      `SELECT name, email, profile, (SELECT revision FROM home_mailboxes WHERE account_id=$1 AND sealed IS NOT NULL) AS mailbox, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+      mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);

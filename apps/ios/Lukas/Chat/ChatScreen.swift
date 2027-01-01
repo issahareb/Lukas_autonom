@@ -354,7 +354,14 @@ private struct EmptyChat: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @State private var managesMail = false
+    @State private var gmailPlugin = false
+    @State private var mailRevision: UUID?
     @State private var unreadMail: Int?
+    private struct MailIdentity: Equatable {
+        let server: ObjectIdentifier
+        let revision: UUID?
+    }
     @State private var mailOwner: ObjectIdentifier?
     @State private var projects = false
     @State private var countersVisible = true
@@ -389,13 +396,17 @@ private struct EmptyChat: View {
     }
 
     private var mailbox: HTTPLukas? {
-        guard !app.isHosted, !app.isDemo, !app.isSignedOut, !app.isLocked,
-              app.hints.contains(where: { $0.kind == "mail" }) else { return nil }
+        guard !app.isDemo, !app.isSignedOut, !app.isLocked else { return nil }
+        if app.isHosted {
+            guard app.account?.isLoose == false, app.account?.guest == nil,
+                  app.account?.mailbox != nil else { return nil }
+        } else if !app.hints.contains(where: { $0.kind == "mail" || $0.kind == "gmail" }) { return nil }
         return app.service as? HTTPLukas
     }
 
     private var mailCount: Int? {
         guard availableSlots > 0, let mailbox, mailOwner == ObjectIdentifier(mailbox) else { return nil }
+        guard mailRevision == app.account?.mailbox else { return nil }
         return unreadMail
     }
 
@@ -412,7 +423,7 @@ private struct EmptyChat: View {
     private var attention: BentoAttention {
         let visible = phase == .active && app.chat === chat && app.tab == .chat && app.voice == nil &&
             !app.showsChats && app.chatsPull == nil && !app.showsTools && !app.isArriving &&
-            !app.isLocked && app.brain.entry == nil && !projects && !app.showsSuggestions && menu == .closed
+            !app.isLocked && app.brain.entry == nil && !projects && !managesMail && !app.showsSuggestions && menu == .closed
         return BentoAttention(active: visible, seesTiles: countersVisible && !isWriting,
                               jobs: jobs, decisions: decisions,
                               working: app.goals?.isWorking == true || app.conversations?.isWorking == true)
@@ -456,7 +467,7 @@ private struct EmptyChat: View {
         .animation(still ? nil : .smooth(duration: 0.31), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
-        .task(id: mayRefresh ? mailbox.map { ObjectIdentifier($0) } : nil) {
+        .task(id: mayRefresh ? mailbox.map { MailIdentity(server: ObjectIdentifier($0), revision: app.account?.mailbox) } : nil) {
             guard mayRefresh, let server = mailbox else {
                 if mailbox == nil || phase != .active { unreadMail = nil }
                 return
@@ -465,10 +476,14 @@ private struct EmptyChat: View {
                 // Debounce transient appearances, navigation and keyboard changes.
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 guard mayRefresh, mailbox === server else { return }
-                let count = try? await server.homeUnreadMail()
+                let revision = app.account?.mailbox
+                let reply = try? await server.homeUnreadMail(cloud: app.isHosted)
                 guard !Task.isCancelled, mayRefresh, mailbox === server else { return }
                 mailOwner = ObjectIdentifier(server)
-                unreadMail = count
+                guard revision == app.account?.mailbox else { return }
+                mailRevision = revision
+                gmailPlugin = reply?.gmail == true
+                unreadMail = reply?.count
                 do { try await Task.sleep(for: .seconds(120)) } catch { return }
             }
         }
@@ -511,6 +526,14 @@ private struct EmptyChat: View {
                   app.startCards.contains(where: { $0.id == card.id && $0.text == card.text }) else { return }
             take(card)
         }) { suggestionSheet }
+        .sheet(isPresented: $managesMail) {
+            if let cloud = app.cloud {
+                NavigationStack {
+                    CloudMailboxView(cloud: cloud)
+                        .toolbar { Button(t("Done", "Fertig")) { managesMail = false } }
+                }.environment(app)
+            }
+        }
         .sheet(isPresented: $projects) {
             if let cloud = app.cloud, canBrowseProjects {
                 DeskLibrary(cloud: cloud, initial: "projects", query: "", close: { projects = false })
@@ -636,6 +659,8 @@ private struct EmptyChat: View {
             }
             if let count = mailCount {
                 Button {
+                    if app.isHosted { managesMail = true; return }
+                    if gmailPlugin { app.open(.plugins); return }
                     chat.draft = t("Summarize my unread emails. Do not send anything.",
                                    "Fasse meine ungelesenen E-Mails zusammen. Sende nichts.")
                 } label: {
@@ -643,7 +668,7 @@ private struct EmptyChat: View {
                                count: count, symbol: "envelope", dark: pending == 0, height: height)
                 }
                 .disabled(!chat.draft.isEmpty || !chat.pending.isEmpty || chat.isUploading)
-                .accessibilityHint(t("Prepare a draft", "Entwurf vorbereiten"))
+                .accessibilityHint(app.isHosted || gmailPlugin ? t("Manage connection", "Verbindung verwalten") : t("Prepare a draft", "Entwurf vorbereiten"))
                 .accessibilityIdentifier("bento-unread")
             }
             if let reading = localReading {

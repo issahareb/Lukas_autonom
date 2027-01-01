@@ -17,6 +17,16 @@ struct SettingsView: View {
                 if app.isDemo { Section { DemoNote() }.plainRow() }
                 if !app.isDemo && !app.isSignedOut && (!app.isHosted || app.account?.guest == nil) {
                     HomeWeatherSection()
+                    if let cloud = app.cloud, app.account?.isLoose == false {
+                        Section(t("Plugins", "Plugins")) {
+                            NavigationLink {
+                                CloudMailboxView(cloud: cloud)
+                            } label: {
+                                Label(t("Mailbox", "E-Mail-Postfach"), systemImage: "envelope.fill")
+                                    .foregroundStyle(.ink).tint(.blue)
+                            }
+                        }
+                    }
                 }
                 Group {
                     Section {

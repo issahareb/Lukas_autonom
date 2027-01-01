@@ -393,3 +393,12 @@ Withdrawal cannot recall work already sent to processors. Logging out alone leav
 Independently verify service agreements, subprocessors, retention and deletion before launch.
 The JSON account export lists attachment metadata, not attachment bytes or a computer image.
 Do not start a store deployment with the environment of the internal invitation tests.
+
+## Home mailbox
+
+The iPhone settings page under Plugins connects one inbox per signed-in, non-guest account. Cloud never imports Personal credentials. The account response carries a mailbox revision only. Disconnect removes the encrypted connection and any pending handoff. Account deletion cascades to the mailbox. To withdraw provider consent as well, remove the grant or app password at the provider.
+
+- Configure the existing `LUKAS_CLOUD_SECRET` to enable encrypted storage. IMAP uses TLS on port 993 and fixed provider hosts for iCloud, Yahoo, Fastmail, GMX and WEB.DE. The phone supplies an app password at connection time only.
+- Gmail uses the Gmail plugin provider with a separate web OAuth registration. Set `LUKAS_CLOUD_GMAIL_CLIENT`, `LUKAS_CLOUD_GMAIL_SECRET` and `LUKAS_CLOUD_GMAIL_ORIGIN` (public HTTPS origin of Cloud, no path). Enable the Gmail API and register the exact redirect `<origin>/api/plugins/google/callback`. Exclude callback query strings and request bodies from logs. The iOS Google sign-in client does not grant mail access.
+- The callback returns to the phone. The original signed-in session must finish the one-use PKCE exchange within ten minutes. The Gmail plugin requests only `gmail.metadata` and reads `messagesUnread` for INBOX. IMAP uses only STATUS UNSEEN. No message bodies or subjects are returned or fed to a model.
+- The app shows available providers from GET /api/cloud/mailbox. A missing Gmail registration hides Gmail. A failed provider, an absent connection or a zero count leaves the slot to other home content.
