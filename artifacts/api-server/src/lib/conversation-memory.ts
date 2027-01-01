@@ -7,12 +7,9 @@ import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
 import { operatorName } from "./operator";
 
-/*
- * The canonical chat history is in the messages table, and each page of the conversation is also
- * stored as a low-weighted conversation reminder so that Lukas can semantically retrieve old
- * formulations across thread/provider boundaries. IMPORTANT: Models do not possess this merit.
- * GPT/Claude/Gemini are interchangeable computing cores; the persistent memory belongs to Lukas.
- */
+// Canonical dashboard messages stay in chat history. Only index significant
+// evidence separately, with the original speaker and channel, never as a fact.
+import { durableFact, memoryIntent } from "@workspace/lukas-core/agent/memory-intent";
 export const CONVERSATION_CATEGORY = "conversation";
 export type ConversationSource = "dashboard" | "whatsapp" | "voice";
 export type ConversationRole = "user" | "assistant";
@@ -53,8 +50,11 @@ export async function rememberConversationMessage(
   if (!privateKnowledgeAllowed()) return;
   const text = cleanKnowledge(content.trim());
   if (!text) return;
-  // Lukas’s own answers remain in it — they always carry content.
-  if (role === "user" && !isWorthRemembering(text)) return;
+  if (!isWorthRemembering(text) || !durableFact(text) || memoryIntent(text) === "declined") return;
+  // A dashboard user's turn is already searchable in messages. Keep independent
+  // voice/WhatsApp evidence and explicit corrections, not generated chatter.
+  if (role === "user" && source === "dashboard") return;
+  if (role === "assistant" && !/^(?:korrektur|correction)\b/i.test(text)) return;
   try {
     const prefix = role === "user" ? operatorName() : "Lukas";
     await db.insert(memoriesTable).values({

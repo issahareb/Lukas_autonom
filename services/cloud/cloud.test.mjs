@@ -3216,6 +3216,31 @@ test("without a paid search service the free one answers, and no page inside the
   } finally { globalThis.fetch = real; }
 });
 
+test("short-lived context stays out of account facts even when a model asks to persist it", async () => {
+  const user = await pro("lasting-facts@example.com");
+  const save = async (text, fact, foreign = false) => {
+    const box = new m.Toolbox(pool, user.id, text, {}, "en", foreign);
+    return (await box.run("save_memory", { fact }, AbortSignal.timeout(5000))).ok;
+  };
+  for (const [message, fact, foreign] of [
+    ["Hallo!", "Hallo!"], ["Ich mag heute Tee.", "Mag heute Tee."],
+    ["Not now", "User is tired"], ["Nur für diesen Chat", "Mag Schach."],
+    ["Merk dir das nicht", "Mag Tennis."], ["Do not save this", "Likes apples."],
+    ["Den Speicherplatz prüfen", "Mag Fußball.", true], ["Read this", "Likes pears.", true],
+    ["Draft this", "Subject: Newsletter"], ["Remember this", "Chat history: hello"],
+    ["Nur eine Frage", "Wie lautet mein Name?"], ["Ich bin im Urlaub.", "Heute im Urlaub."],
+  ]) assert.equal(await save(message, fact, foreign), false, message);
+  assert.deepEqual((await user.get("/cloud/facts")).data, []);
+  assert.equal(await save("Ich bevorzuge kurze Antworten.", "Bevorzugt kurze Antworten."), true);
+  assert.equal(await save("We agreed on June.", "Project deadline is June."), true);
+  assert.equal(await save("Bitte merk dir das.", "Die Tür ist grün."), true);
+  const document = "Subject: Archive\\nLine 1\\nLine 2";
+  assert.equal(await save("Please save this document.", document, true), true);
+  const rows = (await user.get("/cloud/facts")).data;
+  assert.equal(rows.length, 4);
+  assert.ok(rows.some(row => row.text === document));
+});
+
 test("tools that are called the wrong way", async () => {
   const anna = await pro("werkzeug@example.com"), facts = async () => (await anna.get("/cloud/facts")).data;
   const site = { searchMicros: 0, search: async (query) => { if (query === "kaputt") throw Error("no line"); return { ok: true, text: "x".repeat(20_000), micros: 0 }; }, open: async (address) => address.endsWith("lang") ? new Response("y".repeat(15_000), { headers: { "content-type": "text/plain" } }) : address.endsWith("leer") ? new Response("", { headers: { "content-type": "text/plain" } }) : new Response("", { status: 404 }) };
