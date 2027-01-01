@@ -4,17 +4,14 @@ import SwiftUI
 
 /// What opens from the tool menu. Some are pages of the app, the others are pages of the own Lukas server.
 enum Tool: String, CaseIterable, Identifiable {
-    case inbox, studio, plugins, code, agents, phone, knowledge, numbers, wallet, memory, lukas, settings
+    case skills, inbox, knowledge, phone, studio, code, agents, plugins, numbers, wallet, lukas, settings, memory
     var id: Self { self }
 
-    /// The hosted Lukas has no studio, no phone and nothing that waits for a yes.
-    @MainActor static func offered(_ app: AppState) -> [Tool] {
-        app.isHosted ? [.memory, .lukas, .settings] : allCases.filter { $0 != .memory }
-    }
-
-    /// nil: the server has the page.
-    var page: AppState.Tab? {
+    /// The personal server exposes its real draft review screen at /skills.
+    /// The hosted account uses the same native list as the existing account link.
+    func page(hosted: Bool) -> AppState.Tab? {
         switch self {
+        case .skills: hosted ? .skills : nil
         case .inbox: .inbox
         case .memory: .memory
         case .lukas: .lukas
@@ -26,6 +23,7 @@ enum Tool: String, CaseIterable, Identifiable {
     /// Where the page lies in the dashboard.
     var path: String {
         switch self {
+        case .skills: "/skills"
         case .studio: "/studio"
         case .plugins: "/plugins"
         case .code: "/development"
@@ -40,6 +38,7 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .skills: "Skills"
         case .inbox: t("Inbox", "Posteingang")
         case .studio: t("Studio", "Studio")
         case .plugins: t("Plugins", "Plugins")
@@ -57,6 +56,7 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .skills: "graduationcap"
         case .inbox: "tray"
         case .studio: "wand.and.stars"
         case .plugins: "puzzlepiece.extension"
@@ -75,6 +75,7 @@ enum Tool: String, CaseIterable, Identifiable {
     /// One sentence for the demo, which has no server to show the page of.
     var about: String {
         switch self {
+        case .skills: t("Review drafts, try out workflows and manage your skills.", "Entwürfe prüfen, Abläufe ausprobieren und deine Skills verwalten.")
         case .studio: t("Pictures, videos and whole campaigns. Connect Higgsfield or Kling, and Lukas works with them.", "Bilder, Videos und ganze Kampagnen. Verbinde Higgsfield oder Kling, dann arbeitet Lukas damit.")
         case .plugins: t("Mail, calendar, photo and video, shops and more, sorted by what they are for.", "Mail, Kalender, Foto und Video, Shops und mehr, sortiert nach Zweck.")
         case .code: t("Lukas’ workplace for code: repositories, changes and tests.", "Lukas’ Arbeitsplatz für Code: Projekte, Änderungen und Tests.")
@@ -88,42 +89,85 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 }
 
-/// The tools as a calm grid on glass. It grows out of the bar.
+/// Keep the first actions within one tap, including on narrow screens with larger text.
 struct ToolMenu: View {
     @Environment(AppState.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var isIn = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
     var body: some View {
-        let tools = Tool.offered(app)
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: min(4, tools.count)), spacing: 8) {
-            ForEach(Array(tools.enumerated()), id: \.element) { number, tool in
-                button(tool)
-                    .opacity(isIn ? 1 : 0).offset(y: isIn || still ? 0 : 18)
-                    .animation(still ? nil : .smooth(duration: 0.32).delay(0.018 * Double(number)), value: isIn)
+        ViewThatFits(in: .vertical) {
+            sections.fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                sections
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 16)
+        .frame(maxWidth: 460)
         .glassTile(.rect(cornerRadius: 32, style: .continuous))
         .padding(.horizontal, 12)
-        .onAppear { isIn = true }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("tools")
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tools")
+        .accessibilityAction(.escape) { app.showsTools = false }
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if app.isHosted {
+                // Same eligibility as AccountSections. Never load a server page for a cloud user.
+                if app.account?.isLoose == false {
+                    group([.skills, .memory, .lukas, .settings])
+                } else {
+                    group([.memory, .lukas, .settings], singleColumn: true)
+                }
+            } else {
+                group([.skills, .inbox, .knowledge, .phone], title: t("Quick access", "Schnellzugriff"))
+                group([.studio, .code, .agents, .plugins], title: t("Create", "Erstellen"))
+                group([.numbers, .wallet, .lukas, .settings], title: t("Manage", "Verwalten"))
+            }
+        }
+    }
+
+    private func group(_ tools: [Tool], title: String? = nil, singleColumn: Bool = false) -> some View {
+        let compact = singleColumn || typeSize.isAccessibilitySize
+        let columns = compact ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: max(146, minimumWidth)), spacing: 8)]
+        return VStack(alignment: .leading, spacing: 7) {
+            if let title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.muted)
+                    .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(tools) { tool in button(tool) }
+            }
+        }
     }
 
     private func button(_ tool: Tool) -> some View {
         let isOpen = app.isOpen(tool), count = tool == .inbox ? app.waiting : 0
         return Button { app.open(tool) } label: {
-            VStack(spacing: 7) {
-                Image(systemName: tool.symbol).font(.system(size: 20, weight: .medium))
-                    .frame(width: 50, height: 50)
+            HStack(spacing: 9) {
+                Image(systemName: tool.symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(isOpen ? Color.onGlow : .glowText)
+                    .frame(width: 29, height: 32)
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 { CountBadge(count: count).offset(x: 6, y: -4) }
+                    }
+                Text(tool.title)
+                    .font(.subheadline.weight(isOpen ? .bold : .medium))
                     .foregroundStyle(isOpen ? Color.onGlow : .ink)
-                    .background(isOpen ? Color.glow : .card.opacity(0.7), in: .circle)
-                    .overlay(alignment: .topTrailing) { if count > 0 { CountBadge(count: count).offset(x: 5, y: -3) } }
-                Text(tool.title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(.ink).frame(maxWidth: .infinity).padding(.vertical, 6).contentShape(.rect)
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(isOpen ? Color.glow : .card.opacity(0.65), in: .rect(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .buttonStyle(.plain)
         .accessibilityLabel(tool.title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier("tool-\(tool.rawValue)")
         .accessibilityShowsLargeContentViewer { Label(tool.title, systemImage: tool.symbol) }

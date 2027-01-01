@@ -15,7 +15,7 @@ final class AppState {
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
-        case chat, goals, inbox, memory, lukas, settings, web
+        case chat, goals, inbox, memory, skills, lukas, settings, web
         /// Where the page lies: home, goals, tools.
         var place: Int { switch self { case .chat: 0; case .goals: 1; default: 2 } }
     }
@@ -529,10 +529,11 @@ final class AppState {
     }
 
     func open(_ tool: Tool) {
-        if let page = tool.page { tab = page } else { webTool = tool; tab = .web }
+        if tool == .skills && isHosted && account?.isLoose != false { return }
+        if let page = tool.page(hosted: isHosted) { tab = page } else { webTool = tool; tab = .web }
     }
     /// Whether this tool is the open page.
-    func isOpen(_ tool: Tool) -> Bool { tool.page.map { $0 == tab } ?? (tab == .web && webTool == tool) }
+    func isOpen(_ tool: Tool) -> Bool { tool.page(hosted: isHosted).map { $0 == tab } ?? (tab == .web && webTool == tool) }
     /// What waits behind the tool menu.
     var waiting: Int { isHosted ? 0 : inbox?.count ?? 0 }
 

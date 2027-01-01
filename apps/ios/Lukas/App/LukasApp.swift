@@ -100,7 +100,7 @@ struct Pages: View {
                     page(tab)
                         // Two tools share one place. There the new one comes up over the old one.
                         .offset(x: still ? 0 : away * width).opacity(isOpen || (away != 0 && !still) ? 1 : 0)
-                        .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats)
+                        .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats || app.showsTools)
                 }
             }
             .modifier(BesideChats(width: width))
@@ -148,6 +148,18 @@ struct Pages: View {
         case .goals: if app.isHosted { MemoryView(part: .jobs) } else { GoalsView() }
         case .inbox: InboxView()
         case .memory: MemoryView(part: .facts)
+        case .skills:
+            // Reopen with fresh skills after edits in the account screen. Never retain
+            // another account's list or a review dialog behind the chat.
+            if (app.tab == .skills || shown == .skills), let cloud = app.cloud,
+               let account = app.account, !account.isLoose {
+                NavigationStack {
+                    LearnedSkills(cloud: cloud)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .floatingBottom {}
+                }
+                .id(account.id)
+            }
         case .lukas: HomeView()
         case .settings: SettingsView()
         case .web: ServerPage()

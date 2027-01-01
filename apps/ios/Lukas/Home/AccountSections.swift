@@ -160,7 +160,7 @@ struct ExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
-private struct LearnedSkills: View {
+struct LearnedSkills: View {
     @Environment(AppState.self) private var app
     @State private var approveAutomatic: LukasCloud.Skill?
     @State private var showApproval = false
