@@ -198,7 +198,11 @@ export async function executeLukasTool(
   if (name==="skill_lesen" && ctx.ownerDashboard && ctx.conversationId && ctx.conversationId>0) {
     const { readSkill } = await import("./skills");
     const catalog = withPolicyHint(LUKAS_TOOLS).flatMap(t=>t.type==="function" && commandAvailable(t.function.name) ? [t.function.name] : []);
-    return readSkill(input.name,{conversation:ctx.conversationId,catalog});
+    const conversation = ctx.conversationId;
+    return readSkill(input.name, async skill => {
+      const { describeSkill } = await import("./skill-runtime");
+      return describeSkill(skill, conversation, catalog);
+    });
   }
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (needsActionLedger(name)) {
