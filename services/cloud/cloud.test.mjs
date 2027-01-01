@@ -3434,6 +3434,35 @@ async function exercise(owner, rating = true) {
   const save = (offer,more={}) => owner.ask("POST",learnPath+"/save",{action:"save-private",message,proof:offer.proof,note:"PRIVATE_NOTE",...more});
   return {start,message,suggest,save,chat,add,correction};
 }
+test("routines use unrated answers, respect ownership and restart after rejection", async () => {
+  const a = await signIn("routines-a@example.org"), b = await signIn("routines-b@example.org");
+  const source = await exercise(a);
+  provider.script = [say(JSON.stringify(lesson(source.start)))];
+  const saved = (await source.save((await source.suggest()).data.offer)).data;
+  const uses = async actor => (await actor.get(learnPath + "/routines")).data;
+  async function record(actor, days, rating = null) {
+    const { message } = await exercise(actor, rating);
+    await pool.query("UPDATE messages SET created_at=now()-make_interval(days=>$1) WHERE id=$2", [days, message]);
+    await pool.query("INSERT INTO skill_uses(message,skill) VALUES($1,$2)", [message, saved.id]);
+  }
+  await record(a, 70);
+  await record(a, 21);
+  await record(b, 18);
+  assert.deepEqual(await uses(a), []);
+  assert.deepEqual(await uses(b), []);
+  await record(a, 14);
+  const [routine] = await uses(a);
+  assert.deepEqual(Object.keys(routine).sort(), ["id","revision","title","uses"]);
+  assert.equal(routine.id, saved.id);
+  assert.equal(routine.uses.length, 2);
+  assert.equal((await a.get(learnPath)).data[0].confirmed, 0);
+  await record(a, 10, false);
+  await record(a, 7);
+  assert.deepEqual(await uses(a), []);
+  await record(a, 0);
+  assert.equal((await uses(a))[0].uses.length, 2);
+});
+
 test("skills: unknown work, recovery, ordered repeats, no implicit save or permission", async () => {
   const a=await signIn("skills-a@example.org"), b=await signIn("skills-b@example.org"), run=await exercise(a);
   provider.calls.length=0;

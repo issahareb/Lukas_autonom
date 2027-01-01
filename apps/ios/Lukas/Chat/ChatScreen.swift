@@ -157,6 +157,10 @@ struct ConversationView: View {
         .task { await chat.load() }
         .task { if !app.isHosted { await chat.readHelpers() } }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        .onChange(of: chat.turn == nil) { _, finished in
+            if finished && chat.messages.last?.role == .assistant { app.updateRoutines() }
+        }
+        .onChange(of: chat.ratings) { _, _ in app.updateRoutines() }
         .onPreferenceChange(SkillOccupiesChat.self) { skillOccupiesChat = $0 }
         .onPreferenceChange(TestingSkill.self) { testingSkill = $0 }
         .modifier(ChatReviewPrompt(chat: chat, quiet: reviewIsQuiet, waitingOnSkill: testingSkill))

@@ -43,6 +43,9 @@ struct LukasApp: App {
                     guard !Task.isCancelled else { return }
                     await app.syncIcon()
                 }
+                .task(id: phase == .active ? app.readyRoutine : nil) {
+                    if phase == .active, let tap = app.readyRoutine { await SkillReturn.open(tap) }
+                }
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
