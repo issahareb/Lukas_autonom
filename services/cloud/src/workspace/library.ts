@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { MAX_FACTS } from "../fact-limit";
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { changed,line,uuid,number,Rejected,type Data } from "./rooms";
@@ -64,7 +63,7 @@ export async function libraryAction(db:PoolClient,a:string,b:Data,owner:boolean)
       await db.query("DELETE FROM desk_feed WHERE id=$1",[uuid(b.id)]);return;
     case "restoreFact":
       changed((await db.query(`WITH saved AS (DELETE FROM desk_archive WHERE id=$1 AND person=$2 AND archived>=now()-interval '30 days' RETURNING text)
-        INSERT INTO facts(account_id,text) SELECT $2,text FROM saved WHERE (SELECT count(*) FROM facts WHERE account_id=$2)<$3`,[uuid(b.id),a,MAX_FACTS])).rowCount);
+        INSERT INTO facts(account_id,text) SELECT $2,text FROM saved`,[uuid(b.id),a])).rowCount);
       await db.query("UPDATE desk_options SET upkeep=false WHERE person=$1",[a]);return;
     case "forgetFact":
       changed((await db.query("DELETE FROM desk_archive WHERE id=$1 AND person=$2",[uuid(b.id),a])).rowCount);return;

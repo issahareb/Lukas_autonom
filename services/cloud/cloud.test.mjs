@@ -168,7 +168,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -1154,7 +1154,14 @@ test("with many memories only the fitting ones stand in front of the model", asy
   assert.ok(seen.includes("Balu") && seen.includes("Notiz Nummer 200") && !seen.includes("Notiz Nummer 50\\n") && /weitere findest du/.test(seen));
   assert.match(events.find((event) => event.step?.tool === "search_memory").step.result, /Balu/);
   await pool.query("INSERT INTO facts(account_id,text) SELECT $1, 'Mehr ' || i FROM generate_series(1,9799) i", [anna.id]);
-  assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["Eins davon", "Zwei davon"] })).data.saved, 1, "10,000 is the end");
+  assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["Eins davon", "Zwei davon"] })).data.saved, 2, "the account grows past 10,000");
+  assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["drei davon", "ZWEI DAVON"] })).data.saved, 1);
+  const first = (await anna.get("/cloud/facts?limit=2")).data;
+  assert.deepEqual(first.map(row => row.text), ["drei davon", "Zwei davon"]);
+  await anna.ask("DELETE", "/cloud/facts/" + first[1].id);
+  await m.remember(pool, anna.id, ["Newer"]);
+  assert.equal((await anna.get("/cloud/facts?limit=1&before=" + first[1].id)).data[0].text, "Eins davon");
+  for (const query of ["limit=0", "before=bad", "limit=-1"]) assert.equal((await anna.get("/cloud/facts?" + query)).status, 400);
 });
 
 const month = async (who) => (await who.get("/lukas/limits")).data.plan;
@@ -3043,7 +3050,9 @@ test("tools that are called the wrong way", async () => {
   assert.deepEqual([long.length, long.slice(-6)], [14_006, "\n[...]"]);
   assert.deepEqual((await use("fetch_url", { url: "https://b.example/leer" })).ok, false, "after foreign text only known addresses");
   // What fits best comes first.
-  assert.deepEqual(m.related([{ id: 1, text: "Tee" }, { id: 2, text: "Anna trinkt Kaffee" }, { id: 3, text: "Anna trinkt Kaffee mit Milch" }], "Milch, Kaffee, Anna").map((fact) => fact.id), [3, 2]);
+  await m.remember(pool, anna.id, ["Tee", "Anna trinkt Kaffee", "Anna trinkt Kaffee mit Milch"]);
+  assert.deepEqual((await m.searchMemory(pool, anna.id, "Milch, Kaffee, Anna", { remaining: 512 })).map(f => f.text),
+    ["Anna trinkt Kaffee mit Milch", "Anna trinkt Kaffee"]);
 });
 
 test("the computer: long output, a full disk, too many files, and nothing without budget", async () => {
@@ -4520,4 +4529,57 @@ test("video model follows operator configuration, rejects unknown routes and hon
   const disabled = new m.Chats(pool,{...config,videoModel:"unreviewed:model"},{},jobs);
   assert.equal(disabled.videoTarget(),undefined);
   assert.equal(disabled.videoTarget("anthropic").spec,"anthropic:claude-haiku-5-5");
+});
+
+test("recall across languages, owners, old archives and a failed encoder", async () => {
+  const a = await signIn("recall-a@example.com"), b = await signIn("recall-b@example.com");
+  const bits = "01".repeat(192), encode = async () => [bits], offline = async () => { throw Error("offline"); };
+  const lookup = (query, encoder = offline) => m.searchMemory(pool, a.id, query, { remaining: 1024 }, encoder);
+  await pool.query("INSERT INTO facts(account_id,text,memory_bits) VALUES ($1,'Reise ans Meer',$3),($2,'Private Notiz',$3)", [a.id, b.id, bits]);
+  await m.remember(pool, a.id, ["Meine Mutter heißt Fatima.", "Wichtig für Atlas", "Atlas ist blau"]);
+  await pool.query("INSERT INTO facts(account_id,text) SELECT $1,'Ablage ' || i FROM generate_series(1,1100) i", [a.id]);
+  assert.deepEqual((await lookup("beach trip", encode)).map(f => f.text), ["Reise ans Meer"]);
+  assert.deepEqual(await lookup("beach trip"), []);
+  for (const q of ["Wie heißt meine Mama?", "my mother"]) assert.equal((await lookup(q))[0].text, "Meine Mutter heißt Fatima.");
+  assert.equal((await lookup("Atlas"))[0].text, "Wichtig für Atlas");
+  await pool.query("UPDATE facts SET text='Andere Pläne' WHERE account_id=$1 AND text='Reise ans Meer'", [a.id]);
+  assert.deepEqual(await lookup("beach trip", encode), [], "the old vector is invalidated on edit");
+  const added = await Promise.all(["Doppelt", "doppelt"].map(text => m.remember(pool, a.id, [text])));
+  assert.equal(added[0] + added[1], 1);
+  const [fact] = await lookup("Mama");
+  await a.ask("DELETE", "/cloud/facts/" + fact.id);
+  assert.deepEqual(await lookup("mother"), []);
+});
+
+test("context adapts to the question, available plan and history; tools share a finite allowance", async () => {
+  const base = { saving: false, free: false, hard: false, history: 0, background: false };
+  const budget = (extra = {}) => m.recallBudget("Meine Projekte", { ...base, ...extra });
+  assert.ok(budget({ hard: true }).prompt > budget().prompt);
+  assert.ok(budget({ saving: true }).prompt < budget().prompt);
+  assert.ok(budget({ history: 80000 }).prompt < budget().prompt);
+  assert.ok(budget({ hard: true, free: true }).prompt < budget({ hard: true }).prompt);
+  const a = await signIn("recall-budget@example.com");
+  await m.remember(pool, a.id, Array.from({ length: 160 }, (_, i) => "Komet " + i + " " + "ü".repeat(60)));
+  const limits = budget({ saving: true }), total = limits.prompt + limits.remaining;
+  const { facts, more } = await m.recall(pool, a.id, "Komet", limits, { ...base, saving: true });
+  assert.ok(facts.length > 0 && more);
+  const after = await Promise.all(Array.from({ length: 3 }, () => m.searchMemory(pool, a.id, "Komet", limits)));
+  const used = [...facts, ...after.flat()].reduce((sum, fact) => sum + Math.ceil(Buffer.byteLength(JSON.stringify("- [" + fact.id + "] " + fact.text + "\n")) / 2), 0);
+  assert.equal(used + limits.remaining, total);
+  assert.ok(limits.remaining >= 0);
+});
+
+test("late background encoding cannot restore a forgotten memory", async () => {
+  const a = await signIn("recall-race@example.com");
+  // Move our synthetic row to the front of the pending queue without touching other accounts.
+  await pool.query("INSERT INTO facts(id,account_id,text) VALUES(-20,$1,'Forget during inference')", [a.id]);
+  let called = false;
+  await m.indexMemories(pool, async texts => {
+    called = true;
+    assert.ok(texts.includes("Forget during inference"));
+    await pool.query("DELETE FROM facts WHERE account_id=$1 AND id=-20", [a.id]);
+    return texts.map(() => "1".repeat(384));
+  });
+  assert.ok(called);
+  assert.equal((await pool.query("SELECT id FROM facts WHERE account_id=$1", [a.id])).rowCount, 0);
 });

@@ -3,6 +3,7 @@
 import { phoneSchema } from "./phone-requests";
 import pg from "pg";
 import { workspaceSchema } from "./workspace/schema";
+import { memorySchema } from "./memory-schema";
 import { communitySchema } from "./community-schema";
 import { pooling } from "./portfolio";
 
@@ -108,9 +109,10 @@ CREATE TABLE IF NOT EXISTS learning_drafts (
   proof uuid UNIQUE NOT NULL, fingerprint text NOT NULL, draft jsonb, expires_at timestamptz NOT NULL,
   PRIMARY KEY(account_id,message));
 CREATE TABLE IF NOT EXISTS facts (
-  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  id bigserial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
+${memorySchema}
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
@@ -224,15 +226,20 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
   const pool = new pg.Pool({ connectionString, max: 10, options: "-c search_path=cloud" });
   // An idle connection that breaks must not end the process.
   pool.on("error", () => undefined);
-  await inTransaction(pool, async (client) => {
-    // Two starting instances must not create the same table at once.
-    await client.query("SELECT pg_advisory_xact_lock(726513901)");
-    await client.query(SCHEMA);
-    await client.query(phoneSchema);
-    pooling();
-    await client.query(communitySchema);
-    await client.query(workspaceSchema);
-  });
+  try {
+    await inTransaction(pool, async (client) => {
+      // Two starting instances must not create the same table at once.
+      await client.query("SELECT pg_advisory_xact_lock(726513901)");
+      await client.query(SCHEMA);
+      await client.query(phoneSchema);
+      pooling();
+      await client.query(communitySchema);
+      await client.query(workspaceSchema);
+    });
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
   return pool;
 }
 

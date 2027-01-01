@@ -418,6 +418,11 @@ public final class LukasCloud: Sendable {
     // MARK: What he remembers
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
+    public func memoryPage(before: Int? = nil, limit: Int = 100) async throws -> [Fact] {
+        var query = ["limit": String(max(1, min(200, limit)))]
+        if let before { query["before"] = String(before) }
+        return try await line.get("/cloud/facts", query: query)
+    }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
     public struct Execution: Decodable, Sendable {
@@ -667,4 +672,3 @@ extension LukasCloud {
         return data
     }
 }
-

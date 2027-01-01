@@ -110,7 +110,7 @@ export function attachVideo(server: Server, pool: pg.Pool, config: Config, chats
     const source = request.headers["x-lukas-source"];
     const token = /^Bearer (\S{43})$/.exec(request.headers.authorization ?? "")?.[1];
     if (stopping || active.size >= 128 || request.url !== "/api/cloud/video" ||
-        (source !== "screen" && source !== "camera") || !isToken(token)) return socket.destroy();
+        (source !== "screen" && source !== "camera") || !isToken(token)) { socket.destroy(); return; }
     const hash = digest(token);
     sockets.handleUpgrade(request, socket, head, ws => {
       active.add(close);

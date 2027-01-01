@@ -16,6 +16,7 @@ import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
 import { braveSearch, rests, webSearch, type BraveFailure } from "../../../artifacts/api-server/src/lib/web-search";
 import { install, isSource, offline, quote, type Computers } from "./computer";
 import type { Db } from "./db";
+import { remember, searchMemory, type RecallBudget } from "./memory";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
 import { Halted, type Hold } from "./plans";
@@ -85,9 +86,6 @@ export type Desk = { computers: Computers; conversation: number; storage: number
 
 const PLANNING = /auftr[aä]g|erinner|jede[nrs]?\s|t[aä]glich|w[oö]chentlich|werktag|wochenend|morgen|abends|mittags|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|\buhr\b|l[oö]sch|every|daily|weekly|weekday|remind|schedul|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\bjobs?\b|delete|\bo'?clock\b|\d\s?[ap]m\b/i;
 
-/** Room for years of projects. The model only ever sees the ones that fit (inView). */
-import { MAX_FACTS } from "./fact-limit";
-export { MAX_FACTS };
 const PAGE_BYTES = 2_000_000, PAGE_CHARS = 14_000;
 const ADDRESS = /https?:\/\/[^\s<>"'`)\]}]+/gi;
 const REMEMBER = /\b(?:merk\w*|remember\w*|speicher\w*|notier\w*|vergiss nicht|don'?t forget|save (?:this|that|it))\b/i;
@@ -177,32 +175,6 @@ export async function read(web: Outside, url: string, signal: AbortSignal): Prom
   return /html|xml/i.test(type) ? readable(raw, url) : { text: raw, links: [] };
 }
 
-export type Fact = { id: number; text: string };
-const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
-/** Facts that share words with the text, the best first. German puts words together, so a part is enough. */
-export function related(facts: Fact[], text: string): Fact[] {
-  const wanted = [...words(text)].filter((word) => word.length > 3);
-  return facts.map((fact) => {
-    const own = [...words(fact.text)];
-    return { fact, hits: wanted.filter((word) => own.some((one) => one.length > 3 && (one.includes(word) || word.includes(one)))).length };
-  }).filter((one) => one.hits).sort((a, b) => b.hits - a.hits).map((one) => one.fact);
-}
-/** What stands in front of the model: everything while it is little, then the newest and what fits the question. */
-export function inView(facts: Fact[], question: string): { facts: Fact[]; more: number } {
-  if (facts.length <= 80) return { facts, more: 0 };
-  const chosen = new Set([...facts.slice(-40), ...related(facts, question).slice(0, 40)]);
-  return { facts: facts.filter((fact) => chosen.has(fact)), more: facts.length - chosen.size };
-}
-
-/** Nothing twice, never more than fits. The number of new ones comes back. */
-export async function remember(db: Db, account: string, facts: string[]): Promise<number> {
-  const saved = await db.query(
-    `INSERT INTO facts(account_id,text) SELECT $1, t.text FROM (SELECT DISTINCT ON (lower(text)) text, place FROM unnest($2::text[]) WITH ORDINALITY AS u(text,place) ORDER BY lower(text), place) t
-       WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.account_id=$1 AND lower(f.text)=lower(t.text)) ORDER BY t.place
-       LIMIT greatest(0, $3 - (SELECT count(*) FROM facts WHERE account_id=$1)) RETURNING id`, [account, facts, MAX_FACTS]);
-  return saved.rowCount!;
-}
-
 export type ToolResult = { ok: boolean; text: string; micros?: number; };
 /** Takes money from the account before a fee arises. undefined: it does not fit any more. */
 export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
@@ -217,7 +189,8 @@ export class Toolbox {
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
   constructor(private readonly db: Db, private readonly account: string, private message: string, private readonly web: Outside, private readonly language: Language,
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
-              private readonly alone = false, private readonly take?: TakeMoney) { this.learn(message); }
+              private readonly alone = false, private readonly take?: TakeMoney,
+              private readonly memory: RecallBudget = { prompt: 0, remaining: 1536 }) { this.learn(message); }
 
   /** The person said something more while he works. */
   hear(text: string): void { this.message += "\n" + text; this.learn(text); }
@@ -226,7 +199,7 @@ export class Toolbox {
    * learns one from its errand: the strong model may have put that together after reading something foreign.
    */
   helper(): Toolbox {
-    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take);
+    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take, this.memory);
     one.known = this.known;
     one.above = () => { this.foreign = true; };
     return one;
@@ -277,11 +250,10 @@ export class Toolbox {
           if (!fact) return { ok: false, text: "fact is missing" };
           // A page must not be able to plant something in the memory.
           if (this.foreign && !REMEMBER.test(this.message)) return { ok: false, text: "After reading foreign content only on request. Ask the person whether you should remember this." };
-          return await remember(this.db, this.account, [fact]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, text: `Already known, or the memory is full (${MAX_FACTS} facts).` };
+          return await remember(this.db, this.account, [fact]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, text: this.say("Das weiß ich schon.", "Already known.") };
         }
         case "search_memory": {
-          const { rows } = await this.db.query<Fact>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [this.account]);
-          const found = related(rows, value("query")).slice(0, 30);
+          const found = await searchMemory(this.db, this.account, value("query"), this.memory);
           return { ok: true, text: found.map((fact) => `- [${fact.id}] ${fact.text}`).join("\n") || "Nothing about this." };
         }
         case "forget_memory": {

@@ -9,6 +9,9 @@ struct MemoryView: View {
     let part: Part
     @Environment(AppState.self) private var app
     @State private var facts: [LukasCloud.Fact] = []
+    @State private var olderThan: Int?
+    @State private var loadingPage = false
+    @State private var generation = 0
     @State private var isLoaded = false
     @State private var problem: String?
 
@@ -23,10 +26,15 @@ struct MemoryView: View {
                         if !app.jobs.isEmpty { firstJob.padding(.top, 6) }
                     case .facts:
                         if !facts.isEmpty {
-                            Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
+                            Text(t("Lukas picks relevant memories for each conversation. Tell him if something changes.", "Lukas wählt passende Erinnerungen für jedes Gespräch aus. Sag ihm, wenn sich etwas ändert."))
                                 .font(.subheadline).foregroundStyle(.muted).padding(.bottom, 4)
                         }
                         ForEach(facts) { row($0) }
+                        if let olderThan {
+                            Button(t("Show older memories", "Ältere Erinnerungen anzeigen")) {
+                                Task { await page(before: olderThan) }
+                            }.disabled(loadingPage)
+                        }
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 24)
@@ -35,7 +43,7 @@ struct MemoryView: View {
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(part == .jobs ? t("Jobs", "Aufträge") : t("Memory", "Gedächtnis"))
             .overlay {
-                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty) { empty }
+                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty && olderThan == nil) { empty }
             }
             .refreshable { await load() }
             // The page stays alive behind the others. Every visit shows the current state.
@@ -98,15 +106,35 @@ struct MemoryView: View {
     }
 
     private func load() async {
-        guard let cloud = app.cloud else { return }
+        guard app.cloud != nil else { return }
         do {
             switch part {
             case .jobs: try await app.loadJobs()
-            case .facts: facts = try await cloud.facts()
+            case .facts: await page(before: nil); return
             }
             isLoaded = true; problem = nil
         } catch is CancellationError {}
         catch { problem = SignInChoices.explain(error) }
+    }
+
+    private func page(before: Int?) async {
+        guard let cloud = app.cloud else { return }
+        if let before, loadingPage || before != olderThan { return }
+        generation += 1
+        let request = generation
+        loadingPage = true
+        defer { if generation == request { loadingPage = false } }
+        do {
+            let rows = try await cloud.memoryPage(before: before)
+            guard request == generation, app.cloud === cloud, !Task.isCancelled else { return }
+            // An older server may ignore the cursor and return the entire array.
+            let page = rows.filter { fact in before.map { fact.id < $0 } ?? true }
+            if before == nil { facts = page } else { facts.append(contentsOf: page) }
+            olderThan = page.count == 100 ? page.last?.id : nil
+            isLoaded = true
+            problem = nil
+        } catch is CancellationError {}
+        catch { if request == generation, app.cloud === cloud { problem = SignInChoices.explain(error) } }
     }
 
     private func resume(_ job: LukasCloud.Job) {

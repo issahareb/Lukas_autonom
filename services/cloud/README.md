@@ -34,8 +34,43 @@ Lukas reads the website and takes the other answer apart into single sentences, 
 kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
 key or a card number are left out.
 
-Lukas keeps up to 10,000 memories. The model sees the newest and those that fit the question, and looks up
-the others with a tool.
+### Long-term memory
+
+There is no per-account fact count limit. Storage, request sizes and rate limits still apply.
+The phone previews 10,000 entries at a time and sends the reviewed selection in small batches.
+GET /api/cloud/facts?limit=100&before=<last-id> returns older rows (omit before on page one).
+Omitting both parameters preserves the full-array response for older clients. The export still
+includes every saved fact, without the derived search data.
+
+The hosted image runs a CPU encoder locally, using the [quantized multilingual MiniLM model](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/tree/2c4055b12046f11709e9df2c122e59ffbdc2f900)
+([source model](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)).
+Only image construction needs model downloads. No external embedding calls or provider keys are
+involved. Inference costs CPU and RAM. A single worker per replica sleeps between requests and exits
+after three idle minutes. Without the image, on timeout or under load, indexed word and synonym
+search still work. New facts have immediate word search. An advisory lock limits backfill to one
+batch of up to eight facts across replicas at a time, with a pause between batches. During backfill
+older facts may still lack semantic matches and style settings.
+
+Each fact stores a 384-bit sign vector (48 bytes of payload plus PostgreSQL and index overhead).
+The lookup uses Hamming distance in a recent window and 32 indexed bands over the whole account.
+This is approximate retrieval and can miss matches. Word matches, similarity, explicit preferences,
+constraints and recency influence selection. The same row holds the search data, so deletion and
+account transfers also cover derived data. A text change invalidates its vector and style keys.
+Change the signature version and re-index before switching encoder weights or pooling.
+
+The fact text allowance per answer is estimated using the existing token estimator. It shrinks as
+history grows and varies with the request. Upper bounds are 512 in reserve, 1,024 for background work,
+1,536 on Free and 4,096 otherwise. The initial selection gets 62%. Unused space carries over to
+search_memory and is shared by helpers. Instructions, the short style summary, conversation,
+attachments, and repeated model calls are accounted for separately by the regular cost controls.
+
+#### Rollout
+
+The first cloud startup widens the global serial id to bigint and creates indexes.
+Plan for a table rewrite, locks and temporary disk usage on populated databases. No pgvector
+extension or separate service is required. Existing rows and ids are retained, including any old
+duplicates. For rollback keep the widened id and indexes. Reverting the application restores the
+old write limit and full reads. Never truncate an archive to roll back.
 
 ## Own API keys
 

@@ -38,8 +38,9 @@ import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./fi
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
 import { announce, ASKS_BELOW, charge, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
+import { recall, recallBudget } from "./memory";
 import type { Profile } from "./meet";
-import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, Toolbox, TOOLS, type Outside, type ToolResult } from "./tools";
+import { ALONE_TOOLS, COMPUTER_TOOLS, JOB_TOOLS, SAVING_TOOLS, Toolbox, TOOLS, type Outside, type ToolResult } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -249,9 +250,11 @@ export class Chats {
       tip = state.news === 100 ? say.saving(resetsAt, question.zone) : state.news === 80 ? say.most(resetsAt, lastsUntil, question.zone) : say.half(lastsUntil, question.zone);
     }
 
-    const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
-    const view = saving ? { facts: related(facts.rows, text).slice(0, 10), more: 0 } : inView(facts.rows, text), desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: facts.rows, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
+    const memoryContext = { saving, free, hard, background: !!job, history: estimateTokens(history.messages) };
+    const memory = recallBudget(text, memoryContext);
+    const view = await recall(this.pool, account, text, memory, memoryContext);
+    const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
@@ -277,7 +280,7 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
-      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }), memory);
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };
