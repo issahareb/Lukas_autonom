@@ -125,6 +125,15 @@ struct BrainGroupTests {
 
     private func shown(_ groups: [BrainGroup]) -> [String] { groups.map { group in (group.hub.map { space.nodes[$0].title } ?? "\(group.area)") + ": " + group.members.map { space.nodes[$0].id }.joined(separator: ",") } }
 
+    @Test func listIndexIsStableAcrossSearches() {
+        #expect(space.thoughtCount == 9)
+        #expect(space.areaCounts == [.memories: 5, .goals: 1])
+        let original = space.listGroups
+        #expect(shown(space.groups(in: .memories, matching: "milch")) == ["work: 2"])
+        #expect(space.groups(matching: "  ") == original)
+        #expect(space.groups() == original)
+    }
+
     @Test func memoriesHangUnderTheirCategory() {
         // The category counts more than a topic, what belongs nowhere comes last, and the headings are no entries.
         #expect(shown(space.groups()) == ["work: 2,1", "health: 3", "Kaffee: 5", "memories: 4", "goals: z"])
