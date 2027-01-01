@@ -33,6 +33,7 @@ import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { PhoneRequests, application, decision, validId } from "./phone-requests";
 import { Invites } from "./invites";
+import { activeGrants, grantInput, grantPlan } from "./temporary-plans";
 import { News, newsPage } from "./news";
 import type { Jobs } from "./jobs";
 import { isOwnProvider, KeyRefused, Keys, OWN } from "./keys";
@@ -173,13 +174,16 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.status(204).end();
   });
   app.get("/api/cloud/account", async (req, res) => {
-    const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
+    const account = who(req), { plan, until, temporary } = await planOf(pool, account, config.grants);
+    const owner = await invites.isOwner(account);
     const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
       `SELECT name, email, profile, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
+      ...(owner && !config.store ? { canGrantPlans: true } : {}), ...(temporary ? { temporaryPlan: true } : {}),
+      news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);
@@ -275,6 +279,31 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- Invitations ------------------------------------------------------------------------------------
   app.post("/api/cloud/invite", invitation, async (req, res) => { await invites.redeem(req.body?.code, who(req)); res.status(204).end(); });
   // For everybody else these addresses do not exist.
+  const trials = "/api/cloud/temporary-plans";
+  app.use(trials, async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next(!config.store && await invites.isOwner(who(req)) ? undefined : missing(req));
+  });
+  app.get(trials, async (_req, res) => { res.json(await activeGrants(pool)); });
+  app.post(trials, limit(30, 60 * MINUTE, "temporary-plans"), async (req, res) => {
+    const de = language(req) === "de";
+    const input = grantInput(req.body);
+    if (!input) throw new Declined(400, de ? "Prüfe E-Mail-Adresse, Tarif und Laufzeit." : "Check the email, plan and duration.");
+    const result = await grantPlan(pool, config.grants, who(req), input);
+    if (result === "unavailable") throw new Declined(404, de
+      ? "Wähle ein anderes aktives Konto mit bestätigter E-Mail-Adresse." : "Choose another active account with a verified email.");
+    if (result === "conflict") throw new Declined(409, de
+      ? "Prüfe den aktuellen Tarif und die aktiven Testzugänge. Es wurde nichts geändert."
+      : "Check the current plan and active trials. Nothing changed.");
+    res.status(201).json(result);
+  });
+  app.delete("/api/cloud/temporary-plans/:id", async (req, res) => {
+    if (!validId(req.params.id)) throw missing(req);
+    await pool.query(`UPDATE temporary_plans SET revoked_at=pool_now(),revoked_by=$2
+      WHERE id=$1 AND revoked_at IS NULL AND ends_at>pool_now()`, [req.params.id,who(req)]);
+    res.status(204).end();
+  });
+
   app.use("/api/cloud/invites", async (req, _res, next) => next(await invites.isOwner(who(req)) ? undefined : missing(req)));
   app.get("/api/cloud/invites", async (_req, res) => { res.json(await invites.list()); });
   app.post("/api/cloud/invites", limit(30, 60 * MINUTE, "invites"), async (req, res) => {
@@ -350,6 +379,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      temporaryPlans: await list("SELECT plan,created_at,ends_at,revoked_at FROM temporary_plans WHERE account_id=$1 ORDER BY created_at"),
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),

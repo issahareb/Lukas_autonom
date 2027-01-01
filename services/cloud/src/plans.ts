@@ -91,7 +91,7 @@ export type Standing = {
   /** 50, 80 or 100: how much of the month is used, once each, for the person to hear about it. */
   news?: number;
 };
-type Found = { plan: Plan; until?: Date; purchase?: string; /** An invitation can be worth less or more than the month of its plan. */ share: number };
+type Found = { plan: Plan; temporary?: true; until?: Date; purchase?: string; /** An invitation can be worth less or more than the month of its plan. */ share: number };
 
 /** The plan of this moment: the best of a grant, an invitation and a purchase that still run. */
 export async function planOf(db: Db, account: string, grants: ReadonlyMap<string, PlanName>): Promise<Found> {
@@ -108,6 +108,17 @@ export async function planOf(db: Db, account: string, grants: ReadonlyMap<string
       const granted = grants.get(subject);
       if (granted && better(granted, name) === granted && granted !== name) { name = granted; until = undefined; purchase = undefined; share = 1; }
     }
+  }
+  // A temporary upgrade never replaces an equal or stronger entitlement.
+  // Keep the verified identity bound to the original account throughout the grant.
+  if (name !== "max") {
+    const { rows: [trial] } = await db.query<{ plan: "pro" | "max"; ends_at: Date }>(
+      `SELECT t.plan,t.ends_at FROM temporary_plans t JOIN identities i
+         ON i.account_id=t.account_id AND i.provider='email' AND i.subject=t.email
+       WHERE t.account_id=$1 AND t.revoked_at IS NULL AND t.ends_at>pool_now()
+       ORDER BY t.plan='max' DESC,t.ends_at DESC LIMIT 1`, [account]);
+    if (trial && trial.plan !== name && better(trial.plan,name) === trial.plan)
+      return { plan: PLANS[trial.plan], until: trial.ends_at, share: 1, temporary: true };
   }
   return { plan: PLANS[name], share, ...(until ? { until } : {}), ...(purchase ? { purchase } : {}) };
 }
@@ -157,18 +168,18 @@ async function windowed(db: Db, account: string, { plan }: Found, begin: boolean
 /** A short answer needs about so much. With less, waiting is more honest than half a sentence. */
 const SHORT = 1_000;
 
-async function monthly(db: Db, account: string, { plan, until, purchase, share }: Found, full: Month, begin: boolean): Promise<Standing> {
+async function monthly(db: Db, account: string, { plan, until, purchase, share, temporary = false }: Found, full: Month, begin: boolean): Promise<Standing> {
   // What was bought is found by the purchase: whoever deletes the account and restores the subscription goes on with
   // the same month. And whoever pays after an invitation starts a full one.
   const running = async () => (await db.query<Quota>(
-    "SELECT id, before_id, warned, share::float8 AS share, starts_at, ends_at, pool_now() AS now FROM quotas WHERE plan=$2 AND ends_at>pool_now() AND CASE WHEN $3::text IS NULL THEN account_id=$1 AND purchase IS NULL ELSE purchase=$3 END ORDER BY id DESC LIMIT 1", [account, plan.name, purchase ?? null])).rows[0];
+    "SELECT id, before_id, warned, share::float8 AS share, starts_at, ends_at, pool_now() AS now FROM quotas WHERE plan=$2 AND is_temporary=$4 AND ends_at>pool_now() AND CASE WHEN $3::text IS NULL THEN account_id=$1 AND purchase IS NULL ELSE purchase=$3 END ORDER BY id DESC LIMIT 1", [account, plan.name, purchase ?? null, temporary])).rows[0];
   let quota = await running();
   if (begin) {
     if (quota) await db.query("UPDATE quotas SET account_id=$2, share=greatest(share,$3) WHERE id=$1", [quota.id, account, share]);
     // An invitation has one month and never a second, also when February is shorter than its days.
     // From Pro to Max in the middle of the month: what Pro has cost counts, or one payment would buy two months.
-    else await db.query(`INSERT INTO quotas(account_id,plan,purchase,share,starts_at,ends_at,before_id) VALUES($1,$2,$3,$4,pool_now(),greatest(pool_now()+interval '1 month',$5),
-      CASE WHEN $2='max' THEN (SELECT max(id) FROM quotas WHERE account_id=$1 AND plan='pro' AND ends_at>pool_now() AND purchase IS NOT DISTINCT FROM $3) END)`, [account, plan.name, purchase ?? null, share, purchase ? null : until ?? null]);
+    else await db.query(`INSERT INTO quotas(account_id,plan,purchase,share,starts_at,ends_at,before_id,is_temporary) VALUES($1,$2,$3,$4,pool_now(),greatest(pool_now()+interval '1 month',$5),
+      CASE WHEN $2='max' THEN (SELECT max(id) FROM quotas WHERE account_id=$1 AND plan='pro' AND ends_at>pool_now() AND is_temporary=$6 AND purchase IS NOT DISTINCT FROM $3) END,$6)`, [account, plan.name, purchase ?? null, share, purchase ? null : until ?? null, temporary]);
     quota = await running();
   }
   const part = Math.max(share, quota?.share ?? 0);
@@ -200,11 +211,11 @@ type Quota = { id: string; before_id: string | null; warned: number; share: numb
 
 export type Charge = { videoId?: string; estimated?: boolean; model: string; micros: number; pot: Pot; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 /** `quota`: the month it belongs to. Without it, the one that runs now. */
-export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string): Promise<void> {
+export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string, temporary = false): Promise<void> {
   if(!Number.isSafeInteger(Math.ceil(item.micros)) || item.micros<0) throw Error("Invalid charge");
   await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id,video_id,estimated,at,settled_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>pool_now())),$12,$13,clock_timestamp(),clock_timestamp())`,
-    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated]);
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND is_temporary=$14 AND ends_at>pool_now())),$12,$13,clock_timestamp(),clock_timestamp())`,
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated, temporary]);
 }
 
 /** Each warning reaches the person once, also when two questions cross the line together. */

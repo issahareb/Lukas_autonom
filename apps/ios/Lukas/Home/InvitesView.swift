@@ -128,3 +128,107 @@ struct InvitesView: View {
         }
     }
 }
+
+/// A time-limited upgrade for an existing, verified account. No invitation code.
+struct TemporaryPlansView: View {
+    @Environment(AppState.self) private var app
+    @State private var active: [LukasCloud.TemporaryPlan] = []
+    @State private var email = ""
+    @State private var plan: LukasCloud.InvitePlan = .pro
+    @State private var minutes = 30
+    @State private var confirming = false
+    @State private var ending: LukasCloud.TemporaryPlan?
+    @State private var busy = false
+    @State private var problem: String?
+
+    private var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    private func duration(_ value: Int) -> String {
+        switch value {
+        case 60: return t("1 hour", "1 Stunde")
+        case 1440: return t("1 day", "1 Tag")
+        case 10080: return t("7 days", "7 Tage")
+        case 43200: return t("30 days", "30 Tage")
+        default: return t("\(value) minutes", "\(value) Minuten")
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(t("Verified email", "Bestätigte E-Mail-Adresse"), text: $email)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+                    .privacySensitive().accessibilityIdentifier("trial-email")
+                Picker(t("Plan", "Tarif"), selection: $plan) {
+                    ForEach(LukasCloud.InvitePlan.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented)
+                Picker(t("Duration", "Laufzeit"), selection: $minutes) {
+                    ForEach([15, 30, 60, 1440, 10080, 43200], id: \.self) { Text(duration($0)).tag($0) }
+                }
+                Button(t("Grant access", "Freischalten")) { confirming = true }
+                    .disabled(!address.contains("@") || busy).accessibilityIdentifier("grant-trial")
+                    .confirmationDialog(t("Grant \(plan.title) to \(address) for \(duration(minutes))?",
+                                          "\(plan.title) für \(address) für \(duration(minutes)) freischalten?"),
+                                        isPresented: $confirming, titleVisibility: .visible) {
+                        Button(t("Grant access", "Freischalten")) { grant() }
+                    }
+            } footer: {
+                Text(t("Access ends automatically. No invitation or subscription is needed. Actual usage can cost money.",
+                       "Der Zugang endet automatisch. Deine Einladungen und bestehende Abos bleiben erhalten. Die Nutzung kann Kosten verursachen."))
+            }
+            .disabled(busy).listRowBackground(Color.sunken)
+            if let problem { ProblemNote(text: problem) }
+            if busy { ProgressView() }
+            Section(t("Active trials", "Aktive Testzugänge")) {
+                if active.isEmpty && !busy && problem == nil {
+                    Text(t("No active trials", "Keine aktiven Testzugänge")).foregroundStyle(.secondary)
+                }
+                ForEach(active) { trial in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(trial.email).privacySensitive()
+                        let end = trial.until.formatted(.dateTime.day().month().year().hour().minute().locale(AppLanguage.locale))
+                        Text(t("\(trial.plan.title) until \(end)", "\(trial.plan.title) bis \(end)")).font(.footnote)
+                        Button(t("End now", "Jetzt beenden"), role: .destructive) { ending = trial }
+                            .buttonStyle(.borderless).disabled(busy)
+                    }
+                }
+            }.listRowBackground(Color.sunken)
+        }
+        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink).solidTopEdge().floatingBottom {}
+        .navigationTitle(t("Temporary access", "Testzugänge")).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(t("End access for \(ending?.email ?? "")?", "Zugang für \(ending?.email ?? "") beenden?"),
+                            isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
+                            titleVisibility: .visible, presenting: ending) { trial in
+            Button(t("End now", "Jetzt beenden"), role: .destructive) {
+                Task { await update { try await $0.revokeTemporaryPlan(trial.id) } }
+            }
+        }
+        .task { await update() }
+        .refreshable { await update() }
+    }
+
+    private func grant() {
+        let target = address, selected = plan, length = minutes, requestID = UUID()
+        Task {
+            await update { cloud in
+                _ = try await cloud.grantTemporaryPlan(email: target, plan: selected, minutes: length, requestID: requestID)
+                if app.cloud === cloud { email = "" }
+            }
+        }
+    }
+
+    private func update(_ action: @MainActor (LukasCloud) async throws -> Void = { _ in }) async {
+        guard !busy, let cloud = app.cloud else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await action(cloud)
+            let current = try await cloud.temporaryPlans()
+            guard app.cloud === cloud else { return }
+            active = current
+            problem = nil
+        } catch is CancellationError {
+        } catch {
+            if app.cloud === cloud { problem = SignInChoices.explain(error) }
+        }
+    }
+}

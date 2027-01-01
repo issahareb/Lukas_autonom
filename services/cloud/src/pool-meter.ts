@@ -52,17 +52,20 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
       for(const row of missing.rows) if(row.id!==owner) await settle(row.id,0);
       if(idle && idle!==owner) await settle(idle,0);
       if(owner) await settle(owner,micros);
-      else if(micros) await charge(db,account,(await planOf(db,account,grants)).plan.name,
-        {model:"computer",pot:"strong",micros,paid:true,input:0,cached:0,output:0});
+      else if(micros) {
+        const current=await planOf(db,account,grants);
+        await charge(db,account,current.plan.name,
+          {model:"computer",pot:"strong",micros,paid:true,input:0,cached:0,output:0},undefined,current.temporary);
+      }
       let next:string|null=null;
       if(!closing && pooling()?.enforce && reservation){
         // The original reservation included the idle allowance. Transfer that
         // part into one durable per-machine hold, even after worker restart.
         const {rows:[h]}=await db.query<{id:string}>(`INSERT INTO charges(account_id,plan,model,micros,paid,
           input,cached,output,pot,held,expected,at,quota_id)
-          VALUES($1,$2,'computer',$3,true,0,0,0,'strong',true,$3,clock_timestamp(),
-           (SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>clock_timestamp())) RETURNING id`,
-          [account,(await planOf(db,account,grants)).plan.name,idleMicros]);
+          SELECT account_id,plan,'computer',$3,true,0,0,0,'strong',true,$3,clock_timestamp(),quota_id
+          FROM charges WHERE account_id=$1 AND id=$2 RETURNING id`,
+          [account,reservation,idleMicros]);
         next=h.id;
       }
       await db.query("UPDATE pool_meter_gaps SET resolved_at=clock_timestamp() WHERE generation=$1 AND resolved_at IS NULL",[generation]);

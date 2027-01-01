@@ -82,6 +82,8 @@ public final class LukasCloud: Sendable {
         /// May invite others.
         public var phoneRequests: Bool?
         public var owner: Bool?
+        public var canGrantPlans: Bool?
+        public var temporaryPlan: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
         /// The AI providers this account pays itself, the one in use first. nil: this service keeps no keys.
@@ -390,6 +392,29 @@ public final class LukasCloud: Sendable {
         var body: [String: Any] = ["status": "declined"]
         if let verifiedNumber { body = ["status": "assigned", "number": verifiedNumber, "verified": true] }
         _ = try await line.call("PUT", "/cloud/phone-review/\(id.uuidString.lowercased())", body: body)
+    }
+
+    // MARK: Temporary access for existing accounts
+
+    public struct TemporaryPlan: Decodable, Identifiable, Sendable {
+        public let id: UUID
+        public let email: String
+        public let plan: InvitePlan
+        public let until: Date
+    }
+
+    public func temporaryPlans() async throws -> [TemporaryPlan] {
+        try await line.get("/cloud/temporary-plans")
+    }
+
+    public func grantTemporaryPlan(email: String, plan: InvitePlan, minutes: Int, requestID: UUID) async throws -> TemporaryPlan {
+        let body: [String: Any] = ["email": email, "plan": plan.rawValue, "minutes": minutes,
+                                   "requestID": requestID.uuidString.lowercased()]
+        return try ServerLine.decoded(TemporaryPlan.self, await line.call("POST", "/cloud/temporary-plans", body: body))
+    }
+
+    public func revokeTemporaryPlan(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", "/cloud/temporary-plans/\(id.uuidString.lowercased())")
     }
 
     // MARK: Invitations, only for the owner

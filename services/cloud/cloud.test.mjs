@@ -1074,6 +1074,91 @@ test("take everything along, delete everything", async () => {
   assert.equal((await buy(back, { originalTransactionId: "3000" })).data.plan, "pro", "what was paid can be restored");
 });
 
+// --- Temporary operator access -----------------------------------------------------------------------
+test("only verified owners can grant temporary access to an existing verified account", async () => {
+  const owner = await signIn("chef@example.com"), target = await signIn("trial-first@example.com");
+  const path = "/cloud/temporary-plans", body = { email: " TRIAL-first@example.com ", plan: "pro", requestID: randomUUID(), minutes: 30 };
+  const create = (override = {}) => owner.ask("POST", path, { ...body, ...override });
+  assert.equal((await owner.get("/cloud/account")).data.canGrantPlans, true);
+  assert.equal((await target.get("/cloud/account")).data.canGrantPlans, undefined);
+  for (const [method, route] of [["GET",path],["POST",path],["DELETE",path+"/"+body.requestID]]) {
+    assert.equal((await phone().ask(method,route,method==="POST" ? body : undefined)).status,401);
+    assert.equal((await target.ask(method,route,method==="POST" ? body : undefined)).status,404);
+  }
+  for (const invalid of [{ minutes: 0 }, { minutes: 43201 }, { minutes: 1.5 }, { minutes: "30" },
+    { plan: "owner" }, { requestID: "bad" }, { account: target.id }]) assert.equal((await create(invalid)).status,400);
+  assert.equal((await create({email:"chef@example.com"})).status,404);
+  assert.equal((await create({email:"unknown-trial@example.com"})).status,404);
+  const responses = await Promise.all([create(),create()]);
+  assert.deepEqual(responses.map(r => r.status),[201,201]);
+  assert.deepEqual(responses[0].data,responses[1].data);
+  assert.equal((await create({minutes:60})).status,409);
+  assert.equal((await create({requestID:randomUUID()})).status,409);
+  assert.equal((await owner.get(path)).data.filter(t => t.id===body.requestID).length,1);
+  assert.equal((await target.get("/cloud/account")).data.temporaryPlan,true);
+  const quota = (await m.standing(pool,target.id,config.grants,true)).quota;
+  assert.equal((await pool.query("SELECT is_temporary FROM quotas WHERE id=$1",[quota])).rows[0].is_temporary,true);
+  const end = () => owner.ask("DELETE",path+"/"+body.requestID);
+  assert.equal((await end()).status,204);
+  assert.equal((await create()).status,409);
+  assert.equal((await target.get("/cloud/account")).data.plan,"free");
+  const replacement = randomUUID();
+  assert.equal((await create({requestID:replacement})).status,201);
+  assert.equal((await end()).status,204);
+  assert.equal((await m.standing(pool,target.id,config.grants,true)).quota,quota);
+  assert.equal((await owner.ask("DELETE",path+"/"+replacement)).status,204);
+});
+
+test("a temporary Max upgrade expires back to the original paid Pro month", async () => {
+  const owner = await signIn("chef@example.com"), target = await pro("trial-paid@example.com");
+  const prior = await m.standing(pool,target.id,config.grants,true);
+  const grant = {requestID:randomUUID(),email:"trial-paid@example.com",minutes:15,plan:"max"};
+  const post = input => owner.ask("POST","/cloud/temporary-plans",input);
+  assert.equal((await post({...grant,plan:"pro"})).status,409);
+  assert.equal((await post(grant)).status,201);
+  const trial = await m.standing(pool,target.id,config.grants,true);
+  assert.equal(trial.plan.name,"max");
+  assert.notEqual(trial.quota,prior.quota);
+  await pool.query("UPDATE temporary_plans SET created_at=created_at-interval '1 hour', ends_at=ends_at-interval '1 hour' WHERE id=$1",[grant.requestID]);
+  assert.equal((await post(grant)).status,409);
+  const after = await m.standing(pool,target.id,config.grants);
+  assert.equal(after.plan.name,"pro");
+  assert.equal(after.quota,prior.quota);
+  assert.equal((await owner.get("/cloud/temporary-plans")).data.some(g => g.id===grant.requestID),false);
+});
+
+test("two temporary Pro computers retain separate disks without any purchase or invitation", async () => {
+  const owner = await signIn("chef@example.com"), addresses = ["trial-a@example.com","trial-b@example.com"];
+  const a = await signIn(addresses[0]), b = await signIn(addresses[1]);
+  const path = "/cloud/temporary-plans", ids = addresses.map(() => randomUUID());
+  const file = (user,kind,source="") => user.ask("POST","/cloud/computer/run",{requestID:randomUUID(),kind,name:"trial.txt",source});
+  const counts = async () => (await pool.query("SELECT (SELECT count(*) FROM invites) AS invitations, (SELECT count(*) FROM purchases) AS purchases")).rows[0];
+  const before = await counts(), ide = config.ide;
+  config.ide = true;
+  try {
+    assert.equal((await file(a,"read")).status,403);
+    for (const [i,email] of addresses.entries())
+      assert.equal((await owner.ask("POST",path,{requestID:ids[i],email,minutes:30,plan:"pro"})).status,201);
+    assert.equal((await file(a,"save","alpha")).data.code,0);
+    const separate = await file(b,"read");
+    assert.equal(separate.status,200);
+    assert.notEqual(separate.data.code,0);
+    assert.equal(separate.data.output,"");
+    assert.equal((await file(b,"save","beta")).data.code,0);
+    await idle(a); await idle(b); await computers.tick();
+    assert.equal((await file(a,"read")).data.output,"alpha");
+    assert.equal((await file(b,"read")).data.output,"beta");
+    assert.equal((await owner.ask("DELETE",path+"/"+ids[0])).status,204);
+    assert.equal((await file(a,"read")).status,403);
+    assert.equal((await file(b,"read")).data.output,"beta");
+    assert.deepEqual(await counts(),before);
+  } finally {
+    if (ide === undefined) delete config.ide; else config.ide = ide;
+    for (const id of ids) await owner.ask("DELETE",path+"/"+id);
+    await computers.wipe(a.id); await computers.wipe(b.id);
+  }
+});
+
 // --- Invitations and getting to know each other ---------------------------------------------------------------
 const invite = async (owner, more = {}) => { const { data, status } = await owner.ask("POST", "/cloud/invites", { note: "Mara", ...more }); assert.equal(status, 201, JSON.stringify(data)); return data; };
 
