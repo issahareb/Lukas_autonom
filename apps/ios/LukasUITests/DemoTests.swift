@@ -462,6 +462,23 @@ final class DemoTests: XCTestCase {
         keep("15a-settings")
     }
 
+    func testSkillsAreOnTheFirstLevelOfTools() {
+        enterDemo()
+        find(app.buttons["tab-tools"]).tap()
+        let skills = find(app.buttons["tool-skills"])
+        XCTAssertTrue(skills.isHittableAtRest)
+        XCTAssertEqual(skills.label, "Skills")
+        XCTAssertTrue(app.buttons["tool-knowledge"].exists)
+        XCTAssertTrue(app.buttons["tool-inbox"].exists)
+        skills.tap()
+        XCTAssertTrue(skills.waitForNonExistence(timeout: 15))
+        _ = find(app.navigationBars["Skills"])
+        find(app.buttons["tab-tools"]).tap()
+        XCTAssertTrue(find(app.buttons["tool-skills"]).isSelected)
+        find(app.buttons["tab-tools"]).tap()
+        XCTAssertTrue(skills.waitForNonExistence(timeout: 15))
+    }
+
     /// Goals: one waits for a decision, a new one is set, and "/" offers the same in the chat.
     func testGoalsToolsAndCommands() {
         enterDemo()
