@@ -83,12 +83,25 @@ export class AppleStore {
     await inTransaction(this.pool, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,1))", [original]);
       await client.query("SELECT pg_advisory_xact_lock(726513912)");
-      const { rows: [before] } = await client.query<{ account_id: string | null; signed_at: Date }>("SELECT account_id, signed_at FROM purchases WHERE original_id=$1", [original]);
+      const { rows: [before] } = await client.query<{ account_id: string | null; signed_at: Date; paid_transaction:string|null }>("SELECT account_id, signed_at, paid_transaction FROM purchases WHERE original_id=$1", [original]);
       // The app writes the account into the purchase. It decides for a message that comes before the app does.
       const named = String(transaction.appAccountToken ?? "").toLowerCase();
       const buyer = named && (await client.query("SELECT 1 FROM accounts WHERE id::text=$1", [named])).rowCount ? named : undefined;
       if (account && (before?.account_id && before.account_id !== account || !before?.account_id && buyer && buyer !== account)) throw new AlreadyUsed();
       const owner = before?.account_id ?? account ?? buyer ?? null;
+      // A late refund for a previous renewal only affects that purchase.
+      // Keep a newer active purchase and its access window intact.
+      if(revoked && transaction.transactionId && transaction.environment==="Production" &&
+          (!before || before.paid_transaction!==String(transaction.transactionId) || before.signed_at.getTime()<=Number(transaction.signedDate))){
+        const txn=String(transaction.transactionId);
+        const changed=await client.query(`UPDATE pool_links SET revoked=true
+          WHERE original_id=$1 AND txn=$2 RETURNING lot`,[original,txn]);
+        if(changed.rowCount){
+          await client.query("UPDATE pool_cache SET dirty=true");
+          await client.query("DELETE FROM pool_service WHERE original_id=$1 AND transaction_id=$2",[original,txn]);
+          if((await client.query("SELECT FROM purchases WHERE original_id=$1 AND paid_transaction<>$2",[original,txn])).rowCount) return;
+        }
+      }
       if (before && before.signed_at.getTime() > Number(transaction.signedDate)) {
         // Older news about a purchase we know. It can still say who it belongs to.
         if (!before.account_id && owner) await client.query("UPDATE purchases SET account_id=$2 WHERE original_id=$1", [original, owner]);
@@ -108,7 +121,7 @@ export class AppleStore {
            revoked_at=CASE WHEN purchases.signed_at=excluded.signed_at THEN coalesce(excluded.revoked_at,purchases.revoked_at)
                            ELSE excluded.revoked_at END, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
         [original, owner, transaction.productId, plan, transaction.environment, new Date(ends), revoked && new Date(revoked),
-          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid, current?.from??null,current?.until??null,current?.transaction??null]);
+          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid, current?.from??null,current?.until??null,current?.transaction??(revoked && transaction.transactionId ? String(transaction.transactionId) : null)]);
       if(current && paid){
         await client.query(`INSERT INTO pool_service(original_id,transaction_id,starts_at,ends_at)
           VALUES($1,$2,$3,$4) ON CONFLICT(original_id,transaction_id)

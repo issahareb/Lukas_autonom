@@ -60,7 +60,7 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
   }, 1000);
   try {
     const held = await hold(pool, account, config.grants, config.freeDailyUsd, {
-      model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
+      attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
     });
     if (!held) throw new Declined(429, "Computer budget exhausted");
     const input = file ? JSON.stringify({ kind, name, text: source }) : source;

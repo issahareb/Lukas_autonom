@@ -56,3 +56,15 @@ export function meterDelta(prev:{up:number;cpu:number}, sample:{up:number;cpu:nu
   });
   return safeAmount(Math.ceil((Math.max(0,sample.up-prev.up)*sample.gb*463 + Math.max(0,sample.cpu-prev.cpu)*926)/60));
 }
+
+
+// Split the discretionary balance among distinct concurrent claimants.
+// Count previously received excess before distributing the remaining room.
+// A caller keeps its own unused protection even when peers are queued.
+export function sharedRoom(room:number, own:number, floor:number, remaining:number,
+  allProtected:number, peers:number, alreadyShared:number) {
+  if(peers<2) return room;
+  const free=Math.max(0,remaining-allProtected);
+  const fair=floor+Math.floor(safeAmount(free+alreadyShared)/peers);
+  return Math.min(room,Math.max(0,fair-own));
+}

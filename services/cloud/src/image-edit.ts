@@ -112,7 +112,7 @@ export function editRoutes(app: Express, pool: pg.Pool, config: Config, chats: C
         form.set("output_format","png");
         let held: Hold | undefined;
         if (!own) {
-          held = await hold(pool,account,config.grants,config.freeDailyUsd,{model:name,pot:"instant",micros:reserveMicros});
+          held = await hold(pool,account,config.grants,config.freeDailyUsd,{attemptKey:"edit:"+id.toLowerCase(),model:name,pot:"instant",micros:reserveMicros});
           if (!held) throw refused();
         }
         let dispatched = false;

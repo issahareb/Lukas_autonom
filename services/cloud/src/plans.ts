@@ -15,9 +15,10 @@
  *   search    a number of web searches.
  *   reserve   after all that: half of it at once, the rest hour by hour until the month is over.
  */
+import { createHash } from "node:crypto";
 import { finish } from "./settlement";
 import type pg from "pg";
-import { pooling, portfolio, rewardCount } from "./portfolio";
+import { pooling, portfolio, registerDemand, rewardCount } from "./portfolio";
 import { inTransaction, type Db } from "./db";
 
 export type PlanName = "free" | "pro" | "max";
@@ -218,7 +219,12 @@ export class Halted extends Error {}
 const ASIDE = 5;
 /** So many small helpers of one answer work at the same time (chat.ts). */
 export const HELPERS = 3;
+// A duplicate is a receipt, never permission to send another request.
+export class AttemptReplay extends Error {
+  constructor(readonly reservation:string, readonly completed:boolean) { super("Attempt already admitted"); }
+}
 export type Wanted = {
+  attemptKey?:string;
   videoId?: string;
   requiresComputer?: boolean;
   model: string; pot: Exclude<Pot, "reserve">; background?: boolean;
@@ -244,19 +250,37 @@ export type Wanted = {
  * everything that runs at the same time could together go over the limit, the most it can cost is taken, or
  * all that is left, and the answer must not become longer than that pays for (`Hold.micros`).
  */
-export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: Wanted): Promise<Hold | undefined> {
+export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: Wanted): Promise<Hold | undefined> {
+  const strategy=pooling();
+  const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
+  if(item.attemptKey!==undefined && (!item.attemptKey.trim() || item.attemptKey.length>1024))
+    throw Error("Invalid attempt key");
+  const key=strategy?.enforce && item.attemptKey && hash(JSON.stringify([account.toLowerCase(),item.attemptKey]));
+  const fingerprint=key && hash(JSON.stringify([item.model,item.pot,item.micros,item.most,item.least,
+    !!item.background,!!item.free,!!item.closing,!!item.requiresComputer,item.videoId]));
+  if(strategy?.enforce && !item.free)
+    await registerDemand(pool,account,Math.ceil(Math.max(item.micros,item.most??0)),strategy.rate);
   return inTransaction(pool, async (client) => {
     if (!item.free) await client.query("SELECT pg_advisory_xact_lock(726513912)");
     const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     if (!person || person.stopped) throw new Halted("Stopped");
+    if(key) {
+      const known=(await client.query(`SELECT a.reservation,a.fingerprint,
+        EXISTS(SELECT FROM pool_receipts r WHERE r.reservation=a.reservation) completed
+        FROM pool_attempts a WHERE a.token=$1`,[key])).rows[0];
+      if(known) {
+        if(known.fingerprint!==fingerprint) throw Error("Attempt parameter conflict");
+        throw new AttemptReplay(String(known.reservation),known.completed);
+      }
+    }
     // Global pool, account, then (if needed) the Free budget.
     const policy = pooling();
     const guarded = !item.free && policy?.enforce === true;
     const {rows:[{at}]}=await client.query<{at:string}>(`SELECT
       set_config('cloud.budget_at',clock_timestamp()::text,true) AS at`);
     const { plan, left, saving, quota } = await standing(client, account, grants, true, guarded, at);
-    // Only auto before the first production buyer may use ordinary limits.
-    const capped = guarded && (!policy?.auto || left.paidRoom !== undefined);
+    // A missing pool result fails closed, including before launch.
+    const capped = guarded;
     // A concurrent chat may have exhausted the month since the video preflight.
     if (item.videoId && saving) return;
     if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
@@ -277,15 +301,16 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
     const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now()) RETURNING id",
       [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null]);
+    if(key) await client.query("INSERT INTO pool_attempts(token,fingerprint,reservation) VALUES($1,$2,$3)",[key,fingerprint,id]);
     return {
-      micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
+      attemptKey:item.attemptKey, micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
       id,model:item.model,capped,
       settle: real=>finish(pool,id,{real}),
       replace: items=>finish(pool,id,{items}),
     };
   });
 }
-export type Hold = { id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
+export type Hold = { attemptKey?:string; id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
 
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */
 export const freePotEmpty = async (db: Db, usd: number) => await freeSpent(db) >= usd * 1_000_000;

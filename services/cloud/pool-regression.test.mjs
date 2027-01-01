@@ -7,3 +7,10 @@ test("budget policy, signed fields, precision, fair use and meter deltas",()=>su
 for(const scenario of [subscriptions,competition,settlements,machine,boundaries,capacity]){
   test("isolated pool: "+scenario.name,()=>subject(null,m=>disposable(m,scenario)));
 }
+
+
+import {policyCases,currentCases,opening,exposures,duplicates,cycles,annual,allocation,refundAndRollback,cachedCapacity} from "./funding-scenarios.mjs";
+test("service finance and temporal sharing",()=>subject(null,policyCases));
+for(const fn of [...Object.values(currentCases),opening,exposures,duplicates,cycles,annual,allocation,refundAndRollback,cachedCapacity]){
+  test("funding: "+fn.name,()=>subject(null,m=>disposable(m,fn)));
+}

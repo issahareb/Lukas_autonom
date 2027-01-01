@@ -87,7 +87,7 @@ export async function disposable(m,exercise){
   const admin=new URL(process.env.ADMIN_DATABASE_URL);
   const name="pool_case_"+randomUUID().replaceAll("-","");
   const root=new pg.Client({connectionString:admin.toString()});
-  const old=[process.env.LUKAS_POOL_MODE,process.env.LUKAS_POOL_USD_PER_EUR];
+  const old=[process.env.LUKAS_POOL_MODE,process.env.LUKAS_POOL_USD_PER_EUR,process.env.LUKAS_POOL_PRELAUNCH_MICROS];
   let db,second,created=false;
   try{
     await root.connect();
@@ -96,11 +96,12 @@ export async function disposable(m,exercise){
     admin.pathname="/"+name;
     process.env.LUKAS_POOL_MODE="auto";
     process.env.LUKAS_POOL_USD_PER_EUR="1";
+    delete process.env.LUKAS_POOL_PRELAUNCH_MICROS;
     db=await m.openDb(admin.toString());
     second=await m.openDb(admin.toString());
     await exercise(m,db,second);
   }finally{
-    for(const [index,key] of ["LUKAS_POOL_MODE","LUKAS_POOL_USD_PER_EUR"].entries()){
+    for(const [index,key] of ["LUKAS_POOL_MODE","LUKAS_POOL_USD_PER_EUR","LUKAS_POOL_PRELAUNCH_MICROS"].entries()){
       if(old[index]===undefined) delete process.env[key]; else process.env[key]=old[index];
     }
     await Promise.all([db?.end(),second?.end()]);
@@ -123,7 +124,7 @@ export async function subscriptions(m,db,second){
   await buyer(db,2,a);
   const status=()=>m.budgetSummary(db,a);
   assert.equal((await status()).customers,1);
-  assert.equal((await status()).activated,false);
+  assert.equal((await status()).activated,true);
   await db.query("UPDATE purchases SET paid_until=now(),renews=false");
   assert.equal((await status()).customers,0);
   await db.query("UPDATE purchases SET paid_until=expires_at,paid_from=now()+interval '1 hour'");
@@ -141,10 +142,13 @@ export async function subscriptions(m,db,second){
   assert.equal((await status()).activated,true);
   await db.query("UPDATE pool_periods SET pending_delta=1000000");
   assert.equal((await status()).spendableEUR,7);
+  await db.query("UPDATE pool_periods SET pending_delta=0");
   const month=(await db.query("SELECT month::text AS month FROM pool_periods")).rows[0].month;
   const invoice={category:"infrastructure",serviceAt:new Date(),actual:1000000};
-  await assert.rejects(m.reconcile(db,"net",invoice,{month,micros:1000001}),/exposure mismatch/);
-  await m.reconcile(db,"net",invoice,{month,micros:1000000});
+  await m.reserveExposure(db,"reserve-net",{...invoice,line:"net"},1000000);
+  assert.equal((await status()).spendableEUR,7);
+  await assert.rejects(m.reconcile(db,"net",invoice,{ref:"reserve-net",month,micros:1000001}),/exposure mismatch/);
+  await m.reconcile(db,"net",invoice,{ref:"reserve-net",month,micros:1000000});
   assert.equal((await status()).riskEUR,0);
   assert.equal((await status()).left,6.2);
   await db.query("UPDATE pool_periods SET actual_rate=.9,pending_delta=0");
@@ -202,12 +206,12 @@ export async function settlements(m,db,second){
   assert.equal(rows[0].at.getTime(),old.getTime());
   assert.equal(rows[0].micros,"1200000");
   assert.equal((await status()).priorOpenEUR,0);
-  assert.equal((await status()).left,7.2);
+  assert.equal((await status()).left,6);
   await assert.rejects(h.settle(0),/Conflicting/);
   const next=await take(m,db,a,300000);
   await db.query("UPDATE charges SET at=$1 WHERE id=$2",[old,next.id]);
   await next.settle(400000);
-  assert.equal((await status()).left,7.2);
+  assert.equal((await status()).left,5.6);
   const cancel=await take(m,db,a,1000000);
   await assert.rejects(cancel.replace([line(20000),{...line(30000),input:2147483648}]),e=>e.code==="22003");
   assert.equal((await status()).held,1);
