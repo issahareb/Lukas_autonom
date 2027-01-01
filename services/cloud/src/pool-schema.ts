@@ -49,6 +49,12 @@ ALTER TABLE computers ADD COLUMN IF NOT EXISTS meter_generation uuid NOT NULL DE
  ADD COLUMN IF NOT EXISTS idle_hold bigint,
  ADD COLUMN IF NOT EXISTS metered_at timestamptz;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS awaiting_meter uuid;
+-- A real expense, explicitly outside subscription funding. Do not reclassify history.
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS operator_computer boolean NOT NULL DEFAULT false
+  CHECK (NOT operator_computer OR (paid AND model='computer' AND pot='strong'));
+ALTER TABLE pool_meter_gaps ADD COLUMN IF NOT EXISTS operator_computer boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS operator_computer_time ON charges(at) INCLUDE(micros,held,estimated)
+  WHERE operator_computer;
 CREATE INDEX IF NOT EXISTS pool_unread ON charges(awaiting_meter) WHERE awaiting_meter IS NOT NULL AND held;
 
 CREATE OR REPLACE FUNCTION pool_now() RETURNS timestamptz LANGUAGE sql STABLE AS $$
@@ -68,7 +74,7 @@ CREATE OR REPLACE TRIGGER pool_policy_change BEFORE INSERT OR UPDATE OR DELETE O
 
 CREATE OR REPLACE FUNCTION pool_apply(c charges, signum integer) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
- IF NOT c.paid THEN RETURN; END IF;
+ IF NOT c.paid OR c.operator_computer THEN RETURN; END IF;
  INSERT INTO pool_totals(month,owner_key,spend,held,estimated)
  VALUES(date_trunc('month',c.at AT TIME ZONE 'UTC')::date,coalesce(c.account_id::text,''),signum*c.micros,
    CASE WHEN c.held THEN signum*c.micros ELSE 0 END,
@@ -99,7 +105,7 @@ DO $$ BEGIN
     SELECT date_trunc('month',at AT TIME ZONE 'UTC')::date,coalesce(account_id::text,''),
       sum(micros),coalesce(sum(micros) FILTER(WHERE held),0),
       coalesce(sum(micros) FILTER(WHERE estimated AND NOT held),0)
-    FROM charges WHERE paid GROUP BY 1,2 HAVING sum(micros)<>0;
+    FROM charges WHERE paid AND NOT operator_computer GROUP BY 1,2 HAVING sum(micros)<>0;
  END IF;
 END $$;
 `;

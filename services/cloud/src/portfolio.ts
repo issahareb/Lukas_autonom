@@ -60,7 +60,7 @@ export async function portfolio(db: Db, account:string, lockedReservation=false,
        FROM pool_cache c LEFT JOIN pool_live l ON l.account_id=$1)
     ` : `
     buyers AS (
-      SELECT b.*,l.used,l.opening,coalesce((SELECT sum(micros) FROM charges c WHERE c.paid
+      SELECT b.*,l.used,l.opening,coalesce((SELECT sum(micros) FROM charges c WHERE c.paid AND NOT c.operator_computer
         AND c.account_id=b.account_id AND c.at>=b.starts AND c.at<b.ends),0) own
       FROM period CROSS JOIN LATERAL pool_members_at(t) b JOIN pool_lots l ON l.id=b.lot
     ), basis AS (SELECT least(period.current_rate,(SELECT min(opening) FROM buyers)) fx FROM period),
@@ -90,8 +90,8 @@ export async function portfolio(db: Db, account:string, lockedReservation=false,
         AND revoked_at IS NULL AND expires_at>t AND
         (paid_transaction IS NULL OR paid_from IS NULL OR paid_until IS NULL)) ELSE false END legacy,
       (coalesce((SELECT sum(pending_delta) FROM pool_periods WHERE pending_delta>0),0)
-       +coalesce((SELECT sum(amount) FROM pool_meter_gaps WHERE resolved_at IS NULL),0)
-       +coalesce((SELECT sum(amount) FROM pool_risks WHERE cleared_by IS NULL),0))::float8 risk,
+       +coalesce((SELECT sum(amount) FROM pool_meter_gaps WHERE NOT operator_computer AND resolved_at IS NULL),0)
+       +coalesce((SELECT sum(amount) FROM pool_risks WHERE NOT operator_computer AND cleared_by IS NULL),0))::float8 risk,
       coalesce((SELECT sum(amount) FROM pool_draws WHERE lot IS NULL),0)::float8 debt,
       CASE WHEN ends>starts THEN (extract(epoch from t-starts)/extract(epoch from ends-starts))::float8 ELSE 0 END progress,
       ${hot ? `0::float8 spend,0::float8 held,0::float8 estimated,0::float8 prior` : `
@@ -158,7 +158,7 @@ export async function budgetSummary(db:Db,account:string) {
       GROUP BY account_id)
     SELECT coalesce(sum(extract(epoch FROM upper(span)-lower(span))/extract(epoch FROM hi-lo)),0)::float8 months,
       (SELECT count(*)::int FROM pool_receipts WHERE conflict) conflicts,
-      (SELECT count(*)::int FROM pool_meter_gaps WHERE resolved_at IS NULL) gaps
+      (SELECT count(*)::int FROM pool_meter_gaps WHERE NOT operator_computer AND resolved_at IS NULL) gaps
     FROM coverage CROSS JOIN bounds CROSS JOIN LATERAL unnest(periods) AS ranges(span)`,[p.month]);
   return {mode:p.enforce?"enforce":"shadow", customers:p.customers, automatic:p.auto,
     conflicts:history.conflicts, meterGaps:history.gaps, paidMonths:history.months,
@@ -184,6 +184,7 @@ export async function costBreakdown(db: Db) {
                 WHEN model ILIKE '%:gpt-live-%' OR model ILIKE '%:gpt-realtime%' THEN 'live-audio'
                 WHEN model ILIKE '%:whisper%' OR model ILIKE '%transcribe%' THEN 'speech-input'
                 WHEN model ILIKE '%:tts-%' OR model ILIKE '%-tts' THEN 'speech-output'
+                WHEN operator_computer THEN 'operator-computer'
                 WHEN model='computer' THEN 'computer'
                 WHEN model='infrastructure' THEN 'infrastructure'
                 WHEN model='provider-fee' THEN 'fees'

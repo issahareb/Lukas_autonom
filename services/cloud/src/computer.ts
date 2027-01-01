@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Machine, Machines, Order, Ran } from "./machines";
-import type { PlanName } from "./plans";
+import { Halted, operatorEntitlement, planOf, type PlanName } from "./plans";
 import { IDLE,recordMeter } from "./pool-meter";
 export { computerReservation,COMPUTER_MINUTE } from "./pool-meter";
 
@@ -109,7 +109,20 @@ export class Computers {
     if (!held.rowCount) throw Error("The computer changed before the command started");
     try {
       order.signal?.throwIfAborted();
-      // A slow provision must never let a cancelled or revoked IDE request reach the shell.
+      // Recheck chat, skills and IDE after a cold start. A different plan or
+      // source may not spend a hold obtained under an expired entitlement.
+      if (reservation) {
+        const current = await planOf(this.pool,account,this.grants);
+        if (!current.plan.computer || !(await this.pool.query(
+          `SELECT FROM charges c JOIN accounts a ON a.id=c.account_id
+             JOIN quotas q ON q.id=c.quota_id
+           WHERE c.id=$1 AND c.account_id=$2 AND c.held AND c.model='computer'
+             AND a.stopped_at IS NULL AND a.guest_left IS NULL AND c.plan=$3
+             AND c.operator_computer=$4 AND q.is_temporary=$5
+             AND q.purchase IS NOT DISTINCT FROM $6::text AND q.account_id=a.id`,
+          [reservation,account,current.plan.name,operatorEntitlement(current),!!current.temporary,current.purchase ?? null])).rowCount)
+          throw new Halted("Computer access changed");
+      }
       await beforeRun?.();
       order.signal?.throwIfAborted();
       const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);

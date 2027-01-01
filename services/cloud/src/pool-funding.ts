@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS pool_attempts (
 CREATE TABLE IF NOT EXISTS pool_risks (
  ref text PRIMARY KEY, subject text NOT NULL, service_at timestamptz NOT NULL,
  amount bigint NOT NULL CHECK(amount>0), cleared_by text UNIQUE);
+ALTER TABLE pool_risks ADD COLUMN IF NOT EXISTS operator_computer boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS pool_risk_subject ON pool_risks(subject) WHERE cleared_by IS NULL;
 CREATE INDEX IF NOT EXISTS pool_open_risks ON pool_risks(amount) WHERE cleared_by IS NULL;
 CREATE INDEX IF NOT EXISTS pool_pending ON pool_periods(pending_delta) WHERE pending_delta>0;
@@ -187,12 +188,12 @@ END $$;
 CREATE OR REPLACE FUNCTION pool_account_charge() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE delta bigint:=0; cid bigint; who uuid;
 BEGIN
- IF TG_OP<>'INSERT' AND OLD.paid THEN
+ IF TG_OP<>'INSERT' AND OLD.paid AND NOT OLD.operator_computer THEN
    PERFORM pool_own(OLD,-1);
    delta:=-OLD.micros;
    cid:=coalesce(OLD.reservation,OLD.id); who:=OLD.account_id;
  END IF;
- IF TG_OP<>'DELETE' AND NEW.paid THEN
+ IF TG_OP<>'DELETE' AND NEW.paid AND NOT NEW.operator_computer THEN
    PERFORM pool_own(NEW,1);
    delta:=delta+NEW.micros;
    cid:=coalesce(NEW.reservation,NEW.id); who:=NEW.account_id;
@@ -214,7 +215,7 @@ BEGIN
    DELETE FROM pool_live;
    INSERT INTO pool_live(account_id,lot,starts,ends,own,available,leaving)
     SELECT b.account_id,b.lot,b.starts,b.ends,coalesce((SELECT sum(c.micros) FROM charges c
-      WHERE c.paid AND c.account_id=b.account_id AND c.at>=b.starts AND c.at<b.ends),0),0,b.leaving
+      WHERE c.paid AND NOT c.operator_computer AND c.account_id=b.account_id AND c.at>=b.starts AND c.at<b.ends),0),0,b.leaving
     FROM pool_members_at(t) b;
    IF FOUND THEN INSERT INTO pool_activation DEFAULT VALUES ON CONFLICT DO NOTHING; END IF;
    UPDATE pool_lots l SET opening=least(fx,l.opening,p.rate,p.actual_rate)
@@ -282,7 +283,7 @@ BEGIN
    -- No free reset at migration. Keep outstanding older holds and debit the
    -- current reporting month plus any still-open paid period crossing it.
    INSERT INTO pool_draws(charge_id,amount)
-    SELECT coalesce(reservation,id),micros FROM charges WHERE paid AND micros>0 AND
+    SELECT coalesce(reservation,id),micros FROM charges WHERE paid AND NOT operator_computer AND micros>0 AND
       (held OR estimated OR at>=least((date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
         (SELECT min(starts) FROM pool_lots WHERE starts<=now() AND ends>now())));
  END IF;

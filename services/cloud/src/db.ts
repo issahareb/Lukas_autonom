@@ -7,6 +7,7 @@ import { memorySchema } from "./memory-schema";
 import { fundingSchema } from "./pool-funding";
 import { poolSchema } from "./pool-schema";
 import { communitySchema } from "./community-schema";
+import { computerCap } from "./computer-budget";
 import { pooling } from "./portfolio";
 
 export type Db = Pick<pg.Pool, "query">;
@@ -244,6 +245,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       await client.query(SCHEMA);
       await client.query(phoneSchema);
       pooling();
+      computerCap();
       await client.query(communitySchema);
       await client.query(workspaceSchema);
       await client.query(poolSchema);
@@ -286,7 +288,7 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND NOT operator_computer AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

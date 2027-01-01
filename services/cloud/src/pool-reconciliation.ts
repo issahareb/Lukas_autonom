@@ -30,12 +30,15 @@ export async function reserveExposure(pool:pg.Pool,ref:string,item:Exposure,micr
     await db.query("SELECT pg_advisory_xact_lock(726513912)");
     if("line" in item && (await db.query("SELECT 1 FROM pool_adjustments WHERE event_key=$1",[hash(item.line)])).rowCount)
       throw Error("Already invoiced");
-    const at="charge" in item ? (await db.query("SELECT at FROM charges WHERE id=$1 AND paid AND NOT held",[item.charge])).rows[0]?.at : item.serviceAt;
+    const billed="charge" in item ? (await db.query(
+      "SELECT at,operator_computer FROM charges WHERE id=$1 AND paid AND NOT held",[item.charge])).rows[0]
+      : {at:item.serviceAt,operator_computer:false};
+    const at=billed?.at;
     if(!at) throw Error("Missing billed service");
-    const saved=await db.query(`INSERT INTO pool_risks(ref,subject,service_at,amount) VALUES($1,$2,$3,$4)
+    const saved=await db.query(`INSERT INTO pool_risks(ref,subject,service_at,amount,operator_computer) VALUES($1,$2,$3,$4,$5)
       ON CONFLICT(ref) DO UPDATE SET ref=excluded.ref WHERE pool_risks.subject=excluded.subject
       AND pool_risks.amount=excluded.amount AND pool_risks.service_at=excluded.service_at
-      AND pool_risks.cleared_by IS NULL`,[hash(ref),subject(item),at,micros]);
+      AND pool_risks.cleared_by IS NULL`,[hash(ref),subject(item),at,micros,billed.operator_computer]);
     if(!saved.rowCount) throw Error("Exposure conflict");
   });
 }
@@ -97,7 +100,7 @@ export async function ledgerDifference(pool:pg.Pool,month:string){
       SELECT coalesce(account_id::text,'') owner_key,sum(micros) spend,
         coalesce(sum(micros) FILTER(WHERE held),0) held,
         coalesce(sum(micros) FILTER(WHERE estimated AND NOT held),0) estimated
-      FROM charges WHERE paid AND at>=($1::date::timestamp AT TIME ZONE 'UTC')
+      FROM charges WHERE paid AND NOT operator_computer AND at>=($1::date::timestamp AT TIME ZONE 'UTC')
         AND at<(($1::date+interval '1 month') AT TIME ZONE 'UTC') GROUP BY 1
     ), summary AS (SELECT * FROM pool_totals WHERE month=$1::date)
     SELECT count(*)::int mismatches FROM actual a FULL JOIN summary b USING(owner_key)

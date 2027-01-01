@@ -13,7 +13,7 @@ export function summarizeLedger(rows:readonly Row[], rate?:number) {
     booked+=row.booked;
     estimated+=row.estimated;
     held+=row.pending;
-    seen.add(row.activity);
+    seen.add(row.activity==="operator-computer" ? "computer" : row.activity);
     // This is a second view, never an additional line item.
     if (row.background || row.activity==="background-service") {
       background+=bound;

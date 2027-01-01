@@ -6,6 +6,7 @@ import type { Express, Request } from "express";
 import { inTransaction, type Db } from "./db";
 import { summarizeLedger } from "./cost-ledger";
 import { videoCosts } from "./video-costs";
+import { operatorComputers } from "./computer-budget";
 import { budgetSummary, costBreakdown, rewardCount } from "./portfolio";
 
 const uuid = (x:unknown): x is string =>
@@ -149,7 +150,7 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
       await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
       const budget=await budgetSummary(db,who(req));
       const costs=await costBreakdown(db);
-      return {cohort:await outcomes(db),pool:budget,costs,
+      return {cohort:await outcomes(db),pool:budget,costs,operatorComputerMicros:await operatorComputers(db),
         ledger:summarizeLedger(costs,"rateUSDPerEUR" in budget ? budget.rateUSDPerEUR : undefined)};
     }));
   });

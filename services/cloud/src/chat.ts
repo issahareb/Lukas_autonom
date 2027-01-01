@@ -341,7 +341,7 @@ export class Chats {
       decideOnce("skill-install",source+" · "+packages.join(", "),JSON.stringify([source,[...packages].sort()]));
     if (desk) Object.assign(desk,{approveInstall});
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
-      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }), memory,
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, requiresComputer: model === "computer", pot: model === "computer" ? "strong" : "search", background: turn.background }), memory,
       // An account with a key of its own has agreed to that provider alone.
       { providers: !free && !own && !saving, zone: question.zone });
     const connections = new SkillConnections(tools,signal,live,

@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type pg from "pg";
 import { inTransaction } from "./db";
-import { charge, planOf, type PlanName } from "./plans";
+import { charge, planOf, operatorEntitlement, type PlanName } from "./plans";
 import { finishLocked } from "./settlement";
 import { computerResources, meterDelta } from "./pool-policy";
 import { logger } from "@workspace/lukas-core/logger";
 import { pooling } from "./portfolio";
 
-export const COMPUTER_MINUTE = 4_000;
-export const IDLE = 3 * 60;
-const idleMicros = IDLE / 60 * COMPUTER_MINUTE;
+import { COMPUTER_MINUTE, IDLE, idleMicros } from "./computer-budget";
+export { COMPUTER_MINUTE, IDLE };
 export const computerReservation = (seconds:number) =>
   Math.ceil(seconds / 60 * COMPUTER_MINUTE) + (pooling()?.enforce ? idleMicros : 0);
 
@@ -42,14 +41,23 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
       // A repeated delivery after a successful commit cannot advance the machine
       // again or create a second idle reservation.
       if(reservation && (await db.query("SELECT FROM pool_receipts WHERE reservation=$1",[reservation])).rowCount) return 0;
+      // Keep origin, quota and time even for zero-cost samples. A zero
+      // settlement deletes its original row, so read it before settling.
+      const current = reservation ? (await db.query<{
+        plan:string; quota_id:string; operator_computer:boolean; at:string;
+      }>(`SELECT plan,quota_id,operator_computer,at::text FROM charges
+           WHERE id=$1 AND account_id=$2 AND model='computer' AND held FOR UPDATE`,
+        [reservation,account])).rows[0] : undefined;
+      if (reservation && !current) throw Error("Missing computer reservation");
       if(!sample){
         if(reservation) await db.query("UPDATE charges SET awaiting_meter=$2 WHERE id=$1 AND held",[reservation,generation]);
         // The outstanding hold already covers this gap. Without one, register
         // a separate estimate. Never advance on a missing cumulative reading.
-        await db.query(`INSERT INTO pool_meter_gaps(generation,amount)
-          VALUES($1,CASE WHEN EXISTS(SELECT FROM charges WHERE held AND (id=$2 OR awaiting_meter=$1))
-            THEN 0 ELSE $3::bigint END)
-          ON CONFLICT(generation) DO UPDATE SET resolved_at=NULL,amount=excluded.amount`,
+        await db.query(`INSERT INTO pool_meter_gaps(generation,amount,operator_computer)
+          SELECT $1,CASE WHEN count(*)>0 THEN 0 ELSE $3::bigint END,coalesce(bool_or(operator_computer),false)
+          FROM charges WHERE held AND (id=$2 OR awaiting_meter=$1)
+          ON CONFLICT(generation) DO UPDATE SET resolved_at=NULL,amount=excluded.amount,
+            operator_computer=excluded.operator_computer`,
           [generation,before.idle_hold,idleMicros]);
         return 0;
       }
@@ -73,17 +81,16 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
       else if(micros) {
         const current=await planOf(db,account,grants);
         await charge(db,account,current.plan.name,
-          {model:"computer",pot:"strong",micros,paid:true,input:0,cached:0,output:0},undefined,current.temporary);
+          {model:"computer",pot:"strong",micros,paid:true,input:0,cached:0,output:0},undefined,current.temporary,operatorEntitlement(current));
       }
       let next:string|null=null;
-      if(!closing && pooling()?.enforce && reservation){
+      if(!closing && current && (current.operator_computer || pooling()?.enforce)){
         // The original reservation included the idle allowance. Transfer that
         // part into one durable per-machine hold, even after worker restart.
         const {rows:[h]}=await db.query<{id:string}>(`INSERT INTO charges(account_id,plan,model,micros,paid,
-          input,cached,output,pot,held,expected,at,quota_id)
-          SELECT account_id,plan,'computer',$3,true,0,0,0,'strong',true,$3,clock_timestamp(),quota_id
-          FROM charges WHERE account_id=$1 AND id=$2 RETURNING id`,
-          [account,reservation,idleMicros]);
+          input,cached,output,pot,held,expected,at,quota_id,operator_computer)
+          VALUES($1,$2,'computer',$3,true,0,0,0,'strong',true,$3,$4,$5,$6) RETURNING id`,
+          [account,current.plan,idleMicros,current.at,current.quota_id,current.operator_computer]);
         next=h.id;
       }
       await db.query("UPDATE pool_meter_gaps SET resolved_at=clock_timestamp() WHERE generation=$1 AND resolved_at IS NULL",[generation]);
