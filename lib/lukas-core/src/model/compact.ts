@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
 import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
+import { questionEvidence } from "./evidence-windows.ts";
 import { analysisCache } from "./reusable-analysis.ts";
 import type OpenAI from "openai";
 import { storeResult as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
@@ -83,7 +84,7 @@ function scanEvidence(text: string, start: number, end: number) {
   return offsets.length ? "[Datei-, Symbol-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
 }
 
-function shorten(text: string, retrievable: boolean, source?: string, requireOriginal = false): string {
+function shorten(text: string, retrievable: boolean, source?: string, requireOriginal = false, question = ""): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
@@ -97,7 +98,10 @@ function shorten(text: string, retrievable: boolean, source?: string, requireOri
   const anchors = contextAnchors(text, start, end, Math.min(740, end-start-gap.length-1));
   const index = ref ? evidenceIndex(text, start, end) : "";
   const extra = gap.length + anchors.length + index.length < end - start ? index : "";
-  return text.slice(0, start) + gap + anchors + extra + text.slice(end);
+  const excerpts=ref && question && source && /^(?:browse_page|fetch_url|github_read_path|read_file|read_document|lies_datei)$/.test(source)
+    ? questionEvidence(text,question,start,end) : "";
+  const room=end-start-gap.length-anchors.length-extra.length;
+  return text.slice(0, start) + gap + anchors + extra + (excerpts.length<room ? excerpts : "") + text.slice(end);
 }
 
 function eligible(message: Message, min: number): message is OpenAI.Chat.Completions.ChatCompletionToolMessageParam & {content: string} {
@@ -180,18 +184,22 @@ export function compactToolResults(
   }
   const seen = new Map<string, number>();
   const sources = new Map<string,string>();
+  let question="";
   let changed = false;
   const view = messages.map((message, index) => {
     if (message.role === "assistant") for (const call of message.tool_calls ?? []) {
       if (call.type === "function") sources.set(call.id,call.function.name);
     }
-    if (message.role === "user") seen.clear();
+    if (message.role === "user") {
+      seen.clear();
+      question=typeof message.content==="string" ? message.content : "";
+    }
     if (message.role !== "tool" || retained.has(index) || typeof message.content !== "string") return message;
     const original = message.content;
     if (original.includes(COMPACTED_MARKER)) return message;
     if (early.has(index)) {
       if (!addressable.has(original)) return message;
-      const content = shorten(original, true, sources.get(message.tool_call_id), true);
+      const content = shorten(original, true, sources.get(message.tool_call_id), true, question);
       if (content === original) return message;
       changed = true;
       return { ...message, content };
@@ -205,7 +213,7 @@ export function compactToolResults(
     const folded = foldedByText.get(original) ?? foldRepeatedLines(original);
     // Never use offsets from the folded view to page through the full result.
     const content = folded.length > Math.max(min, head + tail + 64)
-      ? shorten(original, addressable.has(original), sources.get(message.tool_call_id)) : folded;
+      ? shorten(original, addressable.has(original), sources.get(message.tool_call_id), false, question) : folded;
     if (content === original) return message;
     changed = true;
     return { ...message, content };

@@ -53,6 +53,20 @@ let projection = null;
 if (input.completeAccountDay === true) {
   const eur = after.costMicros / 1e6 * days / usdPerEur;
   projection = {monthlyEur:eur,withinIndividualTarget:eur<=8,withinOrdinaryShare:eur<=7.2};
+  // This is a measurement target, never a throttle. Keep the optional
+  // incremental hosting cost separate when it is not already in the receipts.
+  const hosting=input.additionalHostingEurPerMonth;
+  if(hosting!==undefined && (!Number.isFinite(hosting) || hosting<0)) throw Error("Invalid hosting");
+  const combined=hosting===undefined ? null : eur+hosting;
+  if(combined!==null) {
+    projection.monthlyEur=combined;
+    projection.withinIndividualTarget=combined<=8;
+    projection.withinOrdinaryShare=combined<=7.2;
+  }
+  projection.usageTarget={monthlyWithHostingEur:combined,reviewPassed:comparable,
+    dailyModelBudgetUsd:[10,12].map(v=>hosting===undefined?null:Math.max(0,v-hosting)*usdPerEur/days),
+    atOrBelowTwelve:combined===null ? null : comparable && combined<=12,
+    atOrBelowTen:combined===null ? null : comparable && combined<=10};
   if (input.mix) {
     const {paying,similar,otherMonthlyEur,riskEur,exits} = input.mix;
     if (![paying,similar,exits].every(n=>Number.isSafeInteger(n)&&n>=0) || !paying || similar>paying || exits>paying ||
@@ -64,7 +78,7 @@ if (input.completeAccountDay === true) {
     if (!Array.isArray(groups) || groups.some(g=>!Number.isSafeInteger(g?.count) || g.count<0 ||
       !Number.isFinite(g.eur) || g.eur<0) || groups.reduce((n,g)=>n+g.count,0)!==paying-similar)
       throw Error("Invalid mix cohorts");
-    const all = [...groups,{count:similar,eur}];
+    const all = [...groups,{count:similar,eur:combined??eur}];
     const spend = all.reduce((n,g)=>n+g.eur*g.count,0);
     const protectedEur = 0.75*7.2;
     const flexible=paying>1 && !riskEur && !exits;

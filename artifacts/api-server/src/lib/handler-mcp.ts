@@ -21,7 +21,12 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
   switch (name) {
     case "mcp_find_tool": {
       const query = typeof input.query === "string" ? input.query : "";
-      const result = await discoverTogether(query, ctx.signal, () => mcpFindTool(query));
+      const exact=input.exactTools;
+      if(exact!==undefined && (query.trim() || !Array.isArray(exact) || !exact.length || exact.length>8 ||
+          exact.some(id=>typeof id!=="string" || id.length>200 || !/^mcp__[\w-]+__[\w-]+$/.test(id))))
+        return "Fehler: Bis zu acht vollständige MCP-Namen ohne weitere Suchanfrage angeben.";
+      const names=Array.isArray(exact) ? [...new Set<string>(exact)] : undefined;
+      const result = await discoverTogether(JSON.stringify([query,names]), ctx.signal, () => mcpFindTool(query,names));
       recordToolSearch(result.startsWith("{"));
       return result;
     }

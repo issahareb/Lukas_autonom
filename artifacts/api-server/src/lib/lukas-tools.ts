@@ -290,7 +290,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return setupSkill(input,ctx.conversationId!,ctx.signal);
     }
     case "lies_ergebnis": {
-      const { readResultSlice } = await import("./ai/result-store");
+      const { readResultSlice, searchResult } = await import("./ai/result-store");
+      if(input.suchbegriffe!==undefined) {
+        const scope=ctx.conversationId && process.env.LUKAS_ISOLATED_WORKSPACE!=="workspace"
+          ? "chat/"+String(ctx.conversationId) : "";
+        return searchResult(input.ref,input.suchbegriffe,input.offset,scope);
+      }
       return readResultSlice(input.ref, input.offset, input.laenge);
     }
     case "plane_dauerauftrag": {

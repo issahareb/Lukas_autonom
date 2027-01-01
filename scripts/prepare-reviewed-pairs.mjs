@@ -34,10 +34,14 @@ function observation(row, side, id) {
     throw Error("Unconfirmed evidence for "+id);
   const measuredAt=Date.parse(row.gestartetAt);
   if (!Number.isFinite(measuredAt)) throw Error("Missing timestamp");
-  return {fixture:side.fixture,costBasis:review.costBasis,task:side.task,profile:side.profile,
+  const hosting=side.additionalHostingMicros??0;
+  if (!Number.isSafeInteger(hosting) || hosting<0 || !Number.isSafeInteger(cost.reportedMicros+hosting))
+    throw Error("Invalid allocated compute for "+id);
+  return {endpointSha256:side.endpointSha256,includesHosting:side.includesHosting===true,
+    additionalHostingMicros:hosting,fixture:side.fixture,costBasis:review.costBasis,task:side.task,profile:side.profile,
     singleModel:row.modelle.length===1,model:row.modelle.length===1 ? row.modelle[0] : undefined,
     metered:true,reviewed:true,solved:verdict==="erfolgreich",synthetic:side.synthetic,measuredAt,
-    costMicros:cost.reportedMicros,calls:cost.calls,tokens:row.gesamt,durationMs:row.dauerMs,
+    costMicros:cost.reportedMicros+hosting,calls:cost.calls,tokens:row.gesamt,durationMs:row.dauerMs,
     ...Object.fromEntries(["cacheReadMicros","cacheWriteMicros","toolCalls","questions","lostContext",
       "accuracy","completeness","autonomy","permissionViolations"].map(k=>[k,side[k]]))};
 }

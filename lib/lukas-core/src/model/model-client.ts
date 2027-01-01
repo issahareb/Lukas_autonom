@@ -6,6 +6,7 @@ import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedM
 import { filterCall } from "../prompt-filter";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { traceTurn } from "./turn-replay.ts";
+import { acceptsRoutine } from "./routine-routing.ts";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
@@ -1252,6 +1253,13 @@ function reviewParts(messages: CallInput["messages"], kind: "audio"|"frames"): s
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hasActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
+  if(input.route.reviewedText && (input.providerKey || input.attemptLimit || input.videoReview ||
+      input.webSearch || input.fixedEffort || input.allowFallback===false || input.terminalEvidence ||
+      input.messages.some(m=>m.role==="tool" || Array.isArray(m.content)))) {
+    const original=input.route.backup?.[0];
+    if(!original) throw Error("Missing routine fallback");
+    input={...input,route:original};
+  }
   const sourceMedia = input.videoReview ? reviewParts(input.messages, input.videoReview) : [];
   if (input.videoReview && (!sourceMedia.length || input.tools?.length || input.onDelta ||
       input.videoReview === "audio" && input.route.provider === "anthropic")) throw new MediaError();
@@ -1310,7 +1318,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       safe(input.onDelta)({ art: "neu" });
     }
     const declared = usesIdleTools({ ...input, route }) ? idleTools : input.tools;
-    const prepared: CallInput = { ...input, route, hurry: oneTry, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    if(route.reviewedText && (matched.weggelassen || !route.context ||
+        estimateTokens({messages,tools:declared})+outputLimit({...input,route})>route.context)) continue;
+    const prepared: CallInput = { ...input, route, ...(route.reviewedText ? {onDelta:undefined} : {}), hurry: oneTry, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     if (input.videoReview) {
       const transmitted = reviewParts(prepared.messages, input.videoReview);
       if (matched.weggelassen || transmitted.length !== sourceMedia.length ||
@@ -1414,6 +1424,15 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         input.signal?.throwIfAborted();
       }
       if (oneTry && (isEmptyAnswer(result) || isTruncated(result))) throw new Error(localizedCopy.fastServerNoUsableAnswer);
+      if(route.reviewedText && oneTry && result.finishReason!=="content_filter" && result.finishReason!=="refusal") {
+        const last=[...prepared.messages].reverse().find(m=>m.role==="user");
+        if(!acceptsRoutine(result,typeof last?.content==="string"?last.content:"")) {
+          // No local tool is dispatched. Re-plan with the original model and
+          // its full toolset. A tool request is not a server health failure.
+          input.signal?.throwIfAborted();
+          continue;
+        }
+      }
       if (route.base) fastServerWorked(route.base);
       if (result.toolCalls.length && (isTruncated(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
         throw new TruncatedOutputError(localizedCopy.callLukasModelIncompleteToolCallDiscarded);

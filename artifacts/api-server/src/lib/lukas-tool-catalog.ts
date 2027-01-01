@@ -108,10 +108,13 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "lies_ergebnis",
-      description: localizedCopy.readSectionShortenedToolResult,
+      description: localizedCopy.readSectionShortenedToolResult +
+        " Für mehrere Fundstellen im selben Original alle unabhängigen Suchbegriffe gemeinsam übergeben. Wörtlich, Groß-/Kleinschreibung beachten. Bei Bedarf am Offset vollständig nachlesen.",
       parameters: {
         type: "object",
-        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" } },
+        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" },
+          suchbegriffe: { type:"array", minItems:1, maxItems:8, items:{type:"string",maxLength:128},
+            description:"Bis zu acht Begriffe. Liefert Trefferzahlen und Originalauszüge ab offset. Ersetzt laenge." } },
         required: ["ref"],
       },
     },
@@ -675,6 +678,8 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             type: "string",
             description: localizedCopy.queryKeywordNameDescriptionLeaveBlank,
           },
+          exactTools: { type:"array", minItems:1, maxItems:8, items:{type:"string",maxLength:200},
+            description:"Bis zu acht bekannte vollständige mcp__server__tool Namen gemeinsam nachschlagen. Ohne query. Keine Ausführung." },
         },
       },
     },

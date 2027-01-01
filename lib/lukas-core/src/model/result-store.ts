@@ -103,6 +103,22 @@ export function storeResult(text: string, nowValue = Date.now(), source?: string
   return ref;
 }
 
+/** Multiple lookups in one tool round. The job owns the actual data.
+ * Recheck after asynchronous index access in case permissions changed. */
+export async function searchResult(ref:unknown, terms:unknown, offset:unknown, partition:string) {
+  const scope=resultScope.getStore();
+  const id=String(ref ?? "");
+  const current=()=>scope?.active && !scope.denied.has("lies_ergebnis") && !scope.revoked.has(id)
+    ? scope.entries.get(id) : undefined;
+  const entry=current();
+  const missing=()=>localizedCopy.liesAusschnittReferenceNotThereAnymoreCall(id);
+  if(!entry || entry.bis<=Date.now()) return missing();
+  const {collectWindows}=await import("./evidence-windows.ts");
+  const result=await collectWindows(entry.text,id,terms,offset,partition);
+  const live=current();
+  return live && live.text===entry.text && live.bis>Date.now() ? result : missing();
+}
+
 export function readResultSlice(ref: unknown, offset: unknown, lengthValue: unknown, nowValue = Date.now()): string {
   const scope = resultScope.getStore();
   const e = scope?.active && !scope.denied.has("lies_ergebnis") ? scope.entries.get(String(ref ?? "")) : undefined;

@@ -26,6 +26,15 @@ export function reviewedRoutes(pairs, now=Date.now()) {
         throw Error("Incomplete independent routing evidence");
       group.measuredAt=Math.min(group.measuredAt,r.measuredAt);
     }
+    // Only attach a local endpoint when every reviewed sample attests the
+    // same deployment and includes its amortized compute in costMicros.
+    if (b.model.startsWith("local:") && b.profile==="general" && b.task==="text") {
+      if (!/^[0-9a-f]{64}$/.test(b.endpointSha256??"") || b.includesHosting!==true ||
+          (group.samples && group.endpointSha256!==b.endpointSha256))
+        throw Error("Missing or mixed self-hosted cost evidence");
+      group.endpointSha256=b.endpointSha256;
+      group.includesHosting=true;
+    }
     group.samples++;
     group.sourceSolved+=Number(a.solved);
     group.targetSolved+=Number(b.solved);
