@@ -29,6 +29,7 @@ import type { Jobs } from "./jobs";
 import { type Local, unchanged } from "@workspace/lukas-core/agent/skill-mcp";
 import { exchange, provision, type Invocation } from "./skill-stdio";
 import { inventory, inventoryCommand } from "@workspace/lukas-core/agent/skill-requirements";
+import type { Order } from "./machines";
 import { Halted, type Hold } from "./plans";
 import { clock, type Language } from "./texts";
 
@@ -243,6 +244,19 @@ export class Toolbox {
   /** From here on, foreign text is in front of a model of this answer. */
   externalSkillData() { this.stranger(); }
 
+  private async runOnDesk(desk: Desk, command: string, order: Order, hold?: Hold) {
+    let dispatched = false;
+    try {
+      return await desk.computers.run(this.account,command,order,hold?.id,async () => { dispatched = true; });
+    } catch (error) {
+      // A refused preflight or a failed boot did not run user code. A timeout
+      // after dispatch may still be billed and must retain the reservation.
+      if (!dispatched && hold?.operatorComputer)
+        await desk.computers.cancelBeforeDispatch(this.account,hold);
+      throw error;
+    }
+  }
+
   // Local MCP work goes through the account's existing meter. Only the server
   // definition from trusted configuration can construct a provisioning command.
   async skillProcess(recipe:Local, signal:AbortSignal, permitted:()=>Promise<boolean>, call?:Invocation) {
@@ -253,7 +267,7 @@ export class Toolbox {
       if (!unchanged(recipe) || !await permitted()) throw Error("Skill unavailable");
       const held=await this.take!("computer",computerReservation(seconds));
       if (!held) throw Error("No computer budget");
-      const result=await desk.computers.run(this.account,command,{seconds,signal,stdin,most:128*1024},held.id);
+      const result=await this.runOnDesk(desk,command,{seconds,signal,stdin,most:128*1024},held);
       if (!held.id) await held.settle(result.micros);
       if (result.code!==0 || result.late) throw Error("MCP process failed");
       return result;
@@ -387,7 +401,7 @@ export class Toolbox {
       // Taken before it starts, for the longest it may take. If this throws, what was taken stays taken.
       const held = await this.take?.("computer", computerReservation(seconds));
       if (this.take && !held) throw Error("The budget of the plan has no room for the computer any more. Answer with what you have, and say what is missing.");
-      const ran = await desk.computers.run(this.account, command, { seconds, signal, ...more }, held?.id);
+      const ran = await this.runOnDesk(desk, command, { seconds, signal, ...more }, held);
       if(held && !held.id) await held.settle(ran.micros);
       micros += ran.micros;
       if (ran.lost) note += "[Your computer broke down since you last used it. Files of that last time may be missing. Check before you rely on them, and tell the person if something is gone.]\n";

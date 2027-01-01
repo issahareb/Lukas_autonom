@@ -14,7 +14,10 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Machine, Machines, Order, Ran } from "./machines";
-import { Halted, operatorEntitlement, planOf, type PlanName } from "./plans";
+import { Halted, operatorEntitlement, planOf, type Hold, type PlanName } from "./plans";
+import { inTransaction } from "./db";
+import { finishLocked } from "./settlement";
+import { idleMicros } from "./computer-budget";
 import { IDLE,recordMeter } from "./pool-meter";
 export { computerReservation,COMPUTER_MINUTE } from "./pool-meter";
 
@@ -113,15 +116,25 @@ export class Computers {
       // source may not spend a hold obtained under an expired entitlement.
       if (reservation) {
         const current = await planOf(this.pool,account,this.grants);
-        if (!current.plan.computer || !(await this.pool.query(
-          `SELECT FROM charges c JOIN accounts a ON a.id=c.account_id
+        const approved = current.plan.computer && (await this.pool.query<{handover:boolean}>(
+          `SELECT EXISTS (SELECT FROM computers vm JOIN charges prior
+                 ON prior.account_id=vm.account_id AND (prior.id=vm.idle_hold OR prior.awaiting_meter=vm.meter_generation)
+               WHERE vm.account_id=c.account_id AND prior.held AND prior.operator_computer<>c.operator_computer) handover
+           FROM charges c JOIN accounts a ON a.id=c.account_id
              JOIN quotas q ON q.id=c.quota_id
            WHERE c.id=$1 AND c.account_id=$2 AND c.held AND c.model='computer'
              AND a.stopped_at IS NULL AND a.guest_left IS NULL AND c.plan=$3
              AND c.operator_computer=$4 AND q.is_temporary=$5
              AND q.purchase IS NOT DISTINCT FROM $6::text AND q.account_id=a.id`,
-          [reservation,account,current.plan.name,operatorEntitlement(current),!!current.temporary,current.purchase ?? null])).rowCount)
-          throw new Halted("Computer access changed");
+          [reservation,account,current.plan.name,operatorEntitlement(current),!!current.temporary,current.purchase ?? null])).rows[0];
+        if (!approved) throw new Halted("Computer access changed");
+        // A subscription can begin while an invited user's computer is warm.
+        // Settle the prior interval at the boundary, before running new work.
+        if (approved.handover) {
+          const reading = await machine.run(METER,{seconds:10});
+          if (reading.code !== 0 || reading.late || !meter(reading.err)) throw new Halted("Meter unavailable");
+          await this.cost(account,machine.id,reading.err,undefined,true);
+        }
       }
       await beforeRun?.();
       order.signal?.throwIfAborted();
@@ -137,6 +150,30 @@ export class Computers {
          WHERE c.account_id=f.account_id AND c.machine=f.machine`, [lease, IDLE]);
     }
   }
+  // A cancelled cold boot can still create an idle VM. Release the command
+  // part and keep at most one idle hold until the collector takes a reading.
+  async cancelBeforeDispatch(account: string, hold: Hold) {
+    if (!hold.operatorComputer || !hold.id) return hold.settle(0);
+    const id = hold.id;
+    const release = () => inTransaction(this.pool,async db => {
+      await db.query("SELECT pg_advisory_xact_lock(726513912)");
+      const idle = await db.query(`UPDATE computers vm SET idle_hold=$2
+        FROM charges h WHERE vm.account_id=$1 AND vm.machine IS NOT NULL AND vm.idle_hold IS NULL
+          AND h.id=$2 AND h.account_id=vm.account_id AND h.operator_computer AND h.held
+          AND NOT EXISTS(SELECT FROM charges WHERE held AND awaiting_meter=vm.meter_generation)`,[account,id]);
+      if (idle.rowCount) {
+        await db.query("UPDATE charges SET micros=least(micros,$2),expected=least(expected,$2) WHERE id=$1",[id,idleMicros]);
+      } else {
+        await finishLocked(db,id,{real:0},account);
+      }
+    });
+    const opening = this.opening.get(account);
+    if (!opening) return release();
+    // Never block a cancelled request on provisioning. On a worker crash the
+    // original reservation stays visible, rather than funding an extra run.
+    void opening.then(release,release).catch(()=>logger.warn("Computer cancellation needs reconciliation"));
+  }
+
   async info(account: string): Promise<{ since: Date; running: boolean } | null> {
     const { rows: [row] } = await this.pool.query<{ since: Date; running: boolean }>("SELECT created_at AS since, machine IS NOT NULL AS running FROM computers WHERE account_id=$1", [account]);
     return row ?? null;

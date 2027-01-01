@@ -350,13 +350,13 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     if(key) await client.query("INSERT INTO pool_attempts(token,fingerprint,reservation) VALUES($1,$2,$3)",[key,fingerprint,id]);
     return {
       attemptKey:item.attemptKey, micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
-      id,model:item.model,capped,
+      id,model:item.model,capped,operatorComputer:operator,
       settle: real=>finish(pool,id,{real}),
       replace: items=>finish(pool,id,{items}),
     };
   });
 }
-export type Hold = { attemptKey?:string; id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
+export type Hold = { operatorComputer?:boolean; attemptKey?:string; id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
 
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */
 export const freePotEmpty = async (db: Db, usd: number) => await freeSpent(db) >= usd * 1_000_000;

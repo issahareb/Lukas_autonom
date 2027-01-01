@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type pg from "pg";
 import { Declined } from "./chat";
-import { offline, quote, type Computers } from "./computer";
+import { computerReservation, offline, quote, type Computers } from "./computer";
 import type { Config } from "./config";
 import { inTransaction } from "./db";
 import { Halted, hold, planOf, type Hold } from "./plans";
-import { computerReservation } from "./computer";
 
 const seconds = 30, output = 32_768;
 const commands = new Map([["python", "python3 -"], ["javascript", "node -"], ["files", "ls -la"]]);
@@ -110,7 +109,10 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
   } catch (error) {
     // Only refund when the user command provably never reached the provider.
     // Once dispatched the normal meter/reconciliation path owns the hold.
-    if (reservation && !dispatched) await reservation.settle(0);
+    if (reservation && !dispatched) {
+      if (reservation.operatorComputer) await machines.cancelBeforeDispatch(account,reservation);
+      else await reservation.settle(0);
+    }
     if (error instanceof Halted) throw new WorkspaceError(403, "access", "Check plan or emergency stop");
     if (error instanceof Declined) throw error;
     // Never log provider details or replay an execution with an unknown outcome.
