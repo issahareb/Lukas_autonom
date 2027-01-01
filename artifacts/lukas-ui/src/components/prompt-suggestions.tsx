@@ -37,7 +37,7 @@ export function PromptSuggestions({ onFill, hidden = false, children }: {
     <ul key={from} aria-label={t("Vorschläge")}>
       {ready && items.slice(from, from + rows).map(item => <li key={item.key}>
         <button type="button" className="idee" aria-label={item.label} aria-description={item.text} onClick={() => pick(item)}>
-          <img src={item.picture} alt="" width={44} height={44} />
+          <span className="idee-icon" aria-hidden="true"><item.Icon size={22} strokeWidth={1.8} /></span>
           <strong>{item.label}</strong><small>{item.text}</small><span className="idee-knopf">{item.action}</span>
         </button>
       </li>)}

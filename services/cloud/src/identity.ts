@@ -159,6 +159,7 @@ export class Identity {
     let account = await find(person.provider, person.subject) ?? (person.proven ? await find("email", person.email) : undefined);
     const created = !account;
     // Only an account without any sign-in can be taken over. Everybody else's stays where it is.
+    if(loose && account && loose!==account) await client.query("SELECT pg_advisory_xact_lock(726513912)");
     const own = loose && loose !== account && (await client.query("SELECT 1 FROM accounts a WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) FOR UPDATE", [loose])).rowCount ? loose : undefined;
     if (!account && own) {
       account = own;

@@ -177,6 +177,30 @@ struct RowSymbol: View {
     }
 }
 
+/// Shared by the chat preview, the saved skill and the revision screen.
+/// The symbol is decorative. VoiceOver reads the original step once.
+struct SkillLines: View {
+    let lines: [String]
+    var trace = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: trace ? 5 : 8) {
+            ForEach(lines.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: trace ? "arrow.turn.down.right" : "circle.fill")
+                        .font(trace ? .caption : .system(size: 5))
+                        .baselineOffset(trace ? 0 : 3)
+                        .foregroundStyle(trace ? Color.muted : Color.glowText)
+                        .frame(width: trace ? 14 : 8)
+                        .accessibilityHidden(true)
+                    Text(lines[index]).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(trace ? .caption : .subheadline)
+    }
+}
+
 /// One calm line for a problem, with a way on.
 struct ProblemNote: View {
     let text: String

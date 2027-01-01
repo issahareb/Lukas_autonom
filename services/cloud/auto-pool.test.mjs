@@ -46,6 +46,8 @@ test("automatic pooling waits for production, serializes holds and stays closed 
     await ledger.query("UPDATE purchases SET environment='Production',first_paid_at=NULL");
     assert.equal((await status()).customers,0);
     await ledger.query("UPDATE purchases SET first_paid_at=now()");
+    assert.equal((await status()).customers,0,"a historic payment alone is insufficient");
+    await ledger.query("UPDATE purchases SET paid_from=now(),paid_until=expires_at,paid_transaction='100'");
     assert.equal((await status()).spendableEUR,7.2);
     assert.equal(await latch(),0);
     const holds = (await Promise.all([take(4000000),take(4000000)])).filter(Boolean);

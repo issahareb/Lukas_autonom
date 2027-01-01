@@ -144,7 +144,10 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
   });
   app.get(path+"/owner/outcomes",async(req,res)=>{
     res.set("Cache-Control","private, no-store");
-    res.json({cohort:await outcomes(pool),pool:await budgetSummary(pool,who(req)),costs:await costBreakdown(pool)});
+    res.json(await inTransaction(pool,async db=>{
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      return {cohort:await outcomes(db),pool:await budgetSummary(db,who(req)),costs:await costBreakdown(db)};
+    }));
   });
   app.get(path+"/owner/video-costs",async(req,res)=>{
     res.json(await videoCosts(pool,who(req)));

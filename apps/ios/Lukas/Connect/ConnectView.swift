@@ -28,7 +28,10 @@ struct ConnectView: View {
                     Section {
                         Button { scans = true } label: { Label(t("Scan the code from the dashboard", "Code aus dem Dashboard scannen"), systemImage: "qrcode.viewfinder") }
                             .buttonStyle(.actionWide).plainRow()
-                    } footer: { Text(t("Dashboard → Settings → iPhone app", "Dashboard → Einstellungen → iPhone-App")) }
+                    } footer: {
+                        Text("Dashboard \(Image(systemName: "chevron.forward")) \(t("Settings", "Einstellungen")) \(Image(systemName: "chevron.forward")) \(t("iPhone app", "iPhone-App"))")
+                            .accessibilityLabel(t("Dashboard, Settings, iPhone app", "Dashboard, Einstellungen, iPhone-App"))
+                    }
                 }
                 Section {
                     TextField("lukas.example.com", text: $address)
@@ -256,8 +259,8 @@ struct Recipients: View {
                     t("Your server uses only models of its own.", "Dein Server nutzt nur eigene Modelle."))
             } else {
                 row("sparkles", others.map(\.name).joined(separator: ", "),
-                    t("To answer, your server passes your messages and files, and what Lukas has stored for them, to these AI providers. You choose them in the dashboard under Settings → Models.",
-                      "Für die Antwort gibt dein Server deine Nachrichten und Dateien und was Lukas dazu gespeichert hat an diese KI-Anbieter weiter. Du wählst sie im Dashboard unter Einstellungen → Modelle."))
+                    t("To answer, your server passes your messages and files, and what Lukas has stored for them, to these AI providers. In the dashboard, open Settings and choose Models to select them.",
+                      "Für die Antwort gibt dein Server deine Nachrichten und Dateien und was Lukas dazu gespeichert hat an diese KI-Anbieter weiter. Öffne im Dashboard die Einstellungen und wähle sie unter „Modelle“ aus."))
             }
         }
     }

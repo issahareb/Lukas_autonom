@@ -937,6 +937,24 @@ test("a long conversation keeps the beginning of its requests, so the cache work
 });
 
 // --- Purchases -------------------------------------------------------------------------------------------------------
+test("current paid transaction funds the pool, a historical one in grace only grants access", async()=>{
+  const customer=await signIn("pool-receipt@example.org");
+  const started=Date.now()-2*DAY;
+  const purchase={originalTransactionId:"897010011",transactionId:"897010012",originalPurchaseDate:started,
+    purchaseDate:started,price:19990,currency:"EUR",expiresDate:Date.now()+DAY};
+  const count=async()=> (await pool.query("SELECT FROM pool_buyers(now()) WHERE account_id=$1",[customer.id])).rowCount;
+  assert.equal((await buy(customer,purchase)).status,200);
+  assert.equal(await count(),1);
+  const store=new m.AppleStore(pool,config,apple.root);
+  await store.notified({signedPayload:await apple.signed({data:{bundleId:APP,
+    signedTransactionInfo:await apple.signed(receipt({...purchase,expiresDate:Date.now()-DAY,signedDate:Date.now()+1000})),
+    signedRenewalInfo:await apple.signed({autoRenewStatus:1,gracePeriodExpiresDate:Date.now()+DAY})}})});
+  assert.equal((await customer.get("/cloud/account")).data.plan,"pro");
+  assert.equal(await count(),0);
+  assert.equal((await buy(customer,{...purchase,signedDate:Date.now()-10000})).status,200);
+  assert.equal(await count(),0,"late restore cannot reopen the paid interval");
+});
+
 test("a purchase counts only with Apple's signature, for one account", async () => {
   const anna = await signIn("buy@example.com"), eve = await signIn("buy-eve@example.com");
   const claim = (who, signed) => who.ask("POST", "/cloud/purchase", { signed });
@@ -3468,6 +3486,7 @@ test("portfolio: a cross-worker hold cannot spend the same room twice or bypass 
     await ledger.query("INSERT INTO accounts(id) VALUES($1)",[subscriber]);
     await ledger.query(`INSERT INTO purchases(account_id,original_id,product,plan,environment,expires_at,signed_at,first_paid_at)
       VALUES($1,'100','test','pro','Production',now()+interval '1 month',now(),now())`,[subscriber]);
+    await ledger.query("UPDATE purchases SET paid_from=now(),paid_until=expires_at,paid_transaction='100'");
     const take=(more={})=>m.hold(ledger,subscriber,new Map(),1,{model:"fixed",pot:"instant",micros:4000000,...more});
     const results=(await Promise.all([take(),take()])).filter(Boolean);
     assert.equal(results.length,1);

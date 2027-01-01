@@ -14,7 +14,7 @@ import { pdfCommand, pdfInput } from "./pdf";
 import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
 import { braveSearch, rests, webSearch, type BraveFailure } from "../../../artifacts/api-server/src/lib/web-search";
-import { install, isSource, offline, quote, type Computers } from "./computer";
+import { computerReservation, install, isSource, offline, quote, type Computers } from "./computer";
 import type { Db } from "./db";
 import { remember, searchMemory, type RecallBudget } from "./memory";
 import { givenType, usedStorage, type StoredFile } from "./files";
@@ -77,7 +77,7 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ].filter(t => t.type === "function" && available(t.function.name));
 /** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
-export const COMPUTER_MINUTE = 4_000;
+export { COMPUTER_MINUTE } from "./computer";
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;
@@ -278,10 +278,10 @@ export class Toolbox {
     let micros = 0, note = "";
     const run = async (command: string, seconds: number, more: { stdin?: Uint8Array; most?: number } = {}) => {
       // Taken before it starts, for the longest it may take. If this throws, what was taken stays taken.
-      const held = await this.take?.("computer", Math.ceil(seconds / 60 * COMPUTER_MINUTE));
+      const held = await this.take?.("computer", computerReservation(seconds));
       if (this.take && !held) throw Error("The budget of the plan has no room for the computer any more. Answer with what you have, and say what is missing.");
-      const ran = await desk.computers.run(this.account, command, { seconds, signal, ...more });
-      await held?.settle(ran.micros);
+      const ran = await desk.computers.run(this.account, command, { seconds, signal, ...more }, held?.id);
+      if(held && !held.id) await held.settle(ran.micros);
       micros += ran.micros;
       if (ran.lost) note += "[Your computer broke down since you last used it. Files of that last time may be missing. Check before you rely on them, and tell the person if something is gone.]\n";
       return ran;

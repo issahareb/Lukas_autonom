@@ -527,7 +527,11 @@ extension LukasCloud {
     public struct Outcomes: Decodable, Sendable {
         public struct Pool: Decodable, Sendable {
             public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
-            public let waitingForBuyer: Bool?, automatic: Bool?
+            public let waitingForBuyer: Bool?, automatic: Bool?, activated: Bool?
+            public let conflicts: Int?, meterGaps: Int?, expectedExits: Int?
+            public let paidMonths: Double?, bookedPerPaidMonthEUR: Double?
+            public let riskEUR: Double?, priorOpenEUR: Double?, overTargetEUR: Double?
+            public let initialRate: Double?, bookedEUR: Double?, estimatedEUR: Double?
             public let targetEUR: Double?, spendableEUR: Double?, bufferEUR: Double?, overSpendableEUR: Double?, rateUSDPerEUR: Double?
         }
         public struct Cohort: Decodable, Sendable {
