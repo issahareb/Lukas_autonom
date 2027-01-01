@@ -184,6 +184,7 @@ private struct LearnedSkills: View {
     @State private var decision: Review?
     @State private var busy = false
     @State private var problem: String?
+    @State private var marketplaceAccount: UUID?
     private var proven: LukasCloud.Skill? {
         mine.filter { ($0.confirmed ?? 0) > 0 }.max { ($0.confirmed ?? 0) < ($1.confirmed ?? 0) }
     }
@@ -293,7 +294,7 @@ private struct LearnedSkills: View {
                 }
                 if let candidate { copyView(candidate) }
             }
-            if let user = app.account?.id {
+            if let user = app.account?.id, user == marketplaceAccount {
                 Section {
                     NavigationLink {
                         MarketDestination(cloud: cloud, app: app, user: user)
@@ -318,6 +319,13 @@ private struct LearnedSkills: View {
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
         .navigationTitle("Skills").disabled(busy)
+        .task(id: app.account?.id) {
+            marketplaceAccount = nil
+            guard let user = app.account?.id, !app.isLocked, app.cloud === cloud,
+                  (try? await cloud.workspace.start()) != nil,
+                  !Task.isCancelled, user == app.account?.id, app.cloud === cloud else { return }
+            marketplaceAccount = user
+        }
         .overlay { if busy { ProgressView() } }
         .task { do { try await refresh() } catch { problem = SignInChoices.explain(error) } }
         .confirmationDialog(t("Allow this template for matching requests?", "Vorlage bei passenden Aufgaben verwenden?"),

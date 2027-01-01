@@ -67,7 +67,7 @@ struct SkillStore: View {
                 try await AppStore.sync()
                 var count=0
                 for await verification in StoreKit.Transaction.currentEntitlements {
-                    guard case .verified(let tx)=verification, tx.productID.hasPrefix("digital.hareb.lukas.skill."),
+                    guard case .verified(let tx)=verification, tx.productType == .nonConsumable, tx.productID.hasPrefix("digital.hareb.lukas.skill."),
                           tx.appAccountToken==model.account, model.current else { continue }
                     try await model.cloud.workspace.receipt(verification.jwsRepresentation)
                     await tx.finish()
@@ -185,6 +185,7 @@ struct ListingDetails: View {
             } else { Text(t("Listing unavailable","Angebot nicht verfügbar")) }
         }.navigationTitle(t("Details","Details")).navigationBarTitleDisplayMode(.inline)
         .task(id:item?.product) {
+            product = nil
             guard let item,item.paid,let id=item.product,id.hasPrefix("digital.hareb.lukas.skill."),model.value?.mode != "off" else { return }
             product = try? await Product.products(for:[id]).first { $0.id==id && $0.type == .nonConsumable }
         }
@@ -208,7 +209,7 @@ struct ListingDetails: View {
                 }
             } else if pending {
                 Text(t("Waiting for Apple approval.","Wartet auf Bestätigung durch Apple."))
-            } else if let product,product.id==item.product {
+            } else if let product,product.id==item.product,model.value?.mode != "off" {
                 Button(t("Buy once · \(product.displayPrice)","Einmal kaufen · \(product.displayPrice)")) { buy(product) }.buttonStyle(.actionWide).disabled(buying)
             } else { Text(t("Currently unavailable from Apple.","Derzeit nicht über Apple verfügbar.")) }
         }
@@ -231,7 +232,7 @@ struct ListingDetails: View {
         model.send(.market,action,["edition":edition.uuidString,"id":item.id.uuidString,"product":sku]) { dismiss() }
     }
     private func buy(_ product:Product) {
-        guard model.current,!buying else { return }
+        guard model.current,!buying,model.value?.mode != "off",product.type == .nonConsumable,item?.product == product.id else { return }
         buying=true
         Task {
             defer { buying=false }
@@ -280,6 +281,7 @@ struct MarketDestination: View {
             else { Button(t("Retry","Erneut versuchen")) { Task { await model.reload() } } }
         }
         .task { await model.reload() }
+        .onChange(of:model.current) { _,active in if !active { dismiss() } }
         .disabled(model.busy)
         .alert(t("Skill marketplace","Skill-Marktplatz"),isPresented:Binding(get:{model.issue != nil}, set:{ if !$0 { if model.value==nil { dismiss() }; model.issue = nil } })) {
             Button("OK") { if model.value==nil { dismiss() }; model.issue=nil }

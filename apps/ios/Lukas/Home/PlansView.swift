@@ -21,6 +21,8 @@ struct PlansView: View {
     @State private var code = ""
 
     @State private var presentation: DeskStart?
+    @State private var participant: UUID?
+
     private var paid: [LukasCloud.Offer.Plan] { app.offer?.plans.filter { !$0.products.isEmpty } ?? [] }
 
     var body: some View {
@@ -28,7 +30,7 @@ struct PlansView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     hero
-                    if let presentation { PlanEmphasis(info: presentation) }
+                    if let presentation, participant == app.account?.id { PlanEmphasis(info:presentation) }
                     if isOffline {
                         ProblemNote(text: t("The plans cannot be loaded right now.", "Die Pläne lassen sich gerade nicht laden."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
                     } else if paid.isEmpty || app.shop.isLoading { ProgressView().frame(height: 160) } else {
@@ -50,12 +52,20 @@ struct PlansView: View {
             .background(Color.paper).foregroundStyle(.ink).solidTopEdge()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Close", "Schließen")) { dismiss() }.accessibilityIdentifier("close-plans") } }
         }
-        .task {
+        .task(id:app.account?.id) {
+            presentation = nil
+            participant = nil
+            let person = app.account?.id
             await load()
-            guard let cloud = app.cloud, !app.shop.items.isEmpty, let data = try? await cloud.workspace.start(),
-                  app.cloud === cloud, !Task.isCancelled else { return }
+            guard let person, app.account?.id == person, !Task.isCancelled,
+                  let cloud = app.cloud, app.account?.isLoose == false, app.account?.guest == nil,
+                  !app.shop.items.isEmpty, !app.isLocked, !app.isSignedOut,
+                  let data = try? await cloud.workspace.start(), data.settings.research,
+                  let trial = data.trial, app.cloud === cloud, app.account?.id == person,
+                  !Task.isCancelled, !app.isLocked, !app.isSignedOut else { return }
+            participant = person
             presentation = data
-            if let trial = data.trial { _ = try? await cloud.workspace.record(trial.trial, "view") }
+            _ = try? await cloud.workspace.record(trial.trial, "view")
         }
         .onChange(of: manages) { _, open in if open { event("manage") } }
         .onDisappear { app.diagnostics.record(.plansClosed) }
@@ -90,9 +100,9 @@ struct PlansView: View {
                 if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.glowText).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glowSoft, in: .capsule) }
             }
             if let item {
-                if presentation?.trial?.arm == "comparison" {
-                    PlanArithmetic(item: item, monthly: plan.products.first(where: { $0.hasSuffix(".month") }).flatMap { app.shop.items[$0] },
-                                   yearly: yearly, recommend: plan.name == "pro" && app.account?.isFree == true)
+                if participant == app.account?.id, presentation?.trial?.arm == "comparison" {
+                    PlanArithmetic(item:item,monthly:plan.products.first { $0.hasSuffix(".month") }.flatMap { app.shop.items[$0] },
+                                   yearly:yearly,recommend:plan.name == "pro" && app.account?.isFree == true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -159,7 +169,8 @@ struct PlansView: View {
     }
 
     private func event(_ name: String) {
-        guard let test = presentation?.trial, let cloud = app.cloud else { return }
+        guard let test = presentation?.trial, let cloud = app.cloud, let participant,
+              app.account?.id == participant, !app.isLocked, !app.isSignedOut else { return }
         Task { _ = try? await cloud.workspace.record(test.trial, name) }
     }
 

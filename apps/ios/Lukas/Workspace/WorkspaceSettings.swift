@@ -8,12 +8,6 @@ struct DeskPreferences: View {
     @State private var nickname = ""
     @State private var focus = ""
     @State private var topics = ""
-    @State private var headline = ""
-    @State private var summary = ""
-    @State private var topic = ""
-    @State private var forget: UUID?
-    @State private var deleting = false
-
     var body: some View {
         Form {
             if let state=model.value {
@@ -34,20 +28,6 @@ struct DeskPreferences: View {
                     TextField(t("Topics, separated by commas","Themen mit Komma trennen"),text:$topics)
                     Button(t("Apply","Übernehmen")) { model.send(.options,"interests",["focus":focus,"topics":topics]) }
                 }
-                Section(t("Memory","Gedächtnis")) {
-                    consent("upkeep",state.settings.upkeep,t("Archive exact duplicates","Exakte Duplikate archivieren"))
-                    Text(t("Keeps the newest identical fact. Recover duplicates here for 30 days. Restoring pauses automatic cleanup.",
-                           "Die neueste identische Erinnerung bleibt. Du kannst Duplikate 30 Tage zurückholen. Wiederherstellen pausiert das Aufräumen.")).font(.footnote)
-                    ForEach(state.archive) { fact in
-                        DisclosureGroup(fact.text) {
-                            Button(t("Restore","Wiederherstellen")) { model.send(.library,"restoreFact",["id":fact.id.uuidString]) }
-                            Button(t("Delete permanently","Endgültig löschen"),role:.destructive) { forget=fact.id; deleting=true }
-                        }
-                    }
-                    consent("background",state.settings.background,t("Improve skills in the background","Skills im Hintergrund verbessern"))
-                    Text(t("Only private skills you enabled individually. Recent chats may be sent to your model and count against your allowance.",
-                           "Nur für einzeln aktivierte private Skills. Aktuelle Chats können an dein Modell gehen und dein Kontingent belasten.")).font(.footnote)
-                }
                 Section(t("Product research","Produktverbesserung")) {
                     consent("research",state.settings.research,t("Participate in plan comparisons","An Tarifvergleichen teilnehmen"))
                     Text(t("Same prices. The server records the variant and actions such as viewing or starting checkout. It compares usage, costs and purchases for 30 days. Withdraw to erase your experiment history. No chat text is sent for this.",
@@ -60,9 +40,7 @@ struct DeskPreferences: View {
         .onAppear {
             if let o=model.value?.settings { nickname=o.nickname;focus=o.focus;topics=o.topics }
         }
-        .confirmationDialog(t("Delete permanently?","Endgültig löschen?"),isPresented:$deleting) {
-            Button(t("Delete","Löschen"),role:.destructive) { if let forget { model.send(.library,"forgetFact",["id":forget.uuidString]) } }
-        }
+
     }
 
     private func consent(_ key:String,_ current:Bool,_ label:String)->some View {
@@ -71,14 +49,6 @@ struct DeskPreferences: View {
         }))
     }
     @ViewBuilder private func operatorTools(_ state:DeskState)->some View {
-        Section(t("Post news","Neuigkeit veröffentlichen")) {
-            TextField(t("Topic","Thema"),text:$topic)
-            TextField(t("Headline","Titel"),text:$headline)
-            TextField(t("Text","Text"),text:$summary,axis:.vertical)
-            Button(t("Publish in feed","Im Feed veröffentlichen")) {
-                model.send(.library,"publishNews",["title":headline,"summary":summary,"topic":topic]) { headline="";summary="";topic="" }
-            }.disabled(topic.isEmpty || headline.isEmpty || summary.isEmpty)
-        }
         Section(t("Experiment results","A/B-Auswertung")) {
             ForEach(state.metrics.indices,id:\.self) { i in
                 let m=state.metrics[i]

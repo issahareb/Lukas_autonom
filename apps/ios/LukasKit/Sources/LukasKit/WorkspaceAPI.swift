@@ -95,7 +95,7 @@ public enum DeskLogic {
         return result
     }
     public static func share(_ messages: [Message], all: Bool, german: Bool) -> String {
-        let saved = messages.filter { $0.id > 0 && $0.role != .system && !$0.content.isEmpty }
+        let saved = messages.filter { $0.id > 0 && ($0.role == .user || $0.role == .assistant) && !$0.content.isEmpty }
         if !all { return saved.last(where: { $0.role == .assistant })?.content ?? "" }
         return saved.map { ($0.role == .user ? (german ? "Ich" : "Me") : "L.U.K.A.S.") + "\n" + $0.content }.joined(separator: "\n\n")
     }

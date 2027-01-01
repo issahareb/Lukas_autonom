@@ -134,7 +134,7 @@ struct ResultLinks: View {
         }.navigationTitle(t("Share results","Ergebnisse teilen"))
     }
     private func prepare(_ all:Bool) {
-        guard let chat = model.app.chat, !chat.isBusy, !chat.isLoading else { return }
+        guard model.current, let chat = model.app.chat, !chat.isBusy, !chat.isLoading else { return }
         title = chat.title.isEmpty ? "L.U.K.A.S." : chat.title
         text = DeskLogic.share(chat.messages,all:all,german:AppLanguage.code=="de")
     }

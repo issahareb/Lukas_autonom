@@ -21,9 +21,9 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
-                if let account = app.account, !account.isLoose, let cloud = app.cloud, !app.isSignedOut {
+                if let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
                     ToolbarItem(placement: .topBarTrailing) {
-                        WorkspaceEntry(account: account.id, cloud: cloud).id(account.id)
+                        WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
                     }
                 }
                 if !isHome {

@@ -85,10 +85,10 @@ final class Shop {
         guard case .verified(let transaction) = found, let claim else { return .failed(nil) }
         do {
             if transaction.productID.hasPrefix("digital.hareb.lukas.skill.") {
-                // A pending skill purchase may arrive after an account switch. Never pass it to the subscription handler.
                 let state = AppState.shared
                 guard let cloud = state.cloud, let buyer = transaction.appAccountToken,
-                      transaction.productType == .nonConsumable, state.account?.id == buyer else { return .waiting }
+                      transaction.productType == .nonConsumable, state.account?.id == buyer,
+                      !state.isSignedOut, !state.isLocked else { return .waiting }
                 try await cloud.workspace.receipt(found.jwsRepresentation)
             } else {
                 try await claim(found.jwsRepresentation)

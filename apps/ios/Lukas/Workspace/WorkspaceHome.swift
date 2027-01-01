@@ -181,6 +181,7 @@ struct DeskHome: View {
         .disabled(model.busy)
         .overlay { if model.busy { ProgressView().padding().background(.regularMaterial,in:Capsule()) } }
         .task { model.exit = { [dismiss] in dismiss() }; await model.reload() }
+        .onChange(of:model.current) { _,current in if !current { dismiss() } }
         .alert(t("Workspace", "Arbeitsbereich"), isPresented: Binding(get:{ model.issue != nil },set:{ if !$0 { model.issue = nil } })) {
             Button("OK") { model.issue = nil }
         } message: { Text(model.issue ?? "") }
