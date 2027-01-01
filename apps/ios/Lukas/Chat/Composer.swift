@@ -48,16 +48,7 @@ struct Composer: View {
             }
             OpeningRow(openness: isWriting ? 1 : 0) {
                 add
-                TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
-                    .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
-                    .accessibilityLabel(t("Message Lukas", "Nachricht an Lukas"))
-                    .accessibilityIdentifier("message")
-                    .onChange(of: hasFocus) { _, focused in
-                        if focused && !still { playLight() } else { lightStart = nil }
-                    }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if hasFocus && !still { playLight() }
-                    })
+                messageField
                 if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
@@ -113,6 +104,67 @@ struct Composer: View {
         .alert(t("This file is too large.", "Diese Datei ist zu groß."), isPresented: $tooLarge) {} message: {
             Text(app.isHosted ? t("Choose up to five photos, PDFs or text files within your plan limit.", "Wähle bis zu fünf Fotos, PDFs oder Textdateien innerhalb deines Tariflimits.") : t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
         }
+    }
+
+    @State private var dismissedReply: ReplySuggestion?
+
+    private var suggestedReply: ReplySuggestion? {
+        guard hasFocus, !app.isLocked, app.chat === chat, chat.draft.isEmpty,
+              !chat.isBusy, !chat.isLoading, !chat.isUploading, chat.problem == nil,
+              chat.pending.isEmpty, chat.waiting.isEmpty, chat.about == nil,
+              chat.openApprovals.isEmpty, chat.clarification == nil, chat.handover == nil,
+              let id = chat.conversationId, chat.messages.last?.id != dismissedID(in: id)
+        else { return nil }
+        return ReplySuggestion(messages: chat.messages, conversationID: id, language: chat.language)
+    }
+
+    private func dismissedID(in conversation: Int) -> Int? {
+        dismissedReply?.conversationID == conversation ? dismissedReply?.messageID : nil
+    }
+
+    private func edit(_ value: String, preview: ReplySuggestion?) {
+        guard let preview else { chat.draft = value; return }
+        guard app.chat === chat, !app.isLocked, chat.conversationId == preview.conversationID else { return }
+        guard !value.isEmpty || !chat.draft.isEmpty else { return }
+        let current = suggestedReply
+        if current == preview { dismissedReply = preview }
+        chat.draft = preview.replacingSpace(value, draft: chat.draft, current: current)
+    }
+
+    private var messageField: some View {
+        let preview = suggestedReply
+        let label = t("Message Lukas", "Nachricht an Lukas")
+        let input = Binding(get: { chat.draft }, set: { edit($0, preview: preview) })
+        let hint = preview.map { $0.text + " " + t("Press Space to insert.", "Mit der Leertaste übernehmen.") } ?? ""
+        return ZStack(alignment: .topLeading) {
+            if let preview {
+                Text(verbatim: preview.text)
+                    .foregroundStyle(.secondary).lineLimit(7)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            TextField(label, text: input, prompt: Text(preview == nil ? label : ""), axis: .vertical)
+                .lineLimit(1...7).focused($hasFocus)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("message")
+                .accessibilityHint(Text(hint))
+                .accessibilityActions {
+                    if let preview {
+                        Button(t("Insert suggestion", "Vorschlag übernehmen")) {
+                            guard suggestedReply == preview else { return }
+                            edit(" ", preview: preview)
+                        }
+                    }
+                }
+                .onChange(of: hasFocus) { _, focused in
+                    if focused && !still { playLight() } else { lightStart = nil }
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    if hasFocus && !still { playLight() }
+                })
+        }
+        .padding(.vertical, 11)
     }
 
     private var searchText: String {
