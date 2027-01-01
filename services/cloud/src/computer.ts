@@ -25,7 +25,11 @@ const PATH = `${PACKAGES}/py/bin:${PACKAGES}/node/bin:/usr/local/bin:/usr/bin:/b
 /** An ordinary user, no way to more rights, no network but its own, and nothing keeps running afterwards. */
 export function offline(command: string, seconds: number): string {
   const user = `setpriv --reuid lukas --regid lukas --init-groups --no-new-privs --inh-caps=-all --bounding-set=-all env -i HOME=${HOME} USER=lukas LANG=C.UTF-8 PATH=${PATH} PYTHONPATH=${PACKAGES}/py NODE_PATH=${PACKAGES}/node/lib/node_modules MPLBACKEND=Agg bash -c ${quote(`cd ${WORK} && { ${command}\n}`)}`;
-  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && exec ${user}`)}`;
+  // --mount-proc creates a private mount namespace. This scratch area vanishes
+  // with the command and is never part of a saved account disk.
+  const scratch = process.env.LUKAS_COMPUTER_TMPFS === "on"
+    ? "mount -t tmpfs -o size=256m,mode=1777,nosuid,nodev tmpfs /tmp && " : "";
+  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
 }
 
 const PACKAGE = {

@@ -8,6 +8,7 @@
  *   ADMIN_DATABASE_URL=postgresql://… node --test services/cloud/cloud.test.mjs
  */
 import assert from "node:assert/strict";
+import express from "express";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID, X509Certificate } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -168,7 +169,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "vault", "vault-storage", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -4782,4 +4783,94 @@ test("priority correction supersedes unstarted effects and can only reach the in
   assert.equal(events.filter(e => e.hinzugefuegt?.key === key).length, 1);
   assert.deepEqual((await a.get("/cloud/facts")).data, []);
   assert.equal((await steer(turn)).status, 409);
+});
+
+test("Personal storage: logical limits, final partial block, byte mutations", async () => {
+  const mb = 1024 ** 2;
+  assert.deepEqual(Object.values(m.allowances).map(p => [p.total/mb,p.maxFile/mb]),
+    [[500,20],[25*1024,500],[100*1024,2048]]);
+  assert.equal(m.partSize(2**31,511),4*mb);
+  assert.equal(m.partSize(2**31,512),0);
+  assert.equal(m.partSize(4*mb+7,1),7);
+  for (const bad of [-1,0.5,NaN,Infinity]) assert.equal(m.partSize(45,bad),0);
+  const bytes = Buffer.alloc(42_000,65), hash = createHash("sha256").update(bytes).digest("hex");
+  const encoded = await m.pack(bytes);
+  assert.ok(encoded.compressed);
+  assert.deepEqual(await m.unpack(encoded.bytes,true,hash),bytes);
+  for (const i of [0,Math.floor(encoded.bytes.length/2),encoded.bytes.length-1]) {
+    const changed = Buffer.from(encoded.bytes);
+    changed[i] ^= 0xff;
+    await assert.rejects(m.unpack(changed,true,hash));
+  }
+  await assert.rejects(m.unpack(bytes,false,"0".repeat(64)));
+});
+
+test("Vault HTTP: reservations, retries, deduplication, deletion, archive and account isolation", async () => {
+  const people = [randomUUID(),randomUUID()], objects = new Map(), app = express();
+  await pool.query("INSERT INTO accounts(id) VALUES($1),($2)",people);
+  const store = {
+    put: async (key,bytes) => objects.set(key,bytes), get: async key => objects.get(key),
+    remove: async key => objects.delete(key),
+  };
+  app.use(express.json());
+  m.vaultRoutes(app,pool,config,req => people[Number(req.headers.person)],store);
+  app.use((err,_req,res,_next)=>res.sendStatus(err.status ?? 500));
+  const service = app.listen(0,"127.0.0.1");
+  try {
+    await new Promise(resolve=>service.once("listening",resolve));
+    const send = async (person,path,method,body,status) => {
+      const binary = Buffer.isBuffer(body);
+      const r = await fetch("http://127.0.0.1:"+service.address().port+"/api/cloud/vault"+path,{
+        method,headers:{person:String(person),"content-type":binary?"application/octet-stream":"application/json"},
+        body:binary?body:JSON.stringify(body),
+      });
+      assert.equal(r.status,status,path);
+      return r;
+    };
+    const data = Buffer.from("synthetic block"), start = async (user) =>
+      "/"+(await (await send(user,"","POST",{name:"same.txt",bytes:data.length},201)).json()).id;
+    await send(0,"","POST",{name:"a",bytes:20*1024**2+1},413);
+    await send(0,"","POST",{name:"../a",bytes:1},400);
+    // Two writers compete for the last logical byte. No large payload needed.
+    const seed=randomUUID();
+    await pool.query("INSERT INTO vault_files(id,account_id,name,bytes,ready) VALUES($1,$2,'prior', $3,true)",
+      [seed,people[0],500*1024**2-1]);
+    const races=await Promise.all([0,1].map(() => fetch("http://127.0.0.1:"+service.address().port+"/api/cloud/vault",{
+      method:"POST", headers:{person:"0","content-type":"application/json"},body:JSON.stringify({name:"last.txt",bytes:1}),
+    })));
+    assert.deepEqual(races.map(r=>r.status).sort(),[201,507]);
+    await pool.query("DELETE FROM vault_files WHERE account_id=$1",[people[0]]);
+    const a=await start(0), b=await start(0), c=await start(1);
+    await send(0,a+"/complete","POST",undefined,409);
+    await send(1,a+"/0","PUT",data,404);
+    await send(0,a+"/0","PUT",data.subarray(1),400);
+    await send(0,a+"/0","PUT",data,204);
+    await send(0,a+"/0","PUT",Buffer.alloc(data.length),409);
+    for(const [person,path] of [[0,a],[0,b],[1,c]]) {
+      await send(person,path+"/0","PUT",data,204);
+      await send(person,path+"/complete","POST",undefined,204);
+      await send(person,path+"?pending=1","DELETE",undefined,404);
+    }
+    assert.equal(objects.size,2);
+    await send(1,a+"/0","GET",undefined,404);
+    await send(1,a,"DELETE",undefined,404);
+    await send(0,a,"DELETE",undefined,204);
+    await pool.query("UPDATE vault_files SET touched=now()-interval '91 days' WHERE account_id=$1",[people[0]]);
+    const sweep = async () => {
+      await pool.query("UPDATE vault_garbage SET due=now() WHERE object_id=ANY($1::uuid[])",[[...objects.keys()]]);
+      await m.maintainVault(pool,store);
+    };
+    await sweep();
+    assert.equal(objects.size,2);
+    assert.equal((await (await send(0,"","GET",undefined,200)).json())[0].archived,true);
+    assert.deepEqual(Buffer.from(await (await send(0,b+"/0","GET",undefined,200)).arrayBuffer()),data);
+    assert.equal((await (await send(0,"","GET",undefined,200)).json())[0].archived,false);
+    await pool.query("DELETE FROM accounts WHERE id=ANY($1::uuid[])",[people]);
+    await sweep();
+    assert.equal(objects.size,0);
+  } finally {
+    service.closeAllConnections();
+    service.close();
+    await pool.query("DELETE FROM accounts WHERE id=ANY($1::uuid[])",[people]);
+  }
 });
