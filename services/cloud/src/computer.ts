@@ -64,10 +64,22 @@ const METER = "{ cat /proc/uptime; head -n 1 /proc/stat; grep -E '^Mem(Total|Fre
 export function meter(text: string): { up: number; cpu: number; gb: number } | undefined {
   const found = /([\d.]+) [\d.]+\ncpu +([\d ]+)\nMemTotal: +(\d+) kB\nMemFree: +(\d+) kB\s*$/.exec(text);
   if (!found) return;
-  const ticks = found[2].trim().split(" ").map(Number);
+  const ticks = found[2].trim().split(/ +/).map(Number);
+  if (ticks.length < 5) return;
   // Waiting (4th and 5th number) is not work, and guests (9th and 10th) are already in the first two.
   const work = ticks.reduce((sum, value, i) => (i === 3 || i === 4 || i > 7 ? sum : sum + value), 0);
-  return { up: Number(found[1]), cpu: work / 100, gb: ((Number(found[3]) - Number(found[4])) * 1024) / 1e9 };
+  const up = Number(found[1]), cpu = work / 100, gb = ((Number(found[3]) - Number(found[4])) * 1024) / 1e9;
+  if (![up,cpu,gb].every(value => Number.isFinite(value) && value >= 0)) return;
+  return { up, cpu, gb };
+}
+
+function waitForMachine(pending: Promise<Machine | undefined>, signal: AbortSignal) {
+  return new Promise<Machine | undefined>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    if (signal.aborted) stop();
+  });
 }
 
 type Kept = { name: string; machine: string | null; saved: boolean; closing: boolean };
@@ -81,9 +93,12 @@ export class Computers {
   constructor(private readonly pool: pg.Pool, private readonly machines: Machines, private readonly grants: ReadonlyMap<string, PlanName>) {}
 
   /** `command` is one of `offline` or `install`. What the machine cost since the last time comes back with the result. */
-  async run(account: string, command: string, order: Order, reservation?:string): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
+  async run(account: string, command: string, order: Order, reservation?:string, beforeRun?: () => Promise<void>): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
     order.signal?.throwIfAborted();
-    const machine = order.existingOnly ? await this.existing(account) : await this.machine(account, order.seconds);
+    const pending = order.existingOnly ? this.existing(account) : this.machine(account, order.seconds);
+    // Provisioning may outlive the connection. Never dispatch a command from a
+    // detached promise. A late machine is still tracked by the idle collector.
+    const machine = order.signal ? await waitForMachine(pending, order.signal) : await pending;
     if (!machine || (order.existingOnly && machine.state !== "running")) throw Error("No running computer to inspect");
     const lease = randomUUID();
     const held = await this.pool.query(
@@ -93,6 +108,9 @@ export class Computers {
       [lease, account, machine.id, order.seconds + IDLE]);
     if (!held.rowCount) throw Error("The computer changed before the command started");
     try {
+      order.signal?.throwIfAborted();
+      // A slow provision must never let a cancelled or revoked IDE request reach the shell.
+      await beforeRun?.();
       order.signal?.throwIfAborted();
       const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
       // A timeout may truncate stderr. Read the cumulative counters without repeating the command.
@@ -149,9 +167,22 @@ export class Computers {
       if (running) return running;
       if (kept.machine) logger.warn("A computer ended without being put away");
       const fresh = await this.machines.start(kept.saved ? kept.name : undefined);
-      const mine = await this.pool.query("UPDATE computers SET machine=$2, meter_generation=gen_random_uuid(), idle_hold=NULL, up=0, cpu=0, idle_at=now()+make_interval(secs=>$5) WHERE account_id=$1 AND name=$3 AND machine IS NOT DISTINCT FROM $4", [account, fresh.id, kept.name, kept.machine, seconds + IDLE])
-        .catch(async (error) => { await fresh.end().catch(() => undefined); throw error; });
-      if (mine.rowCount) { if (kept.machine) this.broken.add(account); return fresh; }
+      try {
+        // Both template boots and checkpoint restores can inherit cumulative counters.
+        // Publish the machine and its baseline together, before accepting any work.
+        const first = await fresh.run(METER, { seconds: 10 });
+        const base = first.code === 0 && !first.late ? meter(first.err) : undefined;
+        if (!base) throw Error("Computer baseline unavailable");
+        const mine = await this.pool.query(
+          `UPDATE computers SET machine=$2, meter_generation=gen_random_uuid(), idle_hold=NULL,
+             up=$6, cpu=$7, metered_at=clock_timestamp(), idle_at=now()+make_interval(secs=>$5)
+           WHERE account_id=$1 AND name=$3 AND machine IS NOT DISTINCT FROM $4 AND closing_until IS NULL`,
+          [account, fresh.id, kept.name, kept.machine, seconds + IDLE, base.up, base.cpu]);
+        if (mine.rowCount) { if (kept.machine) this.broken.add(account); return fresh; }
+      } catch (error) {
+        await fresh.end().catch(() => logger.warn("Could not stop unpublished computer"));
+        throw error;
+      }
       await fresh.end();
     }
     throw Error("The computer is not ready");

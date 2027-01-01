@@ -6,6 +6,7 @@
  */
 import type { Sandbox } from "railway";
 import { SETUP } from "./computer";
+import { computerResources } from "./pool-policy";
 import type { Config } from "./config";
 
 export type Ran = { code: number | null; out: Buffer; err: string; late: boolean };
@@ -28,7 +29,7 @@ export interface Machines {
 
 /** Longer than any pause of ours. Only a machine that everybody lost sight of ends this way. */
 const LOST_MINUTES = 60;
-const RESOURCES = { cpu: 2, memoryGB: 4 };
+const RESOURCES = computerResources;
 
 export function railwayMachines({ token, environment, region }: NonNullable<Config["computers"]>): Machines {
   const options = {

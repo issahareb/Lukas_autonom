@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS ide_runs (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
   until_at timestamptz NOT NULL DEFAULT now()+interval '3 minutes', cancelled boolean NOT NULL DEFAULT false,
   PRIMARY KEY(account_id,request_id));
+ALTER TABLE ide_runs ADD COLUMN IF NOT EXISTS executing boolean NOT NULL DEFAULT false;
 -- Phones that want notifications (push.ts). follow_id: the conversation whose answer somebody waits for with a closed app.
 CREATE TABLE IF NOT EXISTS devices (
   token text PRIMARY KEY, digest text NOT NULL UNIQUE, language text NOT NULL, account_id uuid REFERENCES accounts ON DELETE CASCADE,

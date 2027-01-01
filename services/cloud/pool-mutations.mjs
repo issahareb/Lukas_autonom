@@ -46,7 +46,10 @@ operators.push(
   ["conflict",settlements,["settlement","receipt.digest===digest","true"]],
   ["service-time",settlements,["settlement","item.estimated,h.service_time,id,index","item.estimated,new Date(),id,index"]],
   ["idle",machine,["pool-meter","IDLE = 3 * 60","IDLE = 1 * 60"]],
-  ["stale",machine,["pool-meter","meterDelta(before,sample)","meterDelta({up:0,cpu:0},sample)"]],
+  ["stale",machine,["pool-meter","boundedReading(before,sample)","meterDelta({up:0,cpu:0},sample)"]],
+  ["guest-clock",machine,["pool-meter","Math.max(0,before.elapsed)+0.05","Infinity"]],
+  ["cpu-bound",machine,["pool-meter","computerResources.cpu*(seconds+0.02)","Infinity"]],
+  ["memory-bound",machine,["pool-meter","Math.min(sample.gb, computerResources.memoryGB)","sample.gb"]],
 );
 operators.push(
   ["unequal-share",policyCases,["pool-policy","free+alreadyShared","free"]],

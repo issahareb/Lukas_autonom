@@ -50,6 +50,9 @@ export function paidPeriod(t:Record<string,unknown>) {
   return {from:new Date(from),until:new Date(until),transaction:String(t.transactionId)};
 }
 
+// Keep the provisioned shape and the upper bound for metering in sync.
+export const computerResources = { cpu: 2, memoryGB: 4 } as const;
+
 export function meterDelta(prev:{up:number;cpu:number}, sample:{up:number;cpu:number;gb:number}) {
   [prev.up,prev.cpu,sample.up,sample.cpu,sample.gb].forEach(x=>{
     if(!Number.isFinite(x)||x<0) throw Error("Invalid computer reading");
