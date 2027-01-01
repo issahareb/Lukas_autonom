@@ -115,7 +115,9 @@ struct Composer: View {
               chat.openApprovals.isEmpty, chat.clarification == nil, chat.handover == nil,
               let id = chat.conversationId, chat.messages.last?.id != dismissedID(in: id)
         else { return nil }
-        return ReplySuggestion(messages: chat.messages, conversationID: id, language: chat.language)
+        guard let preview = chat.replySuggestion, preview.conversationID == id,
+              preview.matches(chat.messages.last) else { return nil }
+        return preview
     }
 
     private func dismissedID(in conversation: Int) -> Int? {

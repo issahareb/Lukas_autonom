@@ -71,6 +71,7 @@ import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 import { approvedCall } from "../lib/approved-call";
 import { createThoughtTranslator, thoughtLanguage, translationMessages } from "../lib/thought-language";
+import { ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
@@ -455,11 +456,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (learned && !res.writableEnded) res.write(`data: ${JSON.stringify({ korrektur: learned })}\n\n`);
     const guided = privateTurn && researchMode(content);
     const sources = privateTurn ? new ResearchSources() : null;
-    const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
+    const preview = new ReplyPreview(privateTurn && req.headers["x-lukas-reply-preview"] === "1");
+    let nextMessage: string | undefined;
+    const basePrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
       routingTask, conversationId: convId, figures: req.body.grafiken === true,
     }) + workProgressContext()
       + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "");
 
+    // Only the chat model proposes a follow-up. The voice pass must never generate metadata.
+    const systemPrompt = basePrompt + (preview.enabled ? replyPreviewInstruction : "");
     let expression = "neutral";
     for (const message of history) for (const step of (message.steps ?? []) as ToolStep[]) {
       if (!step.ok || !["set_expression", "mcp_call"].includes(step.tool)) continue;
@@ -611,9 +616,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // A secret may span arbitrary delta boundaries. Only emit the masked
       // complete answer in isolated mode. Progress and done events remain.
       if (isolated) return;
-      if (d.art === "neu") {answerStream.reset();reasoningStream.reset();thoughts.reset();roundsThoughts=[];send({ neustart: true });}
+      if (d.art === "neu") {preview.reset();answerStream.reset();reasoningStream.reset();thoughts.reset();roundsThoughts=[];send({ neustart: true });}
       else if (d.art === "denken") { if (d.text) { roundsThoughts.push(d.text); reasoningStream.append(d.text); } }
-      else if (d.text) answerStream.append(d.text);
+      else if (d.text) {
+        const visible = preview.visible(d.text);
+        if (visible) answerStream.append(visible);
+      }
     };
     const thoughtsStore = (intermediateText?: string) => {
       if (isolated || (imageMissing && !sentImage)) return;
@@ -740,9 +748,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         if (replay) continue;
       }
       send({ runde: iteration });
+      preview.reset();
       answerStream.reset();
       reasoningStream.reset();
-      const result: LukasModelResult | undefined = replay ? {
+      const raw: LukasModelResult | undefined = replay ? {
         content: "", finishReason: "tool_calls", route: roundsRoute,
         toolCalls: [{ id: `call_approval_${replay.id}`, name: replay.tool, arguments: JSON.stringify(replay.input) }],
       } : await withChatCancellation(convId, signal => callLukasModel({
@@ -765,7 +774,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         return undefined;
       });
       if (stoppedValue()) break;
-      if (!result || outOfTime()) {
+      if (!raw || outOfTime()) {
         if(receiptChecked) {
           interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
           workProgressStatus("interrupted");
@@ -774,6 +783,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         expired = true;
         break;
       }
+      const parsed = preview.split(raw.content, raw.finishReason, !raw.toolCalls.length && !receiptChecked);
+      const result = { ...raw, content: parsed.content };
       const used = result.route ?? roundsRoute;
       if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
       if (result.sentImage) sentImage = true;
@@ -847,6 +858,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         if (result.content) internalDraftPieces.push(result.content);
         lastRound = result.content;
+        nextMessage = parsed.text;
         stillWorking = false;
         break;
       }
@@ -1099,7 +1111,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         "Train ended in the middle of work — graduation without tools",
       );
       try {
-        const last = await withChatCancellation(convId, signal => callLukasModel({
+        const finalRaw = await withChatCancellation(convId, signal => callLukasModel({
           signal,
           quelle: "chat",
           cacheKey: `lukas-${convId}`,
@@ -1109,9 +1121,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           messages: completionMessages(convo),
         }), loop.remainingMs());
         if (stoppedValue()) return await saveStoppedTurn();
-        if (!last || outOfTime()) {
+        if (!finalRaw || outOfTime()) {
           interrupted = deadlineNotice;
         } else {
+          const last = { ...finalRaw, content: preview.split(finalRaw.content, finalRaw.finishReason, false).content };
           loop.recordUsage(last.usage);
           if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
           if (last.sentImage) sentImage = true;
@@ -1133,8 +1146,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       try {
         const polished = req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
           signal,
-          systemPrompt,
-          conversation: convo,
+          systemPrompt: basePrompt,
+          conversation: preview.enabled ? [{ role: "system", content: basePrompt }, ...convo.slice(1)] : convo,
           draft: completion,
         }), loop.remainingMs());
         if (stoppedValue()) return await saveStoppedTurn();
@@ -1187,6 +1200,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (!inTime && saved) void translated
       .then(() => db.update(messages).set({ steps: stepsValue }).where(eq(messages.id, saved.id)))
       .catch(err => logger.warn({ err }, "Translated thoughts could not be stored"));
+    if (saved && nextMessage && fullResponse && !interrupted && !imageMissing &&
+        !stoppedValue() && !correctionPending(convId) && protectWorkspaceText(nextMessage) === nextMessage) {
+      send({ replyPreview: { conversationID: convId, messageID: saved.id, text: nextMessage } });
+    }
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
 
     return true;

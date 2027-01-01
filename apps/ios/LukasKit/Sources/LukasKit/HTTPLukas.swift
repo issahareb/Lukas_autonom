@@ -268,6 +268,7 @@ public final class HTTPLukas: LukasService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(message.turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn")
+        request.setValue("1", forHTTPHeaderField: "X-Lukas-Reply-Preview")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let ready = request
         return AsyncThrowingStream { continuation in

@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
@@ -66,7 +67,7 @@ type Turn = {
   own?: OwnKey;
 };
 export type Added = { key: string; text: string; priority?: boolean };
-export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean };
+export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean; replyPreview?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
@@ -273,7 +274,9 @@ export class Chats {
     const view = await recall(this.pool, account, text, memory, memoryContext);
     const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
-    const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    const preview = new ReplyPreview(question.replyPreview === true && !job && !saving);
+    let nextMessage: string | undefined;
+    const messages: Messages = [{ role: "system", content: prompt.fixed + (preview.enabled ? replyPreviewInstruction : "") + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
@@ -413,16 +416,23 @@ export class Chats {
         const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
-        const result = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
+        preview.reset();
+        const raw = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
           route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
           onDelta: (delta) => {
-            if (delta.art === "neu") { draft = ""; thought = ""; send({ neustart: true }); return; }
+            if (delta.art === "neu") { preview.reset(); draft = ""; thought = ""; send({ neustart: true }); return; }
             turn.output += delta.text.length / 4;
-            if (delta.art === "text") { draft += delta.text; send({ delta: delta.text }); } else { thought += delta.text; send({ denken: delta.text }); }
+            if (delta.art === "text") {
+              draft += delta.text; // Meter the entire generation, including the preview.
+              const visible = preview.visible(delta.text);
+              if (visible) send({ delta: visible });
+            } else { thought += delta.text; send({ denken: delta.text }); }
           },
         }), () => draft.length + thought.length);
+        const parsed = preview.split(raw.content, raw.finishReason, !raw.toolCalls.length);
+        const result = { ...raw, content: parsed.content };
         turn.model = result.route.model;
         send({ modell: result.route.model, eigenerServer: !!result.route.base });
         keepThought();
@@ -433,7 +443,11 @@ export class Chats {
           draft = "";
           continue;
         }
-        if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
+        if (!result.toolCalls.length || last) {
+          content = result.content.trim();
+          if (!correctionPending()) nextMessage = parsed.text;
+          break;
+        }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
         messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
@@ -477,13 +491,14 @@ export class Chats {
       if (!(signal.aborted || error instanceof Halted) || job) throw error;
       stopped = true;
       keepThought();
-      content = draft.trim() || say.halted;
+      content = preview.split(draft, null, false).content.trim() || say.halted;
     }
+    if (turn.added?.length) nextMessage = undefined;
     turn.added = undefined;
     if (!content) throw Error("Empty answer");
     if (job) return { answer: content, steps };
     // The conversation may be gone by now. Then there is nothing to keep.
-    await inTransaction(this.pool, async (client) => {
+    const answerId = await inTransaction(this.pool, async (client) => {
       // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
       const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
       if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
@@ -497,8 +512,13 @@ export class Chats {
         [saved.id,selected.id,account,selected.explicit,selected.revision]);
       if (saved && selected && !selected.inspectionOnly && !stopped) await bindVerified(client,account,saved.id,selected,steps,names,connections.bindings);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
+      return saved?.id;
     });
-    if (!stopped) send({ content });
+    if (!stopped) {
+      send({ content });
+      if (answerId && nextMessage)
+        send({ replyPreview: { conversationID: turn.conversation, messageID: answerId, text: nextMessage } });
+    }
     send({ done: true });
     return;
   }
