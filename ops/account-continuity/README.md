@@ -1,5 +1,7 @@
 # Betreiberwechsel ohne leeres Gedächtnis
 
+Für einen Umzug von Personal ins bestehende Cloud-Konto gilt [Vollständige Übernahme vorbereiten](MOVE.md). Für laufenden Lesezugriff gilt [Persönlichen Server verbinden](PERSONAL-LINK.md). Der folgende Ablauf betrifft den Wechsel einer Cloud-Anmeldeadresse.
+
 Entwurf für den Betrieb. Ein Wechsel der E-Mail-Adresse ist keine Datenübernahme.
 Dieses Verzeichnis fügt weder eine Route noch eine Startmigration hinzu. Es enthält
 ein ausschließlich lesendes Inventar für isolierte Wiederherstellungen und einen
@@ -81,3 +83,7 @@ Sicherung bewahrt auch nicht inventarisierte Tabellen und deren Abhängigkeiten.
 - [Cloud-Schema](../../services/cloud/src/db.ts), [Skill-Verlauf](../../services/cloud/src/community-schema.ts), [Rechner](../../services/cloud/src/computer.ts)
 - [Persönliches Schema](../../lib/db/src/schema), [privater Zugang](../../artifacts/api-server/src/middlewares/auth.ts), [Videoformat](../../artifacts/api-server/src/lib/attachment-video.ts)
 - [Selektiver persönlicher Export](../../artifacts/api-server/src/lib/backup.ts). Enthält auch Firmenbereiche, lässt Zugangsdaten aus und reicht allein weder als private Übernahme noch als vollständige Sicherung.
+
+## Bestehendes Cloud-Konto an Personal anbinden
+
+Für einen getrennt registrierten Zugang gilt [Persönlichen Server verbinden](PERSONAL-LINK.md). Der Ablauf lässt beide Anmeldungen und die Originaldaten bestehen.

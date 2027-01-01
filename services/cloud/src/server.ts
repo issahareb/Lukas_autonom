@@ -11,6 +11,7 @@ import { createApp } from "./app";
 import { AppleStore } from "./apple-store";
 import { Chats } from "./chat";
 import { Computers } from "./computer";
+import { personalSettings, personalReader, PersonalKnowledge } from "./personal-link";
 import { readConfig } from "./config";
 import { openDb, sweep } from "./db";
 import { Identity } from "./identity";
@@ -30,7 +31,12 @@ const config = readConfig(), pool = await openDb(config.databaseUrl);
 const stopIndexing = startIndexing(pool);
 const web = outside(config.braveKey, config.nimble ? nimbleResearch(pool) : undefined);
 const jobs = new Jobs(pool), computers = !enabled("computer") ? undefined : config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
-const keys = new Keys(pool, enabled("keys") ? config.secret : undefined), chats = new Chats(pool, config, web, jobs, computers, keys);
+// Only this service process gets a dedicated read-only connection. No Personal
+// access token or connection setting belongs to the public account description.
+const link = personalSettings(process.env);
+const reader = link && personalReader(link);
+const personal = link && reader ? new PersonalKnowledge(pool, reader, link) : undefined;
+const keys = new Keys(pool, enabled("keys") ? config.secret : undefined), chats = new Chats(pool, config, web, jobs, computers, keys, personal);
 const news = new News(pool, enabled("news") ? config.news : undefined, config.mail && letterMail(config.mail));
 const push = new Push(pool, enabled("push") ? config : { app: config.app, apple: undefined }, applePush(config.push));
 jobs.onKept = ({ account }) => void jobs.news(account).then((badge) => push.tellAccount(account, "job", { badge })).catch((error) => logger.warn({ err: String(error) }, "No notification about a job"));
@@ -60,6 +66,7 @@ const end = async () => {
   // Running answers get their moment, also when a new version takes over.
   await Promise.all([chats.close(20_000), jobs.close()]);
   listening.closeAllConnections();
+  await reader?.end();
   await pool.end();
   process.exit(0);
 };

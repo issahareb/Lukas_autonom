@@ -81,6 +81,9 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var phoneRequests: Bool?
+        /// Present only on the account paired with a personal installation.
+        public var personalKnowledge: String?
+        public var personalHistory: Bool?
         public var owner: Bool?
         public var canGrantPlans: Bool?
         public var temporaryPlan: Bool?
@@ -474,6 +477,22 @@ public final class LukasCloud: Sendable {
     public func delete(job: Int) async throws { _ = try await line.call("DELETE", "/cloud/jobs/\(job)") }
 
     // MARK: What he remembers
+
+    public struct HistoryItem: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let title: String
+        public let detail, date, uses, successes, failures, score, samples: String?
+        public let room, file: Int?
+    }
+    public func history(_ section: String, before: Int?, room: Int?) async throws -> [HistoryItem] {
+        var query = ["section": section]
+        if let before { query["before"] = String(before) }
+        if let room { query["room"] = String(room) }
+        return try await line.get("/cloud/personal-history", query: query)
+    }
+    public func historyFile(_ id: Int) async throws -> Data {
+        try await line.call("GET", "/attachments/file/\(id)", limit: 256 * 1024 * 1024)
+    }
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func memoryPage(before: Int? = nil, limit: Int = 100, space: String? = nil) async throws -> [Fact] {

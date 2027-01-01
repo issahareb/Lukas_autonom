@@ -38,6 +38,26 @@ struct AccountSections: View {
                 if let cloud = app.cloud, !account.isLoose {
                     NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
                 }
+                if account.personalHistory == true, let cloud = app.cloud {
+                    NavigationLink {
+                        List {
+                            HistoryLink(cloud: cloud, section: "chats", title: t("Chats", "Chatverläufe"))
+                            HistoryLink(cloud: cloud, section: "files", title: t("Files", "Dateien"))
+                            HistoryLink(cloud: cloud, section: "learning", title: t("Learning history", "Lernfortschritte"))
+                        }.navigationTitle(t("Personal archive", "Persönliches Archiv"))
+                    } label: { Label(t("Personal archive", "Persönliches Archiv"), systemImage: "archivebox") }
+                }
+                if let state = account.personalKnowledge {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(t("Personal server", "Persönlicher Server"), systemImage: "externaldrive.connected.to.line.below")
+                        Text(state == "connected"
+                             ? t("Connected. Lukas can use your approved knowledge in this account’s chats.",
+                                 "Verbunden. Lukas kann dein freigegebenes Wissen in den Chats dieses Kontos nutzen.")
+                             : t("No server knowledge is available right now. Your original data stays on your server.",
+                                 "Gerade ist kein Wissen vom Server verfügbar. Deine Originale bleiben dort erhalten."))
+                            .font(.footnote).foregroundStyle(.muted)
+                    }.accessibilityIdentifier("personal-knowledge")
+                }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
@@ -572,5 +592,116 @@ private struct LukasNumberQueue: View {
             let rows = try await cloud.pendingNumbers()
             if app.cloud === cloud { items = rows }
         } catch { if !(error is CancellationError) { problem = SignInChoices.explain(error) } }
+    }
+}
+
+private struct HistoryLink: View {
+    let cloud: LukasCloud
+    let section: String
+    let title: String
+    var room: Int? = nil
+
+    var body: some View {
+        NavigationLink {
+            HistoryPage(cloud: cloud, section: section, room: room).navigationTitle(title)
+        } label: { Text(title) }
+    }
+}
+
+private struct HistoryDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.data]
+    let data: Data
+    init(_ data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct HistoryPage: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let section: String
+    let room: Int?
+    @State private var items: [LukasCloud.HistoryItem] = []
+    @State private var busy = false
+    @State private var more = true
+    @State private var failed = false
+    @State private var document: HistoryDocument?
+    @State private var filename = ""
+
+    var body: some View {
+        List {
+            ForEach(items) { item in
+                if let chat = item.room {
+                    HistoryLink(cloud: cloud, section: "messages", title: item.title, room: chat)
+                } else if let file = item.file {
+                    Button { Task { await save(file, item.title) } } label: {
+                        Label(item.title, systemImage: "square.and.arrow.down")
+                        Text(item.detail ?? "").font(.caption)
+                    }.disabled(busy)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(label(item.title)).font(.headline)
+                        if let date = item.date, let stamp = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(date) {
+                            Text(stamp.formatted()).font(.caption)
+                        }
+                        Text(item.detail ?? "").textSelection(.enabled)
+                        if let uses = item.uses, let wins = item.successes, let losses = item.failures {
+                            Text(t("\(uses) uses · \(wins) successes · \(losses) failures",
+                                   "\(uses) Nutzungen · \(wins) Erfolge · \(losses) Fehlschläge")).font(.footnote)
+                        }
+                        if let score = item.score, let samples = item.samples {
+                            Text(t("Score \(score) from \(samples) observations",
+                                   "Bewertung \(score) aus \(samples) Beobachtungen")).font(.footnote)
+                        }
+                    }
+                }
+            }
+            if failed { Text(t("Could not load. Please try again.", "Laden fehlgeschlagen. Bitte erneut versuchen.")) }
+            if busy { ProgressView() }
+            else if more { Button(t("Load more", "Mehr laden")) { Task { await load() } } }
+            else if items.isEmpty { Text(t("No entries", "Keine Einträge")) }
+        }
+        .task { if items.isEmpty { await load() } }
+        .fileExporter(isPresented: Binding(get: { document != nil }, set: { if !$0 { document = nil } }),
+                      document: document, contentType: .data, defaultFilename: filename) { _ in document = nil }
+    }
+
+    private func label(_ value: String) -> String {
+        switch value {
+        case "user": t("You", "Du")
+        case "assistant": "Lukas"
+        case "strategies": t("Strategy", "Strategie")
+        case "episodes": t("Episode", "Episode")
+        case "claims": t("Claim", "Aussage")
+        case "erfahrungen": t("Experience", "Erfahrung")
+        case "ziel_berichte": t("Progress report", "Fortschrittsbericht")
+        default: "Skill"
+        }
+    }
+
+    private func load() async {
+        guard !busy, more else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            let page = try await cloud.history(section, before: items.last?.id, room: room)
+            guard !Task.isCancelled, app.cloud === cloud, !app.isLocked else { return }
+            items.append(contentsOf: page)
+            more = page.count == 40
+        } catch { failed = !Task.isCancelled }
+    }
+
+    private func save(_ id: Int, _ name: String) async {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            let data = try await cloud.historyFile(id)
+            guard !Task.isCancelled, app.cloud === cloud, !app.isLocked else { return }
+            filename = (name as NSString).lastPathComponent
+            document = HistoryDocument(data)
+        } catch { failed = !Task.isCancelled }
     }
 }
