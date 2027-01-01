@@ -488,7 +488,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });
   app.post(chat + "/:id/frontier", async (req, res) => {
-    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true);
+    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true, req.body?.modell);
     if (!card) throw missing(req);
     res.json({ karte: card });
   });

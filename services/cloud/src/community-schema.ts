@@ -11,6 +11,11 @@ ALTER TABLE learned_skills
  ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 1,
  ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT false;
 ALTER TABLE skill_uses ADD COLUMN IF NOT EXISTS revision int NOT NULL DEFAULT 1;
+-- Observations only. Revision changes and account deletion cannot carry a grant.
+CREATE TABLE IF NOT EXISTS skill_bindings (
+ skill uuid NOT NULL REFERENCES learned_skills ON UPDATE CASCADE ON DELETE CASCADE,
+ revision int NOT NULL, capability text NOT NULL CHECK(length(capability) BETWEEN 1 AND 110),
+ PRIMARY KEY(skill, revision, capability));
 CREATE TABLE IF NOT EXISTS skill_history (
  skill uuid NOT NULL REFERENCES learned_skills ON UPDATE CASCADE ON DELETE CASCADE,
  revision int NOT NULL, snapshot jsonb NOT NULL, saved_at timestamptz NOT NULL,

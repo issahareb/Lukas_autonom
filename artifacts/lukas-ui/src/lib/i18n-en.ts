@@ -2450,6 +2450,8 @@ export const EN: Record<string, string> = {
   "Übersicht konnte nicht geladen werden.": "Failed to get dashboard",
   "Gefühle konnten nicht geladen werden.": "Failed to get emotions",
   "Erinnerungen konnten nicht geladen werden.": "Failed to get memories",
+  "Ungültiger Kontextfilter": "Invalid context filter",
+  "Ungültige Erinnerung": "Invalid memory",
   "Erinnerung konnte nicht angelegt werden.": "Failed to create memory",
   "Erinnerung konnte nicht gelöscht werden.": "Failed to delete memory",
   "Ziele konnten nicht geladen werden.": "Failed to get goals",

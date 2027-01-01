@@ -208,7 +208,7 @@ router.get("/lukas/memories", async (req, res) => {
     const conditions = [];
     if ((space !== undefined && space !== "all" && !isSpace(space)) || [before,goal].some(value =>
         value !== undefined && (typeof value !== "string" || !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647))) {
-      return void res.status(400).json({ error: "Invalid context filter" });
+      return void res.status(400).json({ error: localizedCopy.contextFilterInvalid });
     }
     if (before) conditions.push(lt(memoriesTable.id, Number(before)));
     if (goal) conditions.push(sql`${memoriesTable.goalRefs} @> ARRAY[${Number(goal)}::int]`);
@@ -251,7 +251,7 @@ router.post("/lukas/memories", async (req, res) => {
     const { content, category = "personal", importance = 5, tags = [] } = req.body;
     if (typeof content !== "string" || !content.trim() || typeof category !== "string" ||
         !Array.isArray(tags) || tags.some(tag => typeof tag !== "string"))
-      return void res.status(400).json({ error: "Invalid memory" });
+      return void res.status(400).json({ error: localizedCopy.memoryInvalid });
 
     const [row] = await db
       .insert(memoriesTable)

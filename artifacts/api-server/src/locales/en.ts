@@ -804,6 +804,7 @@ save_memory: Store important information permanently (replaced=ID if an old entr
 - firmenwissen_lesen / firmenwissen_speichern : Read your operator's company knowledge or create and change it at his express request (public = also applies to customers in website chat and on the phone)
 - create_goal / update_goal : Targets with testable erledigt_wenn ; completed only with proof
 lies_ergebnis : Read a shortened tool result by reference
+- Use computer_status to check the computer. skill_install requests one-time approval for specific packages in the isolated workspace. Never install through the shell or assume a service has connected.
 - skill_lesen / skill_entwerfen / skill_importieren: Read up on proven processes, record them as a draft or learn a SKILL.md (draft), {{BETREIBER}} releases; skills with "sample" are not yet proven
 - schedule_goal: a goal that you or an agent of yours keeps working on by schedule, when {{BETREIBER}} wants something followed continuously
 - plane_dauerauftrag : schedule recurring orders on {{BETREIBERS}} desire
@@ -2932,6 +2933,8 @@ ${value0}`,
 } as const satisfies { [K in keyof typeof import("./de").routesHiggsfieldMessages]: typeof import("./de").routesHiggsfieldMessages[K] extends string ? string : typeof import("./de").routesHiggsfieldMessages[K] };
 
 export const routesLukasMessages = {
+  contextFilterInvalid: "Invalid context filter",
+  memoryInvalid: "Invalid memory",
   entryMissing: "Entry not found.",
   notFound: "Not found",
   consumptionDataNotAvailable: "Consumption data is not available.",

@@ -83,7 +83,8 @@ export class Computers {
   /** `command` is one of `offline` or `install`. What the machine cost since the last time comes back with the result. */
   async run(account: string, command: string, order: Order, reservation?:string): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
     order.signal?.throwIfAborted();
-    const machine = await this.machine(account, order.seconds);
+    const machine = order.existingOnly ? await this.existing(account) : await this.machine(account, order.seconds);
+    if (!machine || (order.existingOnly && machine.state !== "running")) throw Error("No running computer to inspect");
     const lease = randomUUID();
     const held = await this.pool.query(
       `INSERT INTO computer_work(id,account_id,machine,expires_at)
@@ -109,6 +110,22 @@ export class Computers {
     const { rows: [row] } = await this.pool.query<{ since: Date; running: boolean }>("SELECT created_at AS since, machine IS NOT NULL AS running FROM computers WHERE account_id=$1", [account]);
     return row ?? null;
   }
+  private async existing(account: string) {
+    const { rows: [row] } = await this.pool.query<{ machine:string }>(
+      "SELECT machine FROM computers WHERE account_id=$1 AND machine IS NOT NULL AND closing_until IS NULL", [account]);
+    return row && this.machines.find(row.machine);
+  }
+
+  /** No provisioning, wake request, command, secret or machine id in a status response. */
+  async status(account: string) {
+    try {
+      const current = await this.existing(account);
+      if (current) return current.state ?? "unknown";
+      const info = await this.info(account);
+      return !info ? "not_created" : info.running ? "unconfirmed" : "stopped";
+    } catch { return "unknown"; }
+  }
+
   /** Everything on it is gone. The next use begins with an empty one. */
   async wipe(account: string): Promise<void> { await this.pool.query("DELETE FROM computers WHERE account_id=$1", [account]); }
 

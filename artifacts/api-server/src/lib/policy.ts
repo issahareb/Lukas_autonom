@@ -45,6 +45,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   query_memory: "R0",
   firmenwissen_lesen: "R0",
   skill_lesen: "R0",
+  computer_status: "R0",
+  skill_install: "R3",
   lies_ergebnis: "R0",
   frage_betreiber: 'R0',
   // Shows a card. Only the person at the dashboard can take the wheel.
@@ -206,6 +208,10 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string;
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  if (tool === "skill_install") return "R3";
+  // A direct package command cannot inherit a standing sandbox grant.
+  if (tool === "execute_command" && typeof input.command==="string" &&
+      /\b(?:pip(?:3(?:\.\d+)?)?|apt(?:-get)?|npm|pnpm|yarn|bun|uv|brew|dnf|apk)\b[^\r\n;&|]*\b(?:install|add|i|ci)\b/i.test(input.command)) return "R3";
   if (tool === "wallet" && input.aktion === "benutzername") return "R3";
   if (purchaseEffect(tool, input)) return "R3";
   if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";

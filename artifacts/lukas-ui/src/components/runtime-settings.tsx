@@ -3,7 +3,7 @@
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { ArrowRight, Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
+import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
 import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
 import { useLanguage, useT } from "@/lib/i18n";
@@ -132,7 +132,7 @@ export function FrontierSetting() {
               {change.map((w) => (
                 <li key={w.zeit + w.nach} className="tabular-nums [overflow-wrap:anywhere]">
                   <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString(locale)}</span>{" "}
-                  {w.von} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
+                  {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
                 </li>
               ))}
             </ul>

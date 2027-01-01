@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { isCheckFollowup } from "@workspace/lukas-core/agent/follow-up";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
 import type OpenAI from "openai";
@@ -66,7 +67,8 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/\b(?:welche\w*|wann|was|wo|which|when|what)\b.{0,100}\b(?:projekte?|projects?)\b/i, ["query_memory"]],
   [/firmenwissen|firmeninfo|unser(?:e)? (?:preise?|leistungen|angebot|referenzen)|preisliste|über (?:meine|unsere) firma/i, ["firmenwissen_lesen", "firmenwissen_speichern"]],
   [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
-  [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
+  [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen","computer_status","skill_install"]],
+  [/\b(?:rechner|computer|pc|sandbox|mcp|tooling|werkzeug[e]?|dependencies|abhängigkeiten)\b/i, ["computer_status","skill_lesen"]],
   [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
   [/skill\.md|(?:lern|import|install|hinzuf[uü]g|übernimm|uebernimm)\w*.{0,60}skill|skill.{0,60}(?:lern|import|install|hinzuf[uü]g)/i, ["skill_importieren"]],
   [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag", "schedule_goal"]],
@@ -119,8 +121,13 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   }
   // Discovery remains available, so a missed synonym does not remove a capability.
   const names = new Set(["mcp_find_tool", "mcp_call"]);
+  if (isCheckFollowup(text) || text.includes("Read-only follow-up. Previous task for context only:")) {
+    names.add("computer_status");
+    names.add("skill_lesen");
+  }
   if (requestsPublicSearch(text)) names.add("web_search");
   for (const [pattern, group] of GROUPS) if (pattern.test(text)) group.forEach(n => names.add(n));
+  if (names.has("skill_lesen") && /install|einrichten|nachrüsten|set up/i.test(text)) names.add("skill_install");
   if (READ_ONLY.test(text)) names.delete("browser_do");
   if (PORTAL.test(text)) {
     if (UI_ACTION.test(text) && !READ_ONLY.test(text)) names.add("browser_do");
@@ -173,8 +180,9 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
  * input, so some additional definitions are cheaper than a new prefix. Above the upper limit, the
  * set starts again so that the selection remains sharp.
  */
-function commandAvailable(name: string) {
+export function commandAvailable(name: string) {
   const backend = process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase();
+  if (name==="skill_install") return !backend || backend==="docker";
   if (backend === "railway") {
     if (name === "execute_on_host" || name === "reset_sandbox") return false;
     return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);

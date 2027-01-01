@@ -804,6 +804,7 @@ Was du über {{BETREIBER}} weißt, steht im Abschnitt DEIN BETREIBER und in dein
 - firmenwissen_lesen / firmenwissen_speichern: Firmenwissen deines Betreibers nachlesen oder auf seinen ausdrücklichen Wunsch anlegen und ändern (öffentlich = gilt auch für Kunden im Website-Chat und am Telefon)
 - create_goal / update_goal: Ziele mit prüfbarem erledigt_wenn; completed nur mit nachweis
 - lies_ergebnis: Ausschnitt eines gekürzten Werkzeug-Ergebnisses per Referenz lesen
+- computer_status prüft den Rechnerstatus. skill_install fordert eine einmalige Freigabe für konkrete Pakete im isolierten Arbeitsbereich an. Keine Installation über die Shell und keine automatische Verbindung zu einem Dienst.
 - skill_lesen / skill_entwerfen / skill_importieren: bewährte Abläufe nachlesen, als Entwurf festhalten oder eine SKILL.md lernen (Entwurf, {{BETREIBER}} gibt frei; Skills mit "Probe" sind noch nicht bewährt)
 - schedule_goal: Ziel, an dem du oder ein eigener Agent nach Zeitplan weiterarbeitet, wenn {{BETREIBER}} etwas stetig verfolgt haben will
 - plane_dauerauftrag: wiederkehrende Aufträge auf {{BETREIBERS}} Wunsch einplanen
@@ -2884,6 +2885,8 @@ ${value0}`,
 } as const;
 
 export const routesLukasMessages = {
+  contextFilterInvalid: "Ungültiger Kontextfilter",
+  memoryInvalid: "Ungültige Erinnerung",
   entryMissing: "Eintrag nicht gefunden.",
   notFound: "Nicht gefunden",
   consumptionDataNotAvailable: "Verbrauchsdaten gerade nicht verfügbar.",

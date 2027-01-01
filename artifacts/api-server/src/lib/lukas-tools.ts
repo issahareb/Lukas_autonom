@@ -7,7 +7,8 @@ import { scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, observationTool } from "./workspace-evidence";
 import { workspaceSchema, workspaceSchemas } from "./workspace-tools";
-import { inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
+import { isCheckFollowup } from "@workspace/lukas-core/agent/follow-up";
+import { commandAvailable, inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { goalsTable } from "@workspace/db";
@@ -139,6 +140,20 @@ export async function executeLukasTool(
   // source and ledger checks. No external reference may mutate its meaning.
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
   input = structuredClone(input);
+  if (ctx.ownerDashboard && isCheckFollowup(ctx.rawUserMessage??"") &&
+      ["execute_command","execute_on_host","reset_sandbox","skill_install"].includes(name))
+    throw Error("Verification only. Use computer_status and skill_lesen.");
+  if (name==="skill_install" || name==="computer_status") {
+    if (!ctx.ownerDashboard || !ctx.conversationId || ctx.conversationId<=0) throw Error("Private dashboard only");
+    const tools = withPolicyHint(LUKAS_TOOLS).flatMap(t=>t.type==="function" ? [t.function.name] : []);
+    if (!tools.includes("execute_command") || (name==="skill_install" && !tools.includes("skill_lesen")))
+      throw Error("Tool disabled in this installation");
+    if (name==="skill_install") {
+      const { installation } = await import("./skill-runtime");
+      if (isCheckFollowup(ctx.rawUserMessage??"") || !commandAvailable(name) || !installation(input))
+        throw Error("No package request for this turn or backend.");
+    }
+  }
   const plan = currentPlan();
   if (plan && (name === "create_goal" || name === "schedule_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
@@ -180,6 +195,11 @@ export async function executeLukasTool(
   await markExternalContent(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
   await ctx.lease?.check();
+  if (name==="skill_lesen" && ctx.ownerDashboard && ctx.conversationId && ctx.conversationId>0) {
+    const { readSkill } = await import("./skills");
+    const catalog = withPolicyHint(LUKAS_TOOLS).flatMap(t=>t.type==="function" && commandAvailable(t.function.name) ? [t.function.name] : []);
+    return readSkill(input.name,{conversation:ctx.conversationId,catalog});
+  }
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (needsActionLedger(name)) {
     invalidateReads();
@@ -251,6 +271,14 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return saved.replaced
         ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(String(saved.id),String(saved.replaced))
         : localizedCopy.runToolImplementationRememberingSaved(String(saved.id));
+    }
+    case "computer_status": {
+      const {computerStatus} = await import("./skill-runtime");
+      return JSON.stringify(await computerStatus(ctx.conversationId!));
+    }
+    case "skill_install": {
+      const {setupSkill} = await import("./skill-runtime");
+      return setupSkill(input,ctx.conversationId!,ctx.signal);
     }
     case "lies_ergebnis": {
       const { readResultSlice } = await import("./ai/result-store");

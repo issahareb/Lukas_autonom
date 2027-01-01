@@ -141,7 +141,7 @@ export async function subscriptions(m,db,second){
   assert.equal((await status()).activated,true);
   await db.query("UPDATE pool_periods SET pending_delta=1000000");
   assert.equal((await status()).spendableEUR,7);
-  const month=(await db.query("SELECT month::text month FROM pool_periods")).rows[0].month;
+  const month=(await db.query("SELECT month::text AS month FROM pool_periods")).rows[0].month;
   const invoice={category:"infrastructure",serviceAt:new Date(),actual:1000000};
   await assert.rejects(m.reconcile(db,"net",invoice,{month,micros:1000001}),/exposure mismatch/);
   await m.reconcile(db,"net",invoice,{month,micros:1000000});
@@ -218,7 +218,7 @@ export async function settlements(m,db,second){
   assert.equal((await status()).bookedEUR,.65);
   assert.equal((await status()).estimatedEUR,0);
   await assert.rejects(m.reconcile(db,"stale",{charge:id,previous:400000,actual:2}),/current/);
-  const periods=(await db.query("SELECT DISTINCT month::text month FROM pool_totals")).rows;
+  const periods=(await db.query("SELECT DISTINCT month::text AS month FROM pool_totals")).rows;
   assert.equal(periods.length,2);
   for(const {month} of periods) assert.equal(await m.ledgerDifference(db,month),0);
 }

@@ -64,6 +64,8 @@ export const apiErrorKeys = new Map<string, string>([
   ["Failed to get dashboard", "Übersicht konnte nicht geladen werden."],
   ["Failed to get emotions", "Gefühle konnten nicht geladen werden."],
   ["Failed to get memories", "Erinnerungen konnten nicht geladen werden."],
+  ["Invalid context filter", "Ungültiger Kontextfilter"],
+  ["Invalid memory", "Ungültige Erinnerung"],
   ["Failed to create memory", "Erinnerung konnte nicht angelegt werden."],
   ["Failed to delete memory", "Erinnerung konnte nicht gelöscht werden."],
   ["Failed to get goals", "Ziele konnten nicht geladen werden."],

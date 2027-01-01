@@ -11,6 +11,9 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
+import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
+import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
@@ -65,7 +68,7 @@ export type Question = { account: string; conversation: number; text: string; fi
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 /** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
-export type Card = { id: string; grund: "knapp"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil: number };
+export type Card = { id: string; grund: "knapp" | "skill-install"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil?: number };
 /** Which model works, and which part of the month pays for it (plans.ts). */
 type Way = { route: ModelRoute; pot: "strong" | "instant" };
 
@@ -250,7 +253,8 @@ export class Chats {
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
     const selected = job || saving || signal.aborted ? undefined : await learnedHint(this.pool, account, text,
-      previous ?? "", (owner, prompt, evidence) => this.aside(owner, prompt, evidence));
+      previous ?? "", (owner, prompt, evidence) => this.aside(owner, prompt, evidence), turn.conversation);
+    const verifying = !!selected?.inspectionOnly || (isCheckFollowup(text) && (!!selected || /skill|mcp|rechner|computer|sandbox|werkzeug|\bpc\b/i.test(previous??"")));
     let tip = free && hard ? proTip(demand.kind, language) : undefined;
     if (!job && await announce(this.pool, state)) {
       const { resetsAt, lastsUntil } = state.month!;
@@ -265,15 +269,23 @@ export class Chats {
     const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
+    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
+    const direct = job ? (saving ? SAVING_TOOLS : ALONE_TOOLS) : [
+      ...(desk || selected || /(?:\bpc\b|computer|rechner|sandbox|workstation)/i.test(text) ? [COMPUTER_STATUS] : []), ...(desk && selected ? [SKILL_DEPENDENCIES] : []), ...(saving ? SAVING_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])])
+    ];
+    const names = direct.flatMap(tool => tool.type==="function" ? [tool.function.name] : []);
+    const readonly = new Set(["computer_status","skill_dependencies","search_memory","web_search","fetch_url","list_jobs"]);
+    const offeredDirect = verifying ? direct.filter(t=>t.type==="function" && readonly.has(t.function.name)) : direct;
     const lesser = (): Way => ({ route: own ? ownRoute(own, "small") : this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
     // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
-    if (selected) messages.splice(messages.length - 1, 0, { role: "user", content: selected.hint });
+    const status = () => machineStatus(this.computers,account,plan.computer,saving);
+    const hint = { role:"user" as const, content: selected?.hint ?? "" };
+    if (selected) messages.splice(messages.length - 1, 0, hint);
     let helped = true;
-    const offer = (one: Way) => one.pot === "strong" && helped ? withHelpers(direct) : direct;
+    const offer = (one: Way) => !verifying && one.pot === "strong" && helped ? withHelpers(offeredDirect) : offeredDirect;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
     let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
-    const best = !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    const best = !verifying && !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
@@ -286,6 +298,28 @@ export class Chats {
     if (!own && way.pot === "strong" && strong <= 0) way = lesser();
     if (tip) send({ hinweis: tip });
 
+    let inspected = false;
+    const asked = new Set<string>();
+    const approveInstall = async (source: string, packages: readonly string[]) => {
+      if (!question.asks || job || isCheckFollowup(text) || signal.aborted || !desk) return false;
+      const key = JSON.stringify([source,[...packages].sort()]);
+      if (asked.has(key)) return false;
+      asked.add(key);
+      const until = Date.now()+this.patience;
+      // No model choices: an older client cannot accidentally approve setup.
+      const card: Card = { id:randomUUID(), grund:"skill-install", bisher:source+" · "+packages.join(", "),
+        modelle:[], status:"offen", bis:new Date(until).toISOString() };
+      if (!await this.waitForCard(turn,card,until,send) || signal.aborted || !await allowed(this.pool,this.config,account)) return false;
+      const fresh = await standing(this.pool,account,this.config.grants);
+      if (!fresh.plan.computer || fresh.saving || turn.added?.length) return false;
+      const active = await this.pool.query(`SELECT 1 FROM accounts a JOIN conversations c ON c.account_id=a.id
+        WHERE a.id=$1 AND c.id=$2 AND a.stopped_at IS NULL
+          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM learned_skills s WHERE s.id=$3 AND s.account_id=a.id
+            AND s.revision=$4 AND (NOT s.imported OR s.automatic OR $5::boolean)))`,
+        [account,turn.conversation,selected?.id ?? null,selected?.revision ?? null,selected?.explicit ?? false]);
+      return !!active.rowCount && !signal.aborted;
+    };
+    if (desk) Object.assign(desk,{approveInstall});
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }), memory);
     let thought = "", draft = "", content = "", stopped = false;
@@ -303,7 +337,22 @@ export class Chats {
     };
     const errand = (context: Messages) => this.errand(turn, { route: own ? ownRoute(own, "small") : this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
     try {
-      if (hard && way.pot === "strong" && !correctionPending()) {
+      if (selected && !correctionPending()) {
+        const keys = selected.needs.packages;
+        const computer = keys.length || selected.needs.tools.some(n=>n.startsWith("computer_")) || verifying
+          ? await status() : "not_checked";
+        let result = "not_checked";
+        if (desk && computer==="running" && keys.length && await allowed(this.pool,this.config,account)) {
+          const started = Date.now();
+          const scan = await tools.inspect(keys,signal);
+          turn.micros += scan.micros ?? 0;
+          result = scan.text;
+          show({tool:"computer_dependencies",input:"",result,ok:scan.ok,ms:Date.now()-started});
+        }
+        hint.content += capabilityReport(selected,names,computer,result);
+        if (verifying) hint.content += "\nOnly check the previous task. No setup, writes or new actions.";
+      }
+      if (hard && !correctionPending() && !verifying && way.pot === "strong") {
         const started = Date.now();
         send({ tool: "ask_helpers", input: "" });
         const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
@@ -362,6 +411,15 @@ export class Chats {
           if (signal.aborted) throw new Halted();
           if (correctionPending()) {
             outcome = { ok: false, text: "Skipped before execution due to a new instruction." };
+          } else if (!job && call.name==="computer_status" && names.includes("computer_status")) {
+            outcome = {ok:true,text:JSON.stringify({state:await status()})};
+          } else if (call.name==="skill_dependencies" && desk && selected && !inspected) {
+            inspected = true;
+            const keys = toolArguments(call.arguments)?.keys;
+            outcome = Array.isArray(keys) && keys.every(k=>typeof k==="string") && await status()==="running"
+              ? await tools.inspect(keys,signal) : {ok:false,text:"Unknown. No running computer or invalid request."};
+          } else if (verifying && !readonly.has(call.name)) {
+            outcome = {ok:false,text:"Read-only verification. No change was made."};
           } else if (call.name === "ask_helpers") {
             const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
             const back = reports.filter((report) => report !== undefined);
@@ -395,10 +453,11 @@ export class Chats {
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
       // Automatic import consent can change while the provider streams the answer.
-      if (saved && selected && !stopped) await client.query(
+      if (saved && selected && !selected.inspectionOnly && !stopped) await client.query(
         `INSERT INTO skill_uses(message,skill,revision) SELECT $1,id,revision FROM learned_skills
-         WHERE id=$2 AND account_id=$3 AND (NOT imported OR automatic OR $4::boolean) FOR SHARE`,
-        [saved.id,selected.id,account,selected.explicit]);
+         WHERE id=$2 AND account_id=$3 AND revision=$5 AND (NOT imported OR automatic OR $4::boolean) FOR SHARE`,
+        [saved.id,selected.id,account,selected.explicit,selected.revision]);
+      if (saved && selected && !selected.inspectionOnly && !stopped) await bindVerified(client,account,saved.id,selected,steps,names);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
@@ -448,8 +507,12 @@ export class Chats {
 
   /** Little is left of the month: the person decides whether the strongest model takes this task. No answer is a no. */
   private async mayUse(turn: Turn, best: ModelRoute, usual: ModelRoute, anteil: number, send: (event: ChatEvent) => void): Promise<boolean> {
-    const until = Date.now() + this.patience, { signal } = turn.controller;
+    const until = Date.now() + this.patience;
     const card: Card = { id: randomUUID(), grund: "knapp", bisher: modelName(usual.model), modelle: [{ spec: `${best.provider}:${best.model}`, name: modelName(best.model) }], status: "offen", bis: new Date(until).toISOString(), anteil };
+    return this.waitForCard(turn,card,until,send);
+  }
+  private async waitForCard(turn:Turn,card:Card,until:number,send:(event:ChatEvent)=>void) {
+    const {signal} = turn.controller;
     await this.pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [card.id, turn.conversation, JSON.stringify(card)]);
     send({ frontier: card });
     let allowed: boolean | null = null;
@@ -460,14 +523,16 @@ export class Chats {
     // Taken away with the last look at it, so that a yes at the last moment counts or is refused, never lost.
     const { rows: [end] } = await this.pool.query<{ allowed: boolean | null }>("DELETE FROM cards WHERE id=$1 RETURNING allowed", [card.id]);
     send({ frontier: { ...card, status: end?.allowed ? "erlaubt" : "abgelehnt" } });
-    return !!end?.allowed;
+    return !!end?.allowed && !signal.aborted;
   }
   async card(conversation: number): Promise<Card | null> {
     return (await this.pool.query<{ card: Card }>("SELECT card FROM cards WHERE conversation_id=$1 AND allowed IS NULL AND created_at>now()-interval '2 minutes' ORDER BY created_at DESC LIMIT 1", [conversation])).rows[0]?.card ?? null;
   }
   /** The first answer counts, whichever instance it reaches. */
-  async decide(conversation: number, id: string, allow: boolean): Promise<Card | undefined> {
-    const { rows: [row] } = await this.pool.query<{ card: Card }>("UPDATE cards SET allowed=$3 WHERE conversation_id=$1 AND id::text=$2 AND allowed IS NULL RETURNING card", [conversation, id, allow]);
+  async decide(conversation: number, id: string, allow: boolean, choice?: unknown): Promise<Card | undefined> {
+    const { rows: [row] } = await this.pool.query<{ card: Card }>(`UPDATE cards SET allowed=$3 WHERE conversation_id=$1 AND id::text=$2 AND allowed IS NULL
+      AND (NOT $3 OR card->>'grund'<>'skill-install' OR ((card->>'bis')::timestamptz>clock_timestamp() AND
+        $4::text='install:'||id::text)) RETURNING card`, [conversation,id,allow,typeof choice==="string"?choice:null]);
     return row && { ...row.card, status: allow ? "erlaubt" : "abgelehnt" };
   }
 

@@ -21,7 +21,7 @@ export type SkillStatus = "entwurf" | "probe" | "aktiv" | "archiviert";
 
 const PROMPT_CAP = 900;
 const visible = "(status='aktiv' OR (status='probe' AND herkunft <> 'destilliert'))";
-function released(s: Skill): boolean {
+export function released(s: Skill): boolean {
   const release = s.quelle?.release as { digest?: unknown } | undefined;
   // Preserve already active legacy procedures, and verify every new release.
   return s.status !== "aktiv" || release === undefined || release?.digest === revisionDigest(s);
@@ -55,7 +55,7 @@ export async function skillPromptText(): Promise<string> {
   } catch { return ""; }
 }
 
-export async function readSkill(name: unknown): Promise<string> {
+export async function readSkill(name: unknown, runtime?: { conversation:number; catalog:string[] }): Promise<string> {
   if (!privateKnowledgeAllowed()) return localizedCopy.skillReadThereAreNoActiveSkills;
   if (String(name ?? "").trim() === "?") {
     const result = await pool.query<Skill>(`SELECT * FROM lukas_skills WHERE ${visible} ORDER BY name LIMIT 200`);
@@ -69,7 +69,10 @@ export async function readSkill(name: unknown): Promise<string> {
       AND ($2::bigint IS NULL OR id=$2) ORDER BY (status='aktiv') DESC, version DESC LIMIT 1) RETURNING *`, [n, selected?.[2] ?? null]);
   if (!rows[0] || !released(rows[0])) return localizedCopy.skillReadNoActiveSkillSkillLesen(`${n}`);
   const probe = rows[0].status === "probe" ? localizedCopy.probeSkillReadSampleCheckEveryStepSkill : "";
-  return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}`;
+  const capability = runtime && privateKnowledgeAllowed()
+    ? await (await import("./skill-runtime")).describeSkill(rows[0],runtime.conversation,runtime.catalog)
+    : "";
+  return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}${capability}`;
 }
 
 export async function draftSkill(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
