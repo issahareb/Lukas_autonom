@@ -49,7 +49,10 @@ struct AccountSections: View {
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
-                        if let until = account.until {
+                        if let until = account.until, account.temporaryPlan == true {
+                            let end = until.formatted(.dateTime.day().month().year().hour().minute().locale(AppLanguage.locale))
+                            Text(t("Trial until \(end)", "Testzugang bis \(end)")).font(.footnote)
+                        } else if let until = account.until {
                             let day = until.formatted(.dateTime.day().month(.wide).year().locale(AppLanguage.locale))
                             Text(account.renews != true ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
                         }
@@ -66,6 +69,10 @@ struct AccountSections: View {
                 if account.owner == true, account.phoneRequests == true {
                     NavigationLink(t("Review number requests", "Rufnummernanträge bearbeiten")) { LukasNumberQueue() }
                         .accessibilityIdentifier("phone-review")
+                }
+                if account.canGrantPlans == true {
+                    NavigationLink(t("Temporary access", "Testzugänge")) { TemporaryPlansView() }
+                        .accessibilityIdentifier("temporary-plans")
                 }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }

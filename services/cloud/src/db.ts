@@ -160,6 +160,14 @@ CREATE TABLE IF NOT EXISTS purchases (
   original_id text PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, product text NOT NULL, plan text NOT NULL,
   environment text NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz, renews boolean, signed_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS purchases_account ON purchases(account_id);
+ALTER TABLE quotas ADD COLUMN IF NOT EXISTS is_temporary boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS temporary_plans (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  issued_by uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, revoked_by uuid REFERENCES accounts ON DELETE SET NULL,
+  email text NOT NULL, plan text NOT NULL CHECK (plan IN ('pro','max')),
+  created_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked_at timestamptz,
+  CHECK (account_id <> issued_by), CHECK (ends_at > created_at AND ends_at <= created_at + interval '720 hours'));
+CREATE INDEX IF NOT EXISTS temporary_plans_account ON temporary_plans(account_id,ends_at) WHERE revoked_at IS NULL;
 CREATE TABLE IF NOT EXISTS invites (
   id serial PRIMARY KEY, digest text NOT NULL UNIQUE, note text NOT NULL, plan text NOT NULL, days int NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
