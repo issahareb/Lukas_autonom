@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { accessSync, constants, lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { Blocked, requireLedger, requireLimits } from './guards.mjs';
 import { spawnSync } from 'node:child_process';
 
 const mount = '/data/assemblyai';
@@ -13,16 +14,17 @@ function once() {
     console.log('No speech job selected. Exiting.');
     return;
   }
-  if (process.getuid() !== 1000 || env.NODE_ENV !== 'test' || env.WHISPER_MODEL !== model ||
+  if (process.getuid() !== 1000 || process.getgid() !== 1000 || env.NODE_ENV !== 'test' || env.WHISPER_MODEL !== model ||
       env.LUKAS_ASSEMBLYAI_LEDGER !== ledger || process.argv.length !== 2) throw Error();
   process.umask(0o077);
+  requireLimits();
   const local = {
     PATH: '/usr/local/bin:/usr/bin:/bin', TMPDIR: '/tmp/speech', NODE_ENV: 'test',
     WHISPER_MODEL: model, LUKAS_ASSEMBLYAI_SYNTHETIC: '0',
   };
   const jobs = new Map([
     ['offline', ['compare.mjs', 'offline']],
-    ['tests', ['--test', 'provider.test.mjs']],
+    ['tests', ['--test', 'provider.test.mjs', 'guards.test.mjs']],
     ['mutations', ['mutations.mjs']],
   ]);
   if (jobs.has(mode)) {
@@ -36,7 +38,7 @@ function once() {
       env.LUKAS_ASSEMBLYAI_TRIAL !== 'shared-50-free-only' ||
       !readFileSync('/proc/self/mountinfo', 'utf8').split('\n').some(row => row.split(' ')[4] === mount) ||
       !lstatSync(mount).isDirectory()) throw Error();
-  accessSync(mount, constants.W_OK | constants.X_OK);
+  requireLedger(ledger, mode === 'init');
   if (mode === 'init') {
     if (env.LUKAS_ASSEMBLYAI_SYNTHETIC !== '0') throw Error();
     const child = spawnSync(process.execPath, ['credits.mjs', 'init'], { stdio: 'inherit',
@@ -66,7 +68,7 @@ async function runRemote(mode) {
 }
 
 try { await once(); }
-catch {
-  console.error('Speech job blocked or failed. Check mode, trial gates, mount permissions and unused run ID.');
+catch (error) {
+  console.error(error instanceof Blocked ? error.message :'Speech job blocked or failed. Check mode, trial gates, mount permissions and unused run ID.');
   process.exitCode = 1;
 }

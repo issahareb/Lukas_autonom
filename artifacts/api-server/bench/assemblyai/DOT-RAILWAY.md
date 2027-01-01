@@ -16,3 +16,12 @@ Bitte schriftlich oder im Konto klären, ob das **volle, ungenutzte** Guthaben g
 Die lokalen Obergrenzen im Entwurf sind 25 USD für TTS, 15 USD für Streaming und 10 USD für Dateien. Bei unklarer Lage LUKAS_ASSEMBLYAI_TRIAL ungesetzt lassen. Nur bei bestätigtem, exklusivem Gratisbetrieb nach Freigabe den Wert shared-50-free-only und LUKAS_ASSEMBLYAI_LEDGER als absoluten Pfad auf einem bereits vorhandenen privaten persistenten Volume vormerken. Ein einziger Testhost mit Node ab 22.13 und einer gemeinsamen SQLite-Datei für den gesamten Zeitraum ist vorgesehen.
 
 Kein Volume anlegen, keine Datenbank initialisieren, keine bestehenden Zähler ersetzen, keinen Test starten. LUKAS_ASSEMBLYAI_SYNTHETIC bleibt auf 0. Es gibt keine automatische Umbuchung beim Anbieter.
+
+## Startrechte und Grenzen
+
+Nur den neuen Commit im Testdienst vormerken. Kein eigener Startbefehl und kein
+RAILWAY_RUN_UID erforderlich. Der feste Einstieg bereitet nur den Mountpunkt vor
+und startet den Sprachprozess ohne Rootrechte. Ohne Auftrag endet der Container
+sofort. Sobald eine Dienstinstanz existiert, die Limits auf zwei vCPU und 2 GB
+setzen. Der Runner verlangt bestätigte cgroup-Grenzen vor jedem Auftrag.
+Keine Aktivierung, keine Abrechnungsinitialisierung und kein automatischer Lauf.

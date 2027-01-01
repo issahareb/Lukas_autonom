@@ -44,7 +44,7 @@ for (const [file, before, after] of [
     assert.ok(code.includes(before));
     return code.replace(before, after);
   };
-  const ledger = dataUrl(mutate('credits'));
+  const ledger = dataUrl(mutate('credits').replace('./guards.mjs', new URL('./guards.mjs', import.meta.url).href));
   const speech = dataUrl(mutate('tts').replace('./credits.mjs', ledger)
     .replace('./fixture.mjs', new URL('./fixture.mjs', import.meta.url).href));
   const mutated = await import(speech);

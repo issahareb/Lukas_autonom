@@ -31,7 +31,7 @@ RUN curl --fail --location --proto '=https' --proto-redir '=https' --max-time 60
 
 FROM base AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates espeak-ng ffmpeg libstdc++6 tini \
+    ca-certificates espeak-ng ffmpeg libstdc++6 tini util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o node -g node -m 0700 /data/assemblyai /tmp/speech \
  && install -d -m 0755 /opt/models /opt/speech
@@ -41,10 +41,13 @@ COPY --from=model --chmod=0444 /model/ggml-base.bin /opt/models/ggml-base.bin
 WORKDIR /opt/speech
 COPY --from=dependencies /deps/node_modules ./node_modules
 COPY package.json package-lock.json runner.mjs compare.mjs credits.mjs fixture.mjs nonlive.mjs provider.mjs tts.mjs ./
+COPY guards.mjs guards.test.mjs ./
+COPY --chmod=0555 entrypoint.sh /usr/local/bin/speech-entrypoint
 COPY cases.mjs trial-cases.mjs provider.test.mjs mutations.mjs ./
 ENV NODE_ENV=test LUKAS_ASSEMBLYAI_SYNTHETIC=0 \
     LUKAS_ASSEMBLYAI_LEDGER=/data/assemblyai/trial.sqlite \
     WHISPER_MODEL=/opt/models/ggml-base.bin TMPDIR=/tmp/speech
-USER 1000:1000
-ENTRYPOINT ["/usr/bin/tini","-g","--"]
-CMD ["/usr/bin/timeout","--kill-after=5s","300s","node","runner.mjs"]
+# Only the fixed mount bootstrap runs as root. No user command is interpreted.
+USER 0:0
+ENTRYPOINT ["/usr/local/bin/speech-entrypoint"]
+CMD []

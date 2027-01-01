@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { requireLedger } from './guards.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { openSync, closeSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -11,7 +12,9 @@ const liveCost = seconds => Math.ceil(Math.ceil(seconds) * 420000 / 3600);
 
 export function initialize(file) {
   if (!file || !isAbsolute(file)) throw new Error('Persistent absolute path required');
+  requireLedger(file, true);
   closeSync(openSync(file, 'wx', 0o600));
+  requireLedger(file);
   const db = new DatabaseSync(file);
   try {
     db.exec('BEGIN IMMEDIATE; CREATE TABLE trial (mode TEXT PRIMARY KEY, used INTEGER NOT NULL CHECK(used >= 0)) STRICT');
@@ -22,6 +25,7 @@ export function initialize(file) {
 
 function adjust(file, mode, delta) {
   if (!file || !isAbsolute(file) || !statSync(file).isFile()) return false;
+  requireLedger(file);
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA busy_timeout=2000; PRAGMA synchronous=FULL');

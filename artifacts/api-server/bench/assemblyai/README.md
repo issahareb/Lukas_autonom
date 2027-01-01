@@ -74,7 +74,7 @@ Leave build and start overrides empty. Keep one replica, restart policy NEVER,
 no public networking, cron, health endpoint or pre-deploy command. Confirm
 2 vCPU and 2 GB RAM before authorizing a run. Keep automatic deployment off.
 
-The container runs as UID/GID 1000. An absent or disabled LUKAS_SPEECH_JOB exits
+The speech process runs as UID/GID 1000. An absent or disabled LUKAS_SPEECH_JOB exits
 without work. The image command limits each job to 300 seconds with a five-second
 kill grace period. No model or package downloads happen at startup.
 
@@ -89,9 +89,14 @@ kill grace period. No model or package downloads happen at startup.
   before copying to /opt/models/ggml-base.bin (root-owned, 0444).
 - Temporary audio stays under /tmp/speech. Only the ledger and spent run IDs
   belong on the private 100 MB mount at /data/assemblyai. The mount hides any
-  image directory ownership. Before ledger initialization, ensure the mounted
-  directory is private and writable by UID 1000. If permissions are unavailable,
-  stop and resolve volume ownership separately. Do not run this service as root.
+  image directory ownership. The fixed entrypoint prepares only the mounted
+  directory (0700, UID/GID 1000) for ledger jobs, then drops root, supplementary
+  groups and capabilities before starting tini and Node. Existing files are
+  never recursively modified. Every accounting operation requires owner-only
+  ledger files (0600), no links and matching ownership. An empty job does
+  nothing. Local tasks need no volume. All selected jobs require visible
+  cgroup v2 ceilings of at most two CPUs and 2 GiB. Unknown or unlimited
+  settings block the job before any provider call. Leave the start override empty.
   Never initialize a second ledger, delete spent tickets or use ephemeral storage.
 
 ### Modes for separately authorized runs only

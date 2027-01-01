@@ -14,3 +14,6 @@
 !trial-cases.mjs
 !provider.test.mjs
 !mutations.mjs
+!entrypoint.sh
+!guards.mjs
+!guards.test.mjs
