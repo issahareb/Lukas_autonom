@@ -26,3 +26,44 @@ import Foundation
     #expect(ReturnWindow.next([last, last.addingTimeInterval(-day)], now: last, calendar: cal) == last.addingTimeInterval(day * 3))
     #expect(ReturnWindow.next([last, last.addingTimeInterval(-22 * day)], now: last, calendar: cal) == last.addingTimeInterval(day * 14))
 }
+
+@Test func routineConsentIsExplicitAndSavedPerAccount() throws {
+    let suite = UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let a = ReturnWindow.preference(UUID()), b = ReturnWindow.preference(UUID())
+    #expect(prefs.object(forKey: a) == nil)
+    #expect(!prefs.bool(forKey: a))
+    prefs.set(false, forKey: a)
+    prefs.set(true, forKey: b)
+    let reopened = try #require(UserDefaults(suiteName: suite))
+    #expect((reopened.object(forKey: a) as? Bool) == false)
+    #expect(reopened.bool(forKey: b))
+}
+
+@Test func oneRoutinePerLocalDaySurvivesDismissalAndRescheduling() throws {
+    let suite = UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+    let first = try #require(cal.date(from: DateComponents(year: 2027, month: 3, day: 28, hour: 10)))
+    let now = first.addingTimeInterval(60)
+    let due = first.addingTimeInterval(3600)
+    let tomorrow = try #require(cal.date(byAdding: .day, value: 1, to: due))
+    func weekly(_ date: Date) throws -> [Date] {
+        try [-14, -7].map { offset in try #require(cal.date(byAdding: .day, value: offset, to: date)) }
+    }
+    ReturnWindow.record(first, in: prefs, now: first.addingTimeInterval(-3600))
+    ReturnWindow.record(nil, in: prefs, now: now)
+    ReturnWindow.record(tomorrow, in: prefs, now: now)
+    let reopened = try #require(UserDefaults(suiteName: suite))
+    let used = ReturnWindow.lastUsed(in: reopened, now: now)
+    let laterToday = try weekly(due), nextDay = try weekly(tomorrow)
+    #expect(used == first)
+    #expect(ReturnWindow.next(laterToday, now: now, calendar: cal) == due)
+    #expect(ReturnWindow.next(laterToday, now: now, calendar: cal, lastUsed: used) == nil)
+    #expect(ReturnWindow.next(nextDay, now: now, calendar: cal, lastUsed: used) == tomorrow)
+    ReturnWindow.record(nil, in: reopened, now: now)
+    #expect(ReturnWindow.lastUsed(in: reopened, now: tomorrow) == first)
+}

@@ -22,8 +22,7 @@ enum SkillReturn {
     private static var pending: Task<Void, Never>?
     private static var refreshed: Date?
 
-    static func preference(_ account: UUID) -> String { "routine.enabled." + account.uuidString }
-    static func enabled(_ account: UUID) -> Bool { defaults.object(forKey: preference(account)) as? Bool ?? true }
+    static func enabled(_ account: UUID) -> Bool { defaults.bool(forKey: ReturnWindow.preference(account)) }
 
     static func permitted(_ settings: UNNotificationSettings) -> Bool {
         switch settings.authorizationStatus {
@@ -33,6 +32,7 @@ enum SkillReturn {
     }
 
     private static func removeNotification() {
+        ReturnWindow.record(nil, in: defaults, now: .now)
         if let id = defaults.string(forKey: "skillReturnID") {
             center.removePendingNotificationRequests(withIdentifiers: [id])
             center.removeDeliveredNotifications(withIdentifiers: [id])
@@ -59,6 +59,10 @@ enum SkillReturn {
     }
 
     static func schedule(_ cloud: LukasCloud, account: UUID, force: Bool = false) {
+        guard enabled(account) else {
+            if defaults.string(forKey: key) == account.uuidString { cancel(forget: true) }
+            return
+        }
         guard current(cloud, account) else { return }
         if defaults.string(forKey: key) != account.uuidString {
             cancel(forget: true)
@@ -78,8 +82,9 @@ enum SkillReturn {
             guard let items = try? await cloud.routines(), token == generation, current(cloud, account) else { return }
             refreshed = .now
             let now = Date.now
+            let lastUsed = ReturnWindow.lastUsed(in: defaults, now: now)
             let choices = items.compactMap { item -> (LukasCloud.Routine, Date)? in
-                guard let date = ReturnWindow.next(item.uses, now: now) else { return nil }
+                guard let date = ReturnWindow.next(item.uses, now: now, lastUsed: lastUsed) else { return nil }
                 return (item, date)
             }
             guard let (routine, when) = choices.min(by: { $0.1 < $1.1 }) else {
@@ -107,13 +112,20 @@ enum SkillReturn {
             let time = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: when)
             let id = prefix + token.uuidString
             let request = UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: false))
-            do { try await center.add(request) } catch { if token == generation { refreshed = nil }; return }
+            // Reserve before yielding. A superseding task can cancel this exact
+            // request without ever forgetting today's already elapsed slot.
+            removeNotification()
+            guard when > .now else { refreshed = nil; return }
+            defaults.set(id, forKey: "skillReturnID")
+            ReturnWindow.record(when, in: defaults, now: .now)
+            do { try await center.add(request) } catch {
+                if token == generation { removeNotification(); refreshed = nil }
+                return
+            }
             guard token == generation, current(cloud, account) else {
                 center.removePendingNotificationRequests(withIdentifiers: [id])
                 return
             }
-            removeNotification()
-            defaults.set(id, forKey: "skillReturnID")
         }
     }
 
@@ -153,7 +165,7 @@ struct ReturnChoice: View {
     @Environment(\.scenePhase) private var phase
     let cloud: LukasCloud
     let account: UUID
-    @AppStorage private var enabled: Bool
+    @AppStorage private var decision: Bool?
     @State private var allowed = false
     @State private var refused = false
     @State private var waiting = false
@@ -161,33 +173,54 @@ struct ReturnChoice: View {
     init(cloud: LukasCloud, account: UUID) {
         self.cloud = cloud
         self.account = account
-        _enabled = AppStorage(wrappedValue: true, SkillReturn.preference(account))
+        _decision = AppStorage(ReturnWindow.preference(account))
+    }
+
+    private func choose(_ on: Bool) {
+        guard !waiting, app.account?.id == account, app.cloud === cloud else { return }
+        decision = on
+        if !on { SkillReturn.cancel(forget: true); return }
+        waiting = true
+        Task {
+            defer { waiting = false }
+            let granted = await Reminders.allow()
+            guard app.account?.id == account, app.cloud === cloud, decision == true else { return }
+            allowed = granted
+            refused = !granted
+            if granted { SkillReturn.schedule(cloud, account: account, force: true) }
+        }
     }
 
     var body: some View {
-        Toggle(t("Proactive reminders", "Proaktive Erinnerungen"), isOn: Binding(get: { enabled && allowed }, set: { on in
-            if !on { enabled = false; SkillReturn.cancel(forget: true); return }
-            waiting = true
-            Task {
-                defer { waiting = false }
-                let granted = await Reminders.allow()
-                guard app.account?.id == account, app.cloud === cloud else { return }
-                allowed = granted
-                refused = !granted
-                guard granted else { return }
-                enabled = true
-                SkillReturn.schedule(cloud, account: account, force: true)
+        Group {
+            if decision == nil {
+                Text(t("Remind you about recurring skills?", "Soll Lukas dich an regelmäßige Skills erinnern?"))
+                HStack {
+                    Button(t("Yes, remind me", "Ja, erinnern")) { choose(true) }
+                        .accessibilityIdentifier("routine-allow")
+                    Spacer()
+                    Button(t("No thanks", "Nein, danke")) { choose(false) }
+                        .accessibilityIdentifier("routine-decline")
+                }.buttonStyle(.borderless)
+            } else {
+                Toggle(t("Proactive reminders", "Proaktive Erinnerungen"),
+                       isOn: Binding(get: { decision == true }, set: { choose($0) }))
+                    .accessibilityIdentifier("routine-enabled")
             }
-        })).disabled(waiting)
+        }
+        .disabled(waiting)
         .task(id: phase) {
             guard phase == .active else { return }
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard !Task.isCancelled else { return }
             allowed = SkillReturn.permitted(settings)
             refused = settings.authorizationStatus == .denied
+            if decision == true && allowed { SkillReturn.schedule(cloud, account: account) }
         }
-        Text(t("Lukas spots skills you use regularly and reminds you when they’re due. Tap to open a draft. You decide when to send it.",
-               "Lukas erkennt, welche Skills du regelmäßig nutzt, und erinnert dich zur passenden Zeit daran. Ein Tipp öffnet einen Entwurf. Du entscheidest, wann du ihn abschickst.")).font(.footnote)
-        if refused { Text(t("Allow notifications in Settings.", "Erlaube Mitteilungen in den iPhone-Einstellungen.")).foregroundStyle(.secondary) }
+        Text(t("At most once a day on this iPhone. A tap opens a draft. You decide when to send it.",
+               "Höchstens einmal am Tag auf diesem iPhone. Ein Tipp öffnet einen Entwurf. Du entscheidest, wann du ihn abschickst.")).font(.footnote)
+        if decision == true && refused {
+            Text(t("Allow notifications in Settings.", "Erlaube Mitteilungen in den iPhone-Einstellungen.")).foregroundStyle(.secondary)
+        }
     }
 }
