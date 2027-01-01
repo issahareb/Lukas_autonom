@@ -129,6 +129,11 @@ def check_extension(name, info):
     point = info.get('NSExtension', {})
     check(point.get('NSExtensionPointIdentifier') == extensions[name],
           f'{name}: wrong extension point')
+    if name == 'VoiceScreen':
+        # ReplayKit reads this directly under NSExtension. Nesting it in
+        # NSExtensionAttributes builds successfully but fails Apple validation (90362).
+        check(point.get('RPBroadcastProcessMode') == 'RPBroadcastProcessModeSampleBuffer',
+              'VoiceScreen: expected RPBroadcastProcessModeSampleBuffer directly under NSExtension')
 
 
 def signed_entitlements(name, bundle):
