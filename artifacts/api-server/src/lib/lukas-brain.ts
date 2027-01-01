@@ -23,6 +23,7 @@ import { ensureResultReader } from "./result-reader";
 import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
 import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
+import { TurnEfficiency } from "./turn-efficiency";
 import { escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { quickTask } from "./ai/quick-task";
 import { feelTool } from "./emotion-engine";
@@ -199,6 +200,7 @@ export async function runLukasTurn(opts: {
   let windowFull = false;
   let finalAnswerReceived = false;
   const steps = new ModelSteps();
+  const efficiency = new TurnEfficiency();
   const source = opts.quelle ?? "sonstige";
   const rounds = agentRounds(loop, async (i) => {
     const { route, difficulty } = steps.next((stuck) => fixedRoute ?? (opts.profil
@@ -208,7 +210,7 @@ export async function runLukasTurn(opts: {
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
-          iteration: i,
+          iteration: stuck || failedRounds ? i : efficiency.routingRound(i),
           stuck,
           quick: quickTask(source, String(opts.conversationId ?? "")),
         })), { fehlrunden: failedRounds, runde: i });
@@ -229,6 +231,7 @@ export async function runLukasTurn(opts: {
       allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route: premium ?? route,
+      handoffReads: opts.scopedExecutor ? undefined : efficiency.forRoute(premium ?? route),
       tools,
       sharedTools: SHARED_TOOLS,
       messages: convo,
@@ -403,6 +406,7 @@ export async function runLukasTurn(opts: {
     convo.push(...toolMessages);
     const answers = toolMessages.map(message => String(message.content ?? ""));
     const failures = answers.map(text => isFailure(text));
+    if (!opts.scopedExecutor) hints.push(...efficiency.observe(result.route, result.toolCalls, answers, failures));
     hints.push(...failedAttempts.record(result.toolCalls, failures, answers));
     /*
      * Adaptive depth of thought: if a whole lap fails twice in a row, the next model thinks more

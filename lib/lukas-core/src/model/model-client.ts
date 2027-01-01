@@ -119,6 +119,8 @@ type CallInput = {
   growingText?: boolean;
   /** Final synthesis with quoted evidence, not durable user history. */
   terminalEvidence?: boolean;
+  /** Completed reads preceding a model transition in this particular turn. */
+  handoffReads?: ReadonlySet<string>;
   /**
    * Let the provider search the web for this request. Replaces `tools`, OpenAI and Anthropic routes
    * only. Every search costs a fee on top of the tokens; it is booked with the call.
@@ -1261,7 +1263,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   const inputTextChars = messageTextChars(input.messages);
   // Providers with a cache get old results shortened in batches, or no round would find the one before it.
   const batch = ["openai", "anthropic"].includes(input.route.provider) ? COMPACTION_BATCH : 0;
-  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch);
+  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch, input.handoffReads);
   const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
   const waiting = !batch ? 0
     : Math.max(0, compactedTextChars - messageTextChars(compactToolResults(input.messages, canRetrieve, input.kontext)));

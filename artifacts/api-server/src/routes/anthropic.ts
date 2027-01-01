@@ -17,6 +17,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { isFailure } from "../lib/tool-result";
+import { TurnEfficiency } from "../lib/turn-efficiency";
 import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
@@ -696,6 +697,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     });
     const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
     const steps = new ModelSteps();
+    const efficiency = new TurnEfficiency();
     let raisedModel = false;
     // The text the turn currently follows. Something added later replaces it for every check of the
     // person's own words: a "yes" from before no longer counts then, and an added "yes" never does.
@@ -733,7 +735,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const iteration = loop.nextRound();
       // Stuck: first the larger normal model, then a frontier model for the rest of the turn, if the
       // operator allows it.
-      const { route, difficulty, raised } = steps.next((stuck) => routeNow(iteration, stuck),
+      const routingIteration = current.added || receiptChecked || nextHints || failedRounds || hardTask
+        ? iteration : efficiency.routingRound(iteration);
+      const { route, difficulty, raised } = steps.next((stuck) => routeNow(stuck ? iteration : routingIteration, stuck),
         { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
       raisedModel ||= raised;
       if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");
@@ -773,6 +777,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         idleTools: receiptChecked ? offeredTools : undefined,
         sharedTools: SHARED_TOOLS,
         messages: convo,
+        handoffReads: receiptChecked || hasVideo ? undefined : efficiency.forRoute(roundsRoute),
         onDelta: receiptChecked ? undefined : onDelta,
       }), loop.remainingMs()).catch(error=>{
         if(!receiptChecked)throw error;
@@ -796,7 +801,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!replay) send({
         modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
         auto: { modell: !chosenModel, denktiefe: !fixedEffort },
-        ...(chosenModel || videoRoute || premium ? {} : { bedarf: demandForDisplay(routeInput(iteration, raisedModel)) }),
+        ...(chosenModel || videoRoute || premium ? {} : { bedarf: demandForDisplay(routeInput(raisedModel ? iteration : routingIteration, raisedModel)) }),
         ...(used.base ? { eigenerServer: true } : {}),
       });
 
@@ -1028,6 +1033,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
       const answers = toolMessages.map(message => String(message.content ?? ""));
       const failures = answers.map(text => isFailure(text));
+      if (!replay && !receiptChecked) hints.push(...efficiency.observe(used, result.toolCalls, answers, failures));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
       hints.push(...loop.hints(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
       failedRounds = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;

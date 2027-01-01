@@ -63,19 +63,36 @@ function foldRepeatedLines(text: string): string {
 }
 
 // Offsets are UTF-16 indices, matching lies_ergebnis. Never split a surrogate pair.
-function shorten(text: string, retrievable: boolean, source?: string): string {
+// Local navigation index over the omitted range, never a new assertion.
+// Offsets always refer to the unmodified original. Do not copy arbitrary
+// untrusted text into instructions or split a file to obtain these counts.
+function evidenceIndex(text: string, start: number, end: number) {
+  const pattern = /^(?:diff --git |@@ |───── |(?:FAIL|ERROR|FATAL|Fehler)\b|https?:\/\/|[ \t]{1,6}https?:\/\/)/gm;
+  const offsets: number[] = [];
+  pattern.lastIndex = start;
+  while (offsets.length < 10) {
+    const found = pattern.exec(text);
+    if (!found || found.index >= end) break;
+    offsets.push(found.index);
+  }
+  return offsets.length ? "[Datei-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
+}
+
+function shorten(text: string, retrievable: boolean, source?: string, requireOriginal = false): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
   const ref = retrievable ? createFrom(text, undefined, source) : undefined;
-  if (compactProfile && !ref) return text;
+  if ((compactProfile || requireOriginal) && !ref) return text;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
     : localizedCopy.noticeShortenNoLocalRetrieval;
   const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + localizedCopy.gapShortenSignsWouldPaidAgain + notice + "\n";
   if (gap.length >= end - start) return text;
   const anchors = contextAnchors(text, start, end, Math.min(740, end-start-gap.length-1));
-  return text.slice(0, start) + gap + anchors + text.slice(end);
+  const index = ref ? evidenceIndex(text, start, end) : "";
+  const extra = gap.length + anchors.length + index.length < end - start ? index : "";
+  return text.slice(0, start) + gap + anchors + extra + text.slice(end);
 }
 
 function eligible(message: Message, min: number): message is OpenAI.Chat.Completions.ChatCompletionToolMessageParam & {content: string} {
@@ -125,6 +142,7 @@ export function compactToolResults(
   retrievable = true,
   depth?: Depth,
   batch = 0,
+  handoffReads?: ReadonlySet<string>,
 ): Message[] {
   messages = restrictedView(messages);
   const { min, protect: recentResults } = retention(messages, depth);
@@ -135,12 +153,19 @@ export function compactToolResults(
   }
   let protect = keep;
   const retained = new Set<number>();
+  const early = new Set<number>();
   const addressable = new Set<string>();
   const foldedByText = new Map<string, string>();
   for (let i = messages.length - 1; i >= 0; --i) {
     const message = messages[i];
     if (message.role !== "tool") continue;
-    if (protect-- > 0) retained.add(i);
+    const normallyKept = protect-- > 0;
+    // A changed model cannot reuse the old model's cached prefix. Compact
+    // earlier successful reads once, keeping the latest batch and depth limits.
+    const transition = normallyKept && retrievable && protect < keep - recentResults &&
+      handoffReads?.has(message.tool_call_id) && eligible(message, min);
+    if (transition) early.add(i);
+    if (normallyKept && !transition) retained.add(i);
     // Never print a reference that this very pass would evict.
     else if (retrievable && addressable.size < resultCapacity && eligible(message, min)) {
       const folded = foldedByText.get(message.content) ?? foldRepeatedLines(message.content);
@@ -159,6 +184,13 @@ export function compactToolResults(
     if (message.role !== "tool" || retained.has(index) || typeof message.content !== "string") return message;
     const original = message.content;
     if (original.includes(COMPACTED_MARKER)) return message;
+    if (early.has(index)) {
+      if (!addressable.has(original)) return message;
+      const content = shorten(original, true, sources.get(message.tool_call_id), true);
+      if (content === original) return message;
+      changed = true;
+      return { ...message, content };
+    }
     const previous = seen.get(original);
     if (previous !== undefined) {
       changed = true;
