@@ -95,41 +95,18 @@ struct ToolMenu: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
-    @State private var contentHeight: CGFloat = 0
-
     var body: some View {
-        GeometryReader { available in
-            // A scroll view on top of a fitting grid can intercept hits, even when
-            // bouncing is disabled. Install it only when the content really overflows.
-            let space = max(0, available.size.height - 32)
-            VStack(spacing: 0) {
-                if contentHeight > space {
-                    ScrollView { measuredSections }
-                        .frame(maxHeight: space)
-                } else {
-                    measuredSections
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 16)
-            .frame(maxWidth: 460)
-            .background {
-                Color.clear.glassTile(.rect(cornerRadius: 32, style: .continuous))
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("tools")
-            .accessibilityAction(.escape) { app.showsTools = false }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        ViewThatFits(in: .vertical) {
+            sections.fixedSize(horizontal: false, vertical: true)
+            ScrollView { sections }
         }
-    }
-
-    private var measuredSections: some View {
-        sections.fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if height > 0 { contentHeight = ceil(height) }
-            }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 16)
+        .frame(maxWidth: 460)
+        .background(.regularMaterial, in: .rect(cornerRadius: 32, style: .continuous))
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tools")
     }
 
     private var sections: some View {
@@ -187,9 +164,12 @@ struct ToolMenu: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .contentShape(.rect)
         .accessibilityLabel(tool.title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier("tool-\(tool.rawValue)")
-        .accessibilityShowsLargeContentViewer { Label(tool.title, systemImage: tool.symbol) }
+        // Leave the container as a group. Making it actionable gives it a
+        // hit area over every tile and an unnamed stop in VoiceOver.
+        .accessibilityAction(.escape) { app.showsTools = false }
     }
 }
 

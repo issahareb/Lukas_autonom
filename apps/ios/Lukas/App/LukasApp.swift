@@ -124,25 +124,33 @@ struct Pages: View {
                     page(tab)
                         // Two tools share one place. There the new one comes up over the old one.
                         .offset(x: still ? 0 : away * width).opacity(isOpen || (away != 0 && !still) ? 1 : 0)
-                        .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats || app.showsTools)
+                        .allowsHitTesting(isOpen && !app.showsTools)
+                        .accessibilityHidden(!isOpen || app.showsChats || app.showsTools)
                 }
             }
             .modifier(BesideChats(width: width))
         }
-        .overlay {
-            if app.showsTools {
-                Color.paper.opacity(0.55).ignoresSafeArea().contentShape(.rect).onTapGesture { closeTools() }
-                    // The close button in the bar and the escape action stay available
-                    // to VoiceOver. The backdrop must not cover the menu's hit regions.
-                    .transition(.opacity).accessibilityHidden(true)
-            }
-        }
         .overlay(alignment: .bottom) {
             VStack(spacing: 10) {
-                if app.showsTools { ToolMenu().transition(still ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity)) }
-                GlassBar()
+                if app.showsTools {
+                    // Only the space ABOVE the tools dismisses them. No full-screen
+                    // gesture, scroll view or transformed hit area behind the buttons.
+                    Color.clear.contentShape(.rect).onTapGesture { closeTools() }
+                        .accessibilityHidden(true)
+                    ToolMenu()
+                        .layoutPriority(1)
+                        .transition(.opacity)
+                }
+                GlassBar().layoutPriority(2)
             }
-            .padding(.bottom, 2).accessibilityHidden(app.showsChats)
+            .padding(.bottom, 2)
+            .background {
+                if app.showsTools {
+                    Color.paper.opacity(0.55).ignoresSafeArea()
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .accessibilityHidden(app.showsChats)
         }
         .overlay { ChatSidebar() }
         .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }

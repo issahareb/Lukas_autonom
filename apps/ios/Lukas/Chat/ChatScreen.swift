@@ -353,7 +353,14 @@ private struct EmptyChat: View {
                 .frame(maxWidth: .infinity)
                 .layoutPriority(1)
 
-                if !isWriting { suggestions }
+                if !isWriting {
+                    // Keep the viewport off the composer's safe-area boundary.
+                    // Otherwise iOS extends it under the input and the tab bar.
+                    suggestions
+                        .clipped()
+                        .contentShape(.rect)
+                        .padding(.bottom, 8)
+                }
             }
             .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
             .padding(.top, top)

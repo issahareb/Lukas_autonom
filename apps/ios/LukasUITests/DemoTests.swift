@@ -107,6 +107,7 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(first.isHittableAtRest)
         let headingY = heading.frame.midY
         let inputY = field.frame.minY
+        XCTAssertLessThanOrEqual(list.frame.maxY, inputY + 1, "The suggestions viewport overlaps the input")
         let firstY = first.frame.minY
         let needsScroll = !last.exists || last.frame.maxY > list.frame.maxY
         for _ in 0..<6 {

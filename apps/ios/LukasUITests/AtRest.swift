@@ -32,7 +32,11 @@ extension XCUIElement {
             }
             Thread.sleep(forTimeInterval: 0.2)
         } while Date() < until
-        XCTFail("The tool never became tappable: \(identifier)", file: file, line: line)
+        XCTContext.runActivity(named: "Tool hit area after the menu settled") { activity in
+            activity.add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        }
+        let bounds = (try? snapshot().frame) ?? .null
+        XCTFail("The tool never became tappable: \(identifier), bounds \(bounds), screen \(Self.screen)", file: file, line: line)
     }
 
     /// Taps a field and writes once the field listens. A page that is still sliding in takes the first tap away.
