@@ -56,7 +56,11 @@ struct StartCardView: View {
             .padding(18).cardSurface(28).contentShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(StartCardPress())
-        .accessibilityLabel(card.title).accessibilityValue(card.text).accessibilityHint(card.button)
+        // The entire card is one action. Its visible text must still be spoken
+        // when the user has switched off VoiceOver hints.
+        .accessibilityIdentifier(card.title)
+        .accessibilityLabel(Text([card.title, card.text, card.button].filter { !$0.isEmpty }.joined(separator: "\n")))
+        .accessibilityInputLabels([Text(card.title), Text(card.button)])
     }
 }
 

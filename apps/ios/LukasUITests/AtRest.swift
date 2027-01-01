@@ -21,6 +21,20 @@ extension XCUIElement {
         return false
     }
 
+    /// Do not activate a tile until the menu really offers a stable touch target.
+    /// No coordinate taps, retries of the action or automatic scrolling.
+    @MainActor func tapTool(timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+        let until = Date().addingTimeInterval(timeout)
+        repeat {
+            if exists && isEnabled && isHittableAtRest {
+                tap()
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < until
+        XCTFail("The tool never became tappable: \(identifier)", file: file, line: line)
+    }
+
     /// Taps a field and writes once the field listens. A page that is still sliding in takes the first tap away.
     @MainActor func enter(_ text: String) {
         for _ in 0..<4 {

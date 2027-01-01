@@ -130,7 +130,7 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-tools"].waitForExistence(timeout: patience))
         app.buttons["tab-tools"].tap()
         XCTAssertTrue(app.buttons["tool-" + tool].waitForExistence(timeout: patience))
-        app.buttons["tool-" + tool].tap()
+        app.buttons["tool-" + tool].tapTool(timeout: patience)
     }
 
     private func answerTheQuestions(in app: XCUIApplication) {

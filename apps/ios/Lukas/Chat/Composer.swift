@@ -50,6 +50,7 @@ struct Composer: View {
                 add
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
                     .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
+                    .accessibilityLabel(t("Message Lukas", "Nachricht an Lukas"))
                     .accessibilityIdentifier("message")
                     .onChange(of: hasFocus) { _, focused in
                         if focused && !still { playLight() } else { lightStart = nil }

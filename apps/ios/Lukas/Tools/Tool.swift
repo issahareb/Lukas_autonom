@@ -95,26 +95,41 @@ struct ToolMenu: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
-    @State private var contentHeight: CGFloat?
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        // Expose each tool exactly once, including while the menu animates.
-        ScrollView {
-            sections
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if height > 0 { contentHeight = ceil(height) }
+        GeometryReader { available in
+            // A scroll view on top of a fitting grid can intercept hits, even when
+            // bouncing is disabled. Install it only when the content really overflows.
+            let space = max(0, available.size.height - 32)
+            VStack(spacing: 0) {
+                if contentHeight > space {
+                    ScrollView { measuredSections }
+                        .frame(maxHeight: space)
+                } else {
+                    measuredSections
                 }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 460)
+            .background {
+                Color.clear.glassTile(.rect(cornerRadius: 32, style: .continuous))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tools")
+            .accessibilityAction(.escape) { app.showsTools = false }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: contentHeight)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 16)
-        .frame(maxWidth: 460)
-        .glassTile(.rect(cornerRadius: 32, style: .continuous))
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tools")
-        .accessibilityAction(.escape) { app.showsTools = false }
+    }
+
+    private var measuredSections: some View {
+        sections.fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if height > 0 { contentHeight = ceil(height) }
+            }
     }
 
     private var sections: some View {

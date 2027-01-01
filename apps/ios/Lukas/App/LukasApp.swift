@@ -132,7 +132,9 @@ struct Pages: View {
         .overlay {
             if app.showsTools {
                 Color.paper.opacity(0.55).ignoresSafeArea().contentShape(.rect).onTapGesture { closeTools() }
-                    .transition(.opacity).accessibilityLabel(t("Close the tools", "Werkzeuge schließen")).accessibilityAddTraits(.isButton)
+                    // The close button in the bar and the escape action stay available
+                    // to VoiceOver. The backdrop must not cover the menu's hit regions.
+                    .transition(.opacity).accessibilityHidden(true)
             }
         }
         .overlay(alignment: .bottom) {

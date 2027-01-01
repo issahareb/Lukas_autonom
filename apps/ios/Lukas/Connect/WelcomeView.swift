@@ -56,13 +56,18 @@ struct WelcomeStage: View {
                         .offset(y: scene == .choices || still ? 0 : choicesHeight)
                         .opacity(scene == .choices ? 1 : 0)
                         .allowsHitTesting(scene == .choices && isAtRest)
-                        .accessibilityHidden(scene != .choices)
+                        // A control must never be announced as ready while the
+                        // presentation transform still moves it away from a tap.
+                        .disabled(!isAtRest)
+                        .accessibilityHidden(scene != .choices || !isAtRest)
                 }
                 if app.service == nil && scene == .choices {
                     LaterButton()
                         .padding(.top, floor.top + 6).padding(.trailing, floor.trailing + 16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .allowsHitTesting(isAtRest)
+                        .disabled(!isAtRest)
+                        .accessibilityHidden(!isAtRest)
                         .zIndex(2)
                 }
                 // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.

@@ -86,7 +86,7 @@ class CloudWalk: XCTestCase {
     }
     func open(_ tool: String) {
         find(app.buttons["tab-tools"]).tap()
-        find(app.buttons["tool-" + tool]).tap()
+        find(app.buttons["tool-" + tool]).tapTool()
     }
     func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     func scrollTo(_ element: XCUIElement) {

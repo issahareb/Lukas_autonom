@@ -43,7 +43,8 @@ final class DemoTests: XCTestCase {
     private func tapWelcomeButton(_ identifier: String, line: UInt = #line) {
         let button = find(app.buttons[identifier], line: line)
         let latest = Date(timeIntervalSinceNow: 60)
-        while !button.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        while !(button.isEnabled && button.isHittableAtRest), Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(button.isEnabled, "Welcome button still disabled: " + identifier, line: line)
         XCTAssertTrue(button.isHittableAtRest, "Welcome button not ready: " + identifier, line: line)
         button.tap()
     }
@@ -70,7 +71,7 @@ final class DemoTests: XCTestCase {
     /// Everything without a place of its own in the bar opens from the tools.
     private func open(_ tool: String) {
         find(app.buttons["tab-tools"]).tap()
-        find(app.buttons["tool-" + tool]).tap()
+        find(app.buttons["tool-" + tool]).tapTool()
     }
 
     private func scrollTo(_ element: XCUIElement) {
@@ -506,7 +507,7 @@ final class DemoTests: XCTestCase {
         find(app.buttons["tab-tools"]).tap()
         _ = find(app.buttons["tool-studio"])
         keep("74-tools")
-        app.buttons["tool-studio"].tap()
+        app.buttons["tool-studio"].tapTool()
         XCTAssertTrue(app.buttons["tool-studio"].waitForNonExistence(timeout: 15), "the menu closes with the choice")
         keep("75-studio")
 
@@ -529,6 +530,12 @@ final class DemoTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         try audit([.sufficientElementDescription, .hitRegion, .elementDetection])
         enterDemo()
+        // The first suggestions slide in after the composer. Audit the complete page.
+        let suggestions = find(app.scrollViews["start-suggestions"])
+        let first = find(suggestions.buttons.firstMatch)
+        let deadline = Date().addingTimeInterval(15)
+        while !first.isHittableAtRest, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(first.isHittableAtRest)
         try audit([.sufficientElementDescription, .elementDetection])
         open("inbox")
         _ = find(app.buttons["allow"].firstMatch)

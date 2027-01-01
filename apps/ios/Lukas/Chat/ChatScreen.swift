@@ -263,10 +263,13 @@ struct DemoNote: View {
         HStack(spacing: 10) {
             Text(t("Demo with invented data", "Demo mit erfundenen Daten")).font(.footnote.weight(.medium)).foregroundStyle(.muted)
             Spacer(minLength: 0)
-            Button(AppState.hosted == nil ? t("Connect", "Verbinden") : t("Sign in", "Anmelden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
-                .accessibilityLabel(AppState.hosted == nil ? t("Connect my Lukas", "Meinen Lukas verbinden") : t("Sign in", "Anmelden"))
+            Button { app.isConnecting = true } label: {
+                Text(AppState.hosted == nil ? t("Connect", "Verbinden") : t("Sign in", "Anmelden"))
+                    .font(.footnote.weight(.semibold)).frame(minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityHint(AppState.hosted == nil ? t("Connect your own server", "Eigenen Server verbinden") : t("Sign in to your account", "Mit deinem Konto anmelden"))
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, 14)
         .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }
