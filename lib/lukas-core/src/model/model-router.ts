@@ -144,10 +144,17 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
 function resolve(route: ModelRoute): ModelRoute {
   return providerAvailable(route.provider) ? route : fallbackRoutes(route)[0] ?? route;
 }
-const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das)(?: bitte)?[.!?]*$/i;
+const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das|prüf(?:e|en)?(?: (?:das|nochmal|noch mal))?|pruef(?:e|en)?(?: das)?|überprüf(?:e|en)?(?: das)?|nachsehen|schau nach|check(?: it| that| again)?|verify(?: it| that)?)(?: bitte)?[.!?]*$/i;
+/** The previous task is for disambiguation only. Verification is never consent. */
+export function isCheckFollowup(text: string): boolean {
+  return CONTINUATION.test(text.trim()) && /prüf|pruef|nachsehen|schau nach|check|verify/i.test(text);
+}
 /** Share continuation handling between model, prompt and tool routing. */
 export function isTaskContinuation(userText: string): boolean { return CONTINUATION.test(userText.trim()); }
 export function activeRoutingTask(userText: string, previousUserText?: string): string {
+  if (isCheckFollowup(userText) && previousUserText) {
+    return userText+"\nRead-only follow-up. Previous task for context only:\n"+previousUserText;
+  }
   return isTaskContinuation(userText) && previousUserText ? previousUserText : userText;
 }
 /** Find last substantive order before the current message, even after several "continue". */

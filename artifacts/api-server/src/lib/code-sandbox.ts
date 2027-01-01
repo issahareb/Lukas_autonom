@@ -244,6 +244,22 @@ function formatResult(
   return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + localizedCopy.formatResultAbbreviated : out;
 }
 
+/** Fixed metadata probe on a pre-existing, conversation-scoped sandbox only.
+ * Never call ensureContainer here: asking about status must not create one. */
+export async function inspectSkillSandbox(conversationId: number, keys: string[]) {
+  if (!Number.isSafeInteger(conversationId) || conversationId<=0 || executionBackend()!=="docker")
+    return {state:"unavailable"};
+  const name = containerName(conversationId);
+  const current = await sshExec(`docker ps --filter label=lukas-sandbox=1 --filter name=^/${name}$ --format '{{.Names}}'`,6000);
+  if (current.code!==0) return {state:"unknown"};
+  if (current.stdout.trim()!==name) return {state:"stopped"};
+  const { inventoryCommand, inventory } = await import("@workspace/lukas-core/agent/skill-requirements");
+  const probe = inventoryCommand(keys,false);
+  if (!probe) return {state:"running"};
+  const result = await sshExec(`docker exec ${name} timeout 6 bash --noprofile --norc -c ${shQuote(probe)}`,9000);
+  return {state:"running", packages:inventory(keys,result.code===0 ? result.stdout : "")};
+}
+
 async function ensureContainer(conversationId: number): Promise<string> {
   const name = containerName(conversationId);
 

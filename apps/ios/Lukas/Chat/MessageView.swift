@@ -314,24 +314,38 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(t("This is a demanding task", "Das ist eine anspruchsvolle Aufgabe")).font(.headline)
-            Text(card.grund == "video"
-                 ? t("The film needs a frontier model. May I use one for it?", "Der Film braucht ein Frontier-Modell. Darf ich dafür eines nehmen?")
-                 : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
-                     "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
-                .font(.subheadline).foregroundStyle(.muted)
-            if let share = card.anteil {
-                Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
-            }
-            VStack(spacing: 9) {
-                ForEach(card.modelle, id: \.spec) { model in
-                    Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
+            if card.grund == "skill-install" {
+                Label(t("Install software?", "Software installieren?"), systemImage: "shippingbox")
+                    .font(.headline)
+                Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
+                Text(t("These packages will be installed on your cloud computer. Starting it uses your allowance. An installation does not connect an external service.",
+                       "Diese Pakete werden auf deinem Cloud-Rechner installiert. Ein Start verbraucht Kontingent. Eine Installation verbindet noch keinen externen Dienst."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                VStack(spacing: 9) {
+                    Button(t("Install once", "Einmal installieren")) { decide(true, "install:" + card.id) }
                         .buttonStyle(.actionWide)
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }.disabled(isBusy || card.bis <= Date())
+            } else {
+                Text(t("This is a demanding task", "Das ist eine anspruchsvolle Aufgabe")).font(.headline)
+                Text(card.grund == "video"
+                     ? t("The film needs a frontier model. May I use one for it?", "Der Film braucht ein Frontier-Modell. Darf ich dafür eines nehmen?")
+                     : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
+                         "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                if let share = card.anteil {
+                    Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
                 }
-                Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                VStack(spacing: 9) {
+                    ForEach(card.modelle, id: \.spec) { model in
+                        Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
+                            .buttonStyle(.actionWide)
+                    }
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }
+                .disabled(isBusy)
+                if card.modelle.count == 1, let name = card.modelle.first?.name { Text(name).font(.footnote).foregroundStyle(.muted) }
             }
-            .disabled(isBusy)
-            if card.modelle.count == 1, let name = card.modelle.first?.name { Text(name).font(.footnote).foregroundStyle(.muted) }
         }
         .padding(18).cardSurface()
     }
