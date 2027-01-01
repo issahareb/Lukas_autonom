@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
+import { moduleEnabled } from "../lib/modules";
 import { routesSetupWizardMessages as localizedCopy } from "../locales/de";
 /*
  * Set up, profile, company knowledge, import of reminders, export/import and reset. Everything is
@@ -76,7 +78,11 @@ router.put("/lukas/modellwahl", async (req, res) => {
 
 /* - - -- - Connecting AI: key, login, local, own servers - */
 
-const aiOverview = () => ({ ...aiCredentialsOverview(), server: ownServersOverview() });
+const aiOverview = () => ({
+  ...aiCredentialsOverview(), server: ownServersOverview(),
+  ...(moduleEnabled("web") && nimbleEnabled()
+    ? { research: [{ id: "search-nimble-v1", name: "Nimble" }] } : {}),
+});
 
 router.get("/lukas/ki/zugaenge", (_req, res) => {
   res.set("Cache-Control", "no-store");

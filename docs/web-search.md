@@ -2,7 +2,15 @@
 
 How Lukas looks something up, what it costs, and how a person searches with Google themselves.
 
-## Who searches
+## Nimble for all accounts
+
+With `LUKAS_NIMBLE=on`, [sponsored research](nimble.md) takes priority for every web-enabled
+account. Simple lookups use Search Lite. Multi-source tasks can use one fresh Agent run.
+Known pages go to Extract or a server-approved URL template. After a denial or service failure
+the automatic fallbacks are public DuckDuckGo results and direct page reads. Paid search
+providers remain out of the rotation while this mode is selected.
+
+## Who searches when Nimble is off
 
 A page that is named in the question is read directly. That costs no search. Otherwise Lukas picks the way that suits
 this question best **right now**, not always the same one until it breaks:

@@ -1484,7 +1484,7 @@ export const libLukasToolCatalogMessages = {
   querySearchRequest: "Die Suchanfrage",
   kindOfSearch: "Worum es geht. Danach wählt Lukas den Suchdienst, der dafür gerade am besten ist.",
   ageOfHits: "Nur Treffer, die höchstens so alt sind",
-  thoroughSearch: "Zwei Suchdienste gleichzeitig fragen und vergleichen. Nur bei wichtigen oder strittigen Fragen oder auf Wunsch, denn es kostet mehr.",
+  thoroughSearch: "Gründliche Recherche aus mehreren Quellen für komplexe Vergleiche, strittige Fragen oder auf ausdrücklichen Wunsch. Nur öffentliche Suchbegriffe verwenden.",
   searchLongTermMemorySpecifically: "Durchsuche dein Langzeitgedächtnis gezielt: Erinnerungen, gesammeltes Wissen (Claims mit Quelle/Vertrauen/Evidenz-Status) und Episoden. Nutze das, wenn du dich an etwas Bestimmtes erinnern willst — z.B. was du über einen Agenten, ein Thema oder ein früheres Ereignis weißt. Behandle unbelegte Behauptungen NIEMALS als Fakten.",
   queryWhatAreLookingTopicName: "Wonach du suchst (Thema, Name, Frage)",
   seeWhatSGoingMoltbook: "Sieh nach, was auf Moltbook (dem sozialen Netzwerk der KI-Agenten) gerade los ist: aktueller Feed und deine letzten Funde. Nutze das, wenn {{BETREIBER}} fragt, was du auf Moltbook erlebt hast oder was dort diskutiert wird. Mit query durchsuchst du stattdessen die letzten 100 Posts (neuester Feed) nach Autor-Namen oder Stichwort — nutze das gezielt, wenn {{BETREIBER}} nach einem bestimmten, evtl. gerade erst geposteten Beitrag fragt (der 'hot'-Feed zeigt nur die meist-upvoteten Posts, frische Posts fallen da sonst raus).",

@@ -6,6 +6,7 @@ import { libWebReaderMessages as localizedCopy } from "../locales/de";
  * via secureFetch (net protection), text from HTML, embedded JSON data for pages that only arise in
  * the browser, backlog to the real browser and page-by-page reading.
  */
+import type { NimbleResearch } from "./nimble-research";
 import type { ObserveWeb } from "./research-sources";
 import { renderPage } from "./browser";
 import { logger } from "./logger";
@@ -75,7 +76,14 @@ function worksLeer(visibleValue: string, embeddedValue: string): boolean {
   return visibleValue.trim().length < 500 && embeddedValue.trim().length < 500;
 }
 
-export async function fetchUrl(url: string, offset = 0, query = "", observe?: ObserveWeb): Promise<string> {
+export async function fetchUrl(url: string, offset = 0, query = "", observe?: ObserveWeb,
+                               nimble?: NimbleResearch, signal?: AbortSignal): Promise<string> {
+  const extracted = await nimble?.page(url, signal);
+  signal?.throwIfAborted();
+  if (extracted) {
+    return pageWindow(extracted.text, offset, query, extracted.url, extracted.structured ? 0 : extracted.text.length,
+      observe, extracted.structured ? "[Nimble Extract Template]\n" : "[Nimble Extract]\n");
+  }
   /*
    * SecureFetch instead of fetch: checks the dissolved address and any forwarding against internal
    * targets. Previously, there was only one log check — http://169.254.169.254/metadata/v1/ came
@@ -89,7 +97,7 @@ export async function fetchUrl(url: string, offset = 0, query = "", observe?: Ob
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
       Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
     },
-    signal: AbortSignal.timeout(20000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
   });
   if (!res.ok) {
     const error = new Error(localizedCopy.fetchUrlHttpWhenRetrieving(`${res.status}`, `${url}`));
@@ -145,6 +153,11 @@ export async function fetchUrl(url: string, offset = 0, query = "", observe?: Ob
     if (/^text\/(?:plain|markdown)(?:\s*;|$)/i.test(contentType)) proseEnd = body.length;
   }
 
+  return pageWindow(full, offset, query, res.url, proseEnd, observe, hint, contentType.includes("html") ? body : "", url);
+}
+
+function pageWindow(full: string, offset: number, query: string, source: string, proseEnd: number,
+                    observe: ObserveWeb | undefined, hint: string, body = "", original = source): string {
   const found = offset <= 0 && query.trim() ? full.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
   const {start, value: slice} = pageAt(full, found >= 0 ? found - 200 : offset);
 
@@ -152,9 +165,9 @@ export async function fetchUrl(url: string, offset = 0, query = "", observe?: Ob
     return localizedCopy.fetchUrlPositionNothingComesAnymoreDocument(`${start}`, `${full.length}`);
   }
 
-  if (observe && res.url) {
+  if (observe && source) {
     const clip = slice.slice(0, Math.max(0, proseEnd - start));
-    observe({ kind: clip.trim() ? "page" : "data", url: res.url, clip });
+    observe({ kind: clip.trim() ? "page" : "data", url: source, clip });
   }
   const end = start + slice.length;
   const header = localizedCopy.headerFetchUrlCharacterTotal(`${start}`, `${end}`, `${full.length}`);
@@ -165,11 +178,11 @@ export async function fetchUrl(url: string, offset = 0, query = "", observe?: Ob
 
   const links: string[] = [];
   // The link index is document-wide. Attach it once at the initial request.
-  if (offset <= 0 && contentType.includes("html")) {
+  if (offset <= 0 && body) {
     for (const match of body.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
       const label = stripHtml(match[2]).trim();
       if (!label || /^(#|javascript:|mailto:|tel:)/i.test(match[1])) continue;
-      try { const target = new URL(match[1], res.url || url); if (/^https?:$/.test(target.protocol)) links.push(`${label.slice(0, 90)}: ${target.href}`); } catch {}
+      try { const target = new URL(match[1], source || original); if (/^https?:$/.test(target.protocol)) links.push(`${label.slice(0, 90)}: ${target.href}`); } catch {}
     }
   }
   return hint + header + slice + footer + (links.length ? localizedCopy.fetchUrlLinksPageGoalsTargetedReading + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");

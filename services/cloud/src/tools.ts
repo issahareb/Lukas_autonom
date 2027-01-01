@@ -12,6 +12,7 @@
 import { available } from "./modules";
 import { pdfCommand, pdfInput } from "./pdf";
 import type OpenAI from "openai";
+import type { NimbleResearch } from "../../../artifacts/api-server/src/lib/nimble-research";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
 import { countryOf, oneOf, placeOf, searchKey, SEARCH_AGES, SEARCH_KINDS, type SearchAge, type SearchKind } from "../../../artifacts/api-server/src/lib/search-choice";
 import { providerWays } from "../../../artifacts/api-server/src/lib/search-providers";
@@ -39,10 +40,10 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 });
 export const TOOLS: Tool[] = [
   tool("web_search", "Search the web for anything current or uncertain. Not for rewriting, summarising or calculating what is already here. If the message names a page, read that first. Returns titles, addresses and short excerpts.", {
-    query: { type: "string", description: "Search terms in the language of the best sources" },
+    query: { type: "string", description: "Public search terms in the language of the best sources. Exclude secrets and private account or chat details." },
     kind: { type: "string", enum: [...SEARCH_KINDS], description: "What it is about. The search service that suits it best right now is picked by it" },
     age: { type: "string", enum: [...SEARCH_AGES], description: "Only hits that are at most this old" },
-    thorough: { type: "boolean", description: "Ask two search services at once and compare them. Only for important or disputed questions, or when asked for" },
+    thorough: { type: "boolean", description: "Research several sources for a complex comparison, a disputed question or an explicit deep research request. Use a single focused public question." },
   }, ["query"]),
   tool("fetch_url", "Read a web page as text. Use an address from the message, the search results or a page you have read.", { url: { type: "string" } }),
   tool("save_memory", "Save one important, lasting user fact or an explicitly requested document. Never store ordinary chat, one-off tasks or a temporary mood.", { fact: { type: "string", description: "One fact or an original document" } }),
@@ -158,6 +159,7 @@ async function limited(response: Response): Promise<string> {
 /** `providers`: the searches of OpenAI and Claude may be used too. They cost more, so not for free accounts. */
 export type Wishes = { kind?: SearchKind; age?: SearchAge; thorough?: boolean; message?: string; country?: string; providers?: boolean };
 export type Outside = {
+  nimble?: NimbleResearch;
   /** What one search costs at most, in micro-USD. */
   searchMicros: number;
   /** The same if the providers may search. Undefined: none of them can. */
@@ -170,18 +172,19 @@ export type Outside = {
 const PROVIDER_MICROS = 60_000;
 /** Sent, but never answered: it may be billed, and nobody says how much. One usual search. */
 const UNANSWERED_MICROS = 15_000;
-export function outside(braveKey?: string): Outside {
+export function outside(braveKey?: string, nimble?: NimbleResearch): Outside {
   const brave = braveKey ? BRAVE_MICROS : 0;
   return {
-    searchMicros: brave,
-    get providerMicros() { return providerWays(callLukasModel).length ? brave + PROVIDER_MICROS : undefined; },
+    nimble,
+    searchMicros: nimble ? 0 : brave,
+    get providerMicros() { return !nimble && providerWays(callLukasModel).length ? brave + PROVIDER_MICROS : undefined; },
     async search(query, signal, { providers, ...wishes } = {}) {
       let micros = 0;
       const pay = (more: number) => { micros += more; };
-      const ways = !providers ? [] : providerWays((input) => withAttemptObserver((call) => pay(Math.ceil((call.costUsd ?? 0) * 1_000_000)), () => callLukasModel(input)))
+      const ways = nimble || !providers ? [] : providerWays((input) => withAttemptObserver((call) => pay(Math.ceil((call.costUsd ?? 0) * 1_000_000)), () => callLukasModel(input)))
         .map((way) => ({ ...way, search: (...asked: Parameters<typeof way.search>) => way.search(...asked).catch((error) => { if (error.unsure) pay(UNANSWERED_MICROS); throw error; }) }));
       try {
-        const found = await findOnWeb(query, { ...wishes, signal, providers: ways, braveKey: braveKey ?? null, spent: pay });
+        const found = await findOnWeb(query, { ...wishes, signal, nimble, providers: ways, braveKey: nimble ? null : braveKey ?? null, spent: pay });
         const { results } = found;
         if (results) return { ok: true, text: (found.head ?? "") + results.map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}\n   ${hit.snippet ?? ""}`).join("\n\n"), micros };
         if (found.empty) return { ok: true, text: "No results.", micros };
@@ -198,6 +201,21 @@ export function outside(braveKey?: string): Outside {
 
 /** One page as text. */
 export async function read(web: Outside, url: string, signal: AbortSignal): Promise<{ text: string; links: string[] } | { problem: string }> {
+  const extracted = await web.nimble?.page(url, signal);
+  signal.throwIfAborted();
+  if (extracted) {
+    const links: string[] = [];
+    if (!extracted.structured) {
+      for (const match of extracted.text.matchAll(/\]\(([^\s)]+)\)/g)) {
+        try {
+          const link = new URL(match[1], extracted.url);
+          if (/^https?:$/.test(link.protocol) && !link.username && !link.password) links.push(link.href);
+        } catch { /* malformed link */ }
+        if (links.length >= 25) break;
+      }
+    }
+    return { text: extracted.text, links };
+  }
   const response = await web.open(url, signal), type = response.headers.get("content-type") ?? "";
   const drop = async (problem: string) => { await response.body?.cancel().catch(() => undefined); return { problem }; };
   if (!response.ok) return drop("The page answered " + response.status);
@@ -225,7 +243,7 @@ export class Toolbox {
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
               private readonly alone = false, private readonly take?: TakeMoney,
               private readonly memory: RecallBudget = { prompt: 0, remaining: 1536 },
-              private readonly searching: { providers?: boolean; zone?: string } = {}) { this.learn(message); }
+              private readonly searching: { providers?: boolean; zone?: string; admitSearch?: () => Promise<boolean> } = {}) { this.learn(message); }
 
   /** The person said something more while he works. */
   hear(text: string): void { this.message += "\n" + text; this.learn(text); }
@@ -295,7 +313,9 @@ export class Toolbox {
   async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal): Promise<ToolResult> {
     if (!available(name)) return { ok: false, text: "Unknown tool" };
     // The providers read pages before they answer.
-    const timed = AbortSignal.any([signal, AbortSignal.timeout(name === "web_search" && this.searching.providers ? 60_000 : 20_000)]);
+    const timeout = name === "web_search" && this.web.nimble && args?.thorough === true ? 230_000
+      : name === "web_search" && this.searching.providers ? 60_000 : this.web.nimble ? 30_000 : 20_000;
+    const timed = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
     const value = (key: string) => (typeof args?.[key] === "string" ? (args[key] as string).trim() : "");
     try {
       switch (name) {
@@ -310,6 +330,9 @@ export class Toolbox {
           const prior = this.pendingSearches.get(same);
           const reused = prior?.signal === signal;
           const result: Promise<ToolResult> = reused ? prior.result : (async () => {
+            if (this.web.nimble && !await this.searching.admitSearch?.())
+              return { ok:false, text:"No search allowance available. Answer only from existing evidence." };
+            timed.throwIfAborted();
             const usual = this.web.searchMicros, dear = this.searching.providers ? this.web.providerMicros : undefined;
             let held = dear ? await this.take?.("web_search", dear) : undefined;
             const providers = !!held;

@@ -1484,7 +1484,7 @@ export const libLukasToolCatalogMessages = {
   querySearchRequest: "The search request",
   kindOfSearch: "What it is about. Lukas then picks the search service that suits it best right now.",
   ageOfHits: "Only hits that are at most this old",
-  thoroughSearch: "Ask two search services at the same time and compare them. Only for important or disputed questions, or when asked for, because it costs more.",
+  thoroughSearch: "Use multi-source research for complex comparisons, disputed questions or an explicit request for deep research. Send only public search terms.",
   searchLongTermMemorySpecifically: "Search your long-term memory specifically: memories, accumulated knowledge (claims with Quelle/Vertrauen/Evidenz-Status) and episodes. Use this if you want to remember something specific — for example, what you know about an agent, topic, or previous event. Never treat unsupported claims as facts.",
   queryWhatAreLookingTopicName: "What you are looking for (topic, name, question)",
   seeWhatSGoingMoltbook: "See what’s going on on Moltbook (the AI social network) right now: current feed and your recent finds. Use that when {{BETREIBER}} asks what you’ve experienced on MoltBook or what’s being discussed there. With query, you search the last 100 posts (newest feed) by author name or keyword instead — use this specifically when {{BETREIBER}} asks for a specific, possibly just posted post (the 'hot' feed shows only the most-upvoted posts, fresh posts fall out otherwise).",

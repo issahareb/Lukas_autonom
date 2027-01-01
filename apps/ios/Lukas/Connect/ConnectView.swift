@@ -205,7 +205,8 @@ struct Recipients: View {
     let host: String
     let providers: [AIProvider]
     var isHosted = false
-    private var others: [AIProvider] { providers.filter { !$0.own && !["search-brave", "compute-railway", "cloud-v1"].contains($0.id) } }
+    private var usesNimble: Bool { providers.contains { $0.id == "search-nimble-v1" } }
+    private var others: [AIProvider] { providers.filter { !$0.own && !["search-brave", "search-nimble-v1", "compute-railway", "cloud-v1"].contains($0.id) } }
 
     var body: some View {
         if isHosted { hosted } else { own }
@@ -228,8 +229,11 @@ struct Recipients: View {
                     note: t("Set up for your account: \(providerNames)", "Für dein Konto eingerichtet: \(providerNames)"))
             }
             row("magnifyingglass", t("Web and tools", "Web und Werkzeuge"),
-                t("When you search or open a page, Lukas shares your search term or the web address. Railway processes code and files on the cloud computer.",
-                  "Bei Webanfragen teilt Lukas den Suchbegriff oder die Webadresse. Auf dem Cloud-Computer verarbeitet Railway Code und Dateien."))
+                usesNimble
+                    ? t("For web research, Lukas can send search terms, public web addresses or research questions to Nimble. DuckDuckGo can receive search terms as a fallback. Railway processes code and files on the cloud computer.",
+                        "Für Webrecherchen kann Lukas Suchbegriffe, öffentliche Webadressen oder Recherchefragen an Nimble senden. Bei Ausfällen kann DuckDuckGo die Suche übernehmen. Auf dem Cloud-Computer verarbeitet Railway Code und Dateien.")
+                    : t("When you search or open a page, Lukas shares your search term or the web address. Railway processes code and files on the cloud computer.",
+                        "Bei Webanfragen teilt Lukas den Suchbegriff oder die Webadresse. Auf dem Cloud-Computer verarbeitet Railway Code und Dateien."))
             DisclosureGroup(t("How your data is used", "Details zur Datennutzung")) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(t("Hareb Digital stores your account and profile details, chats, files, memories, tasks, reports, purchases and usage. You can manage your data and AI permission under Lukas.",
@@ -238,8 +242,11 @@ struct Recipients: View {
                         Text(t("Your permission allows the AI providers listed for your account to process content for replies and scheduled tasks. Depending on the task, they may also process memories, profile details (including your name and optional birthday), web content and tool results.",
                                "Mit deiner Freigabe dürfen die für dein Konto aufgeführten Anbieter Inhalte für Antworten und geplante Aufgaben verarbeiten. Je nach Aufgabe können sie auch Erinnerungen, Profilangaben wie deinen Namen und den freiwillig angegebenen Geburtstag, Webinhalte und Ergebnisse aus Werkzeugen verarbeiten."))
                     }
-                    Text(t("Websites receive the addresses you open. If search is enabled, Brave Search receives search terms that may contain personal details. If you use the cloud computer, Railway processes code and work files.",
-                           "Websites erhalten die aufgerufenen Adressen. Bei aktiver Suche erhält Brave Search deine Suchbegriffe, die auch persönliche Angaben enthalten können. Beim Cloud-Computer verarbeitet Railway Code und Arbeitsdateien."))
+                    Text(t("Websites receive the addresses you open. Search terms and research questions can contain personal details, including in scheduled tasks.",
+                           "Websites erhalten die aufgerufenen Adressen. Suchbegriffe und Recherchefragen können auch bei geplanten Aufgaben persönliche Angaben enthalten."))
+                    if providers.contains(where: { $0.id == "search-brave" }) {
+                        Text(t("Brave Search can receive search terms.", "Brave Search kann Suchbegriffe erhalten."))
+                    }
                     Text(t("Scheduled tasks can continue when you close the app or sign out.",
                            "Geplante Aufgaben können auch weiterlaufen, wenn du die App schließt oder dich abmeldest."))
                 }
@@ -254,9 +261,14 @@ struct Recipients: View {
             row("globe", t("Remote browser", "Entfernter Browser"), t("If you take control, input including passwords goes to your server and the destination site. Check both before typing.", "Wenn du steuerst, gehen Eingaben einschließlich Passwörtern an deinen Server und die Zielseite. Prüfe beide vor der Eingabe."))
             row("server.rack", host, t("Your server receives your messages, files and decisions and stores them there. Reports you send by email go to the developer.",
                                        "Dein Server bekommt deine Nachrichten, Dateien und Entscheidungen und speichert sie dort. Per E-Mail gesendete Berichte erreichen den Entwickler."))
+            if usesNimble {
+                row("magnifyingglass", t("Web research", "Webrecherche"),
+                    t("For web research, your server can send search terms, public web addresses or research questions to Nimble. DuckDuckGo can receive search terms as a fallback.",
+                      "Für Webrecherchen kann dein Server Suchbegriffe, öffentliche Webadressen oder Recherchefragen an Nimble senden. Bei Ausfällen kann DuckDuckGo die Suche übernehmen."))
+            }
             if others.isEmpty {
-                row("lock.shield", t("No outside AI provider", "Kein fremder KI-Anbieter"),
-                    t("Your server uses only models of its own.", "Dein Server nutzt nur eigene Modelle."))
+                row("lock.shield", t("Local chat models", "Eigene Chatmodelle"),
+                    t("Your server uses its own models for chat.", "Dein Server nutzt für den Chat eigene Modelle."))
             } else {
                 row("sparkles", others.map(\.name).joined(separator: ", "),
                     t("To answer, your server passes your messages and files, and what Lukas has stored for them, to these AI providers. In the dashboard, open Settings and choose Models to select them.",
