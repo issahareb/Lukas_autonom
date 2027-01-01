@@ -4,6 +4,8 @@ import { nimbleEnabled, nimblePublicWebAllowed, nimbleTemplates } from "@workspa
 import { pauseNimble, reserveNimble, type GrantDb } from "@workspace/lukas-core/research/nimble-grant";
 import { validateDestination } from "./network-guard";
 import type { SearchAim } from "./web-search";
+import type { PagePurpose } from "./search-choice";
+import { hasCorroboration, publicExcerpt, referenceStore, referenceUrl, reusableListing, stableQuery } from "./nimble-references";
 
 // Treat signed links and secrets as private even when the host is public.
 // Queries refused here must never silently pass to a second search engine.
@@ -32,7 +34,7 @@ async function publicUrl(raw: string): Promise<URL | undefined> {
 export type ResearchPage = { url: string; text: string; structured: boolean };
 export type NimbleResearch = {
   search(query: string, aim: SearchAim, thorough: boolean): Promise<NimbleResult | undefined>;
-  page(raw: string, signal?: AbortSignal): Promise<ResearchPage | undefined>;
+  page(raw: string, signal?: AbortSignal, purpose?: PagePurpose): Promise<ResearchPage | undefined>;
 };
 
 /** Bind once per service to the same committed SQL balance. No account data,
@@ -40,7 +42,12 @@ export type NimbleResearch = {
 export function nimbleResearch(db: GrantDb, env: NodeJS.ProcessEnv = process.env, transport?: typeof fetch): NimbleResearch {
   const key = env.NIMBLE_API_KEY?.trim();
   const templateFor = nimbleTemplates(env.LUKAS_NIMBLE_TEMPLATES);
+  const references = referenceStore();
+  const ttl = Number(env.LUKAS_LESE_CACHE_TTL_MS ?? 300_000);
   let stop = false, retryAfter = 0;
+  const canReuse = () => Number.isFinite(ttl) && ttl > 0 && !!key && env.NIMBLE_API_KEY?.trim() === key &&
+    nimbleEnabled(env) && nimblePublicWebAllowed(env) && !stop && retryAfter <= Date.now();
+  const safe = (value: string) => publicExcerpt(value) && !privateText(value) && !!key && !value.includes(key);
   async function submit(request: NimbleRequest, signal?: AbortSignal,
                         cheaper?: Extract<NimbleRequest, {kind:"search" | "extract"}>): Promise<NimbleResult | undefined> {
     signal?.throwIfAborted();
@@ -76,7 +83,8 @@ export function nimbleResearch(db: GrantDb, env: NodeJS.ProcessEnv = process.env
   }
 
   return {
-    async search(query, { kind, age, place, signal }, thorough) {
+    async search(query, aim, thorough) {
+      const { kind, age, place, signal, purpose } = aim;
       signal?.throwIfAborted();
       if (!nimblePublicWebAllowed(env) || !query.trim() || privateText(query) || (key && query.includes(key)) ||
           /\b(?:localhost|[\w-]+\.(?:internal|local|lan)|127\.\d+\.\d+\.\d+|169\.254\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b/i.test(query))
@@ -84,22 +92,47 @@ export function nimbleResearch(db: GrantDb, env: NodeJS.ProcessEnv = process.env
       const urls = query.match(/https?:\/\/[^\s]+/gi) ?? [];
       if (urls.length > 4) throw Error("Too many addresses in search.");
       for (const raw of urls) if (!await publicUrl(raw)) throw Error("Private address in search.");
+      signal?.throwIfAborted();
       const basic: NimbleRequest = {kind: "search", query, country: place.country, locale: place.language, age, news: kind === "news"};
-      if (thorough) {
-        const scope = [kind, age && "published within the last " + age, place.country, place.language].filter(Boolean).join(", ");
-        return submit({kind: "agent", query: "Research public sources only. Scope: " + scope + "\n" + query}, signal, basic);
+      const scope = [kind, age && "published within the last " + age, place.country, place.language].filter(Boolean).join(", ");
+      const agent: NimbleRequest = {kind: "agent", query: "Research public sources only. Scope: " + scope + "\n" + query};
+      const id = references.id(["search", query, kind, age, place.country, place.language]);
+      if (thorough || purpose === "fresh" || purpose === "corroborate") references.invalidate(id);
+      // An explicit deep request goes straight to its own agent, independent
+      // of the plan, any previous listing or the number of cheap hits.
+      if (thorough) return submit(agent, signal, basic);
+      if (purpose === "corroborate") {
+        const evidence = await submit(basic, signal);
+        // Only a completed lookup may trigger a separately admitted agent.
+        // Never repeat Lite after an uncertain submission or a denied agent.
+        if (!evidence || hasCorroboration(query, evidence)) return evidence;
+        return await submit(agent, signal) ?? evidence;
+      }
+      if (canReuse() && stableQuery(query, aim)) {
+        const cached = references.get(id);
+        if (cached) return cached;
+        return references.fill(id, Math.min(120_000, ttl), () => submit(basic, signal),
+          row => canReuse() && reusableListing(query, row) && row.results.every(hit =>
+            safe(hit.title) && safe(hit.url) && (!hit.snippet || safe(hit.snippet))));
       }
       return submit(basic, signal);
     },
-    async page(raw, signal) {
+    async page(raw, signal, purpose) {
+      signal?.throwIfAborted();
       if (!key || raw.includes(key) || !nimblePublicWebAllowed(env)) return;
       const url = await publicUrl(raw);
       if (!url) return;
+      signal?.throwIfAborted();
       const template = templateFor(url);
       const basic: NimbleRequest = {kind:"extract", url:url.href};
-      const result = template
-        ? await submit({kind:"template", template, url:url.href}, signal, basic)
-        : await submit(basic, signal);
+      const id = references.id(["extract", url.href]);
+      if (purpose === "fresh") references.invalidate(id);
+      let result: NimbleResult | undefined;
+      if (template) result = await submit({kind:"template", template, url:url.href}, signal, basic);
+      else if (purpose === "reference" && canReuse() && referenceUrl(url) && safe(url.href)) {
+        result = references.get(id) ?? await references.fill(id, Math.min(ttl, 300_000),
+          () => submit(basic, signal), row => canReuse() && !row.structured && row.text.length >= 300 && safe(row.text));
+      } else result = await submit(basic, signal);
       if (result?.text) return { url: url.href, text: result.text, structured: !!result.structured };
       return;
     },

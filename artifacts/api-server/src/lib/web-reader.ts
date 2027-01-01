@@ -7,6 +7,7 @@ import { libWebReaderMessages as localizedCopy } from "../locales/de";
  * the browser, backlog to the real browser and page-by-page reading.
  */
 import type { NimbleResearch } from "./nimble-research";
+import type { PagePurpose } from "./search-choice";
 import type { ObserveWeb } from "./research-sources";
 import { renderPage } from "./browser";
 import { logger } from "./logger";
@@ -77,8 +78,8 @@ function worksLeer(visibleValue: string, embeddedValue: string): boolean {
 }
 
 export async function fetchUrl(url: string, offset = 0, query = "", observe?: ObserveWeb,
-                               nimble?: NimbleResearch, signal?: AbortSignal): Promise<string> {
-  const extracted = await nimble?.page(url, signal);
+                               nimble?: NimbleResearch, signal?: AbortSignal, purpose?: PagePurpose): Promise<string> {
+  const extracted = await nimble?.page(url, signal, purpose);
   signal?.throwIfAborted();
   if (extracted) {
     return pageWindow(extracted.text, offset, query, extracted.url, extracted.structured ? 0 : extracted.text.length,

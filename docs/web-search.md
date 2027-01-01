@@ -5,7 +5,10 @@ How Lukas looks something up, what it costs, and how a person searches with Goog
 ## Nimble for all accounts
 
 With `LUKAS_NIMBLE=on`, [sponsored research](nimble.md) takes priority for every web-enabled
-account. Simple lookups use Search Lite. Multi-source tasks can use one fresh Agent run.
+account. Simple lookups use Search Lite. A simple cross-check can escalate automatically
+to one Agent run if the completed search has weak evidence. Disputed or explicitly deep
+questions go straight to an Agent. Only stable public references from approved paths can
+be reused briefly across tasks. Live requests and explicit rechecks bypass that store.
 Known pages go to Extract or a server-approved URL template. After a denial or service failure
 the automatic fallbacks are public DuckDuckGo results and direct page reads. Paid search
 providers remain out of the rotation while this mode is selected.

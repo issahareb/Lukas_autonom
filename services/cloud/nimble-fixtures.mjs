@@ -131,6 +131,102 @@ export async function sponsoredResearch(t, { m, pool, config, signIn, pro }) {
     assert.deepEqual(await balance(),before);
   });
 
+  await t.test("public references reuse one debit and preserve independent results and freshness scopes", async () => {
+    await pool.query("UPDATE lukas_research.nimble_grant SET requests_left=20, agents_left=8, microusd_left=100");
+    const query = "JavaScript Array map", reference = {...aim,purpose:"reference"};
+    const base = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/";
+    const results = [
+      ["Reference/Global_Objects/Array/map","JavaScript Array map creates a new array from the return values of a callback applied to each element."],
+      ["Reference/Global_Objects/Array","JavaScript Array methods include map, which skips empty slots and passes the current index to the callback."],
+      ["Guide/Indexed_collections","JavaScript Array examples show how to map a collection of values to a separate collection of transformed elements."],
+    ].map(([path,description]) => ({url:base+path,title:"JavaScript Array map — "+path,description}));
+    let calls = 0;
+    const adapter = m.nimbleResearch(pool,env,async () => { calls++; return Response.json({results}); });
+    const first = await adapter.search(query,reference,false);
+    first.results[0].title = "local edit";
+    const next = await adapter.search(query,reference,false);
+    assert.equal(next.results[0].title,results[0].title);
+    assert.equal(calls,1);
+    assert.equal((await balance()).requests_left,19);
+    for (const change of [{place:{country:"US",language:"en"}},{age:"day"},{kind:"news"},{purpose:"fresh"}])
+      await adapter.search(query,{...reference,...change},false);
+    assert.equal(calls,5);
+    assert.equal((await balance()).requests_left,15);
+  });
+
+  await t.test("corroboration escalates once on thin evidence, never on an uncertain submission", async () => {
+    const calls = [], verify = {...aim,purpose:"corroborate"};
+    const adapter = m.nimbleResearch(pool,env,async (url,init) => {
+      if (init.method === "GET") return Response.json({output:{content:"Sources [1]",trust:{
+        claims:[{callout:1,citations:[{url:page},{url:"https://other.example/"}]}]}}});
+      if (url.endsWith("/search")) { calls.push("lite"); return send(); }
+      calls.push(JSON.parse(init.body).effort);
+      return Response.json({status:"completed",id:"task_run_a",web_search_agent_id:"wsa_b"});
+    });
+    const before = await balance();
+    const answer = await adapter.search("Compare public sources",verify,false);
+    assert.equal(answer.text,"Sources [1][2]");
+    assert.deepEqual(calls,["lite","medium"]);
+    await adapter.search("Compare public sources",verify,true);
+    assert.deepEqual(calls,["lite","medium","medium"]);
+    const failed = m.nimbleResearch(pool,env,async () => { calls.push("timeout"); throw Error("timeout"); });
+    assert.equal(await failed.search("Compare public sources",verify,false),undefined);
+    assert.deepEqual(calls,["lite","medium","medium","timeout"]);
+    assert.deepEqual(await balance(),{...before,requests_left:before.requests_left-2,
+      agents_left:before.agents_left-2,usd:before.usd-12});
+  });
+
+  await t.test("two relevant independent listings spare a run and a third-party mirror cannot qualify", async () => {
+    const calls = [];
+    const listings = [
+      { url:"https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+        title:"JavaScript Array map", description:"JavaScript Array map passes each assigned element through a callback to form a new array." },
+      { url:"https://www.w3schools.com/jsref/jsref_map.asp",
+        title:"JavaScript Array map", description:"The JavaScript Array map method returns the result of applying a function to each item." },
+    ];
+    const subject = m.nimbleResearch(pool,env,async url => {
+      if (url.endsWith("/search")) { calls.push("lite"); return Response.json({results:listings}); }
+      calls.push("agent");
+      return new Response("",{status:503});
+    });
+    const query = "JavaScript Array map", opts = {...aim,purpose:"corroborate"};
+    const before = await balance();
+    assert.equal((await subject.search(query,opts,false)).results.length,2);
+    assert.deepEqual(calls,["lite"]);
+    assert.equal((await balance()).agents_left,before.agents_left);
+    listings[1].description = listings[0].description;
+    assert.equal((await subject.search(query,opts,false)).results.length,2);
+    assert.deepEqual(calls,["lite","lite","agent"]);
+  });
+
+  await t.test("a public cache hit still requires the caller's own search allowance", async () => {
+    const run = async (id, admitSearch) => {
+      const box = new m.Toolbox(pool,id,"",web,"en",false,undefined,undefined,false,
+        undefined,undefined,{ admitSearch });
+      return box.run("web_search",{ query:"JavaScript Array map",purpose:"reference" },signal);
+    };
+    const results = ["Array/map","Array"].map(path => ({
+      url:"https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/"+path,
+      title:"JavaScript Array map",description:"The JavaScript Array map method makes a new array from the results of a supplied function."
+    }));
+    let submissions = 0, admissions = 0;
+    const adapter = m.nimbleResearch(pool,env,async () => { submissions++; return Response.json({results}); });
+    const web = m.outside(undefined,adapter);
+    const admit = async () => { admissions++; return true; };
+    const before = await balance();
+    assert.equal((await run("one",admit)).ok,true);
+    assert.equal((await run("two",async () => false)).ok,false);
+    assert.match((await run("three",admit)).text,/developer\.mozilla\.org/);
+    assert.equal(admissions,2);
+    assert.equal(submissions,1);
+    assert.equal((await balance()).requests_left,before.requests_left-1);
+    results[1].url += "?private=identifier";
+    await adapter.search("JavaScript Array map",{kind:"general",place:{},purpose:"fresh"},false);
+    for (let i=0;i<2;i++)
+      await adapter.search("JavaScript Array map",{kind:"general",place:{},purpose:"reference"},false);
+    assert.equal(submissions,4);
+  });
+
   await t.test("no retry on an uncertain debit, persistent provider stop and only a public fallback", async sub => {
     const before = await balance(), calls = [];
     const failed = m.nimbleResearch(pool,env,async url => { calls.push(url); throw Error(env.NIMBLE_API_KEY); });

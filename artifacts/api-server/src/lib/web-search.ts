@@ -3,6 +3,7 @@
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { jobStorage } from "./ai/result-store";
 import type { NimbleResearch } from "./nimble-research";
+import { searchPurpose, type SearchPurpose } from "./search-choice";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 import { kindOf, placeOf, searchKey, QUALITY_FIRST, ranked, refused, remember, restingAfter, rests, type SearchAge, type SearchKind, type SearchPlace, type WayName } from "./search-choice";
@@ -93,7 +94,7 @@ export function distinct(results: SearchResult[], most = 8): SearchResult[] {
 const hitLimit = () => { const n = Number(process.env.LUKAS_SEARCH_HITS); return Number.isInteger(n) && n >= 3 && n <= 8 ? n : 8; };
 
 export type BraveFailure = Error & { /** Missing when the answer never came. Then nobody knows whether the search is billed. */ status?: number };
-export type SearchAim = { kind: SearchKind; age?: SearchAge; place: SearchPlace; signal?: AbortSignal };
+export type SearchAim = { kind: SearchKind; age?: SearchAge; place: SearchPlace; signal?: AbortSignal; purpose?: SearchPurpose };
 /** Brave Search, with the operator's own key. Terms and prices: https://brave.com/search/api/ */
 export async function braveSearch(query: string, key: string, { kind, age, place, signal }: SearchAim): Promise<SearchResult[]> {
   const index = kind === "news" || kind === "videos" ? kind : "web";
@@ -122,7 +123,8 @@ export type SearchOptions = {
   nimble?: NimbleResearch;
   /** Undefined: decided by the words of the query. */
   kind?: SearchKind; age?: SearchAge;
-  /** Multi-source research. One agent run in sponsored mode. */
+  purpose?: SearchPurpose;
+  /** Explicit multi-source investigation. Always prefer a direct agent. */
   thorough?: boolean;
   /** What the person wrote, only to tell the language. It is never sent. */
   message?: string; country?: string;
@@ -167,7 +169,7 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: Se
       direct.set(providers, running);
     }
   }
-  const key = running && JSON.stringify([turn, kind, age, !!thorough, braveKey === null,
+  const key = running && JSON.stringify([turn, kind, age, !!thorough, options.purpose, braveKey === null,
     providers?.map(providerId), placeOf(q, options.message, options.country), searchKey(q)]);
   let search = key ? running?.get(key) : undefined;
   if (!search) {
@@ -215,7 +217,8 @@ const NO_MORE_AFTER_MS = 60_000;
 /** Asks the way that suits this question best right now, and the next best one if it does not help. */
 export async function findOnWeb(q: string, options: SearchOptions): Promise<Found> {
   const { signal } = options, kind = options.kind ?? kindOf(q), began = Date.now();
-  const aim: SearchAim = { kind, age: options.age, place: placeOf(q, options.message, options.country), signal };
+  const purpose = searchPurpose(options.purpose, options.message);
+  const aim: SearchAim = { kind, age: options.age, place: placeOf(q, options.message, options.country), signal, purpose };
   if (options.nimble) {
     const found = await options.nimble.search(q, aim, !!options.thorough);
     signal?.throwIfAborted();
@@ -223,7 +226,10 @@ export async function findOnWeb(q: string, options: SearchOptions): Promise<Foun
       // The agent numbers sources in order. Never re-rank them like ordinary hits.
       if (found.text) return { head: localizedCopy.webSearchFoundBy("Nimble Agent") + "\n" + found.text + "\n\n", results: found.results };
       const results = distinct(found.results, hitLimit());
-      return { results, head: "[Nimble Search]\n" + (searchFit(q, results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : "") };
+      const guidance = options.thorough || purpose === "corroborate"
+        ? "Listings only. Check the original sources before concluding. If evidence conflicts or is insufficient, investigate further or report the gap.\n"
+        : "";
+      return { results, head: "[Nimble Search]\n" + guidance + (searchFit(q, results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : "") };
     }
     // A public lookup may still help after a grant refusal. Eliminate both
     // paid paths, including the implicit BRAVE_SEARCH_API_KEY default.

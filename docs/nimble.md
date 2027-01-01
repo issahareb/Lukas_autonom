@@ -8,6 +8,7 @@ emergency stops and account limits still apply. The model used to answer the use
 | Input | First choice | Grant unit |
 | --- | --- | --- |
 | Public question | [Search](https://docs.nimbleway.com/nimble-sdk/web-tools/search) with lite depth, location, language, recency and news focus when applicable | One request |
+| Simple claim needing multiple sources (`purpose: "corroborate"`) | Search Lite, then one Medium agent if a completed listing has insufficient evidence | One request and at most one separately reserved run |
 | Complex public question with `thorough: true` | [Agent](https://docs.nimbleway.com/nimble-sdk/web-search-agents/quickstart) with medium effort, a fresh identity and cited results | One run including status and result retrieval |
 | Public web address | [Extract](https://docs.nimbleway.com/nimble-sdk/web-tools/extract/quickstart) with the basic HTTP driver and Markdown | One request |
 | Public address in a reviewed path | [Extract Template](https://docs.nimbleway.com/api-reference/extract-templates-api/run-extract-template) with only the URL parameter | One request |
@@ -16,6 +17,39 @@ Only these four products are wired. There is no Social API, paid file parsing, b
 automatic driver upgrade or second paid provider. The service uses the REST API directly, so each
 billable submission has a corresponding committed reservation. Do not install an additional Nimble
 MCP connection with this key. It would have a separate path to the same balance.
+
+## Choosing depth and freshness
+
+The personal and hosted tools expose the same choices to Lukas when sponsored research is enabled.
+No new user prompt or per-plan switch is needed.
+
+- Use `thorough: true` for explicitly deep work, complex comparisons or disputed questions. This
+  takes precedence over every purpose, skips the preliminary search and never reuses a saved listing.
+- Use `purpose: "corroborate"` for a simple claim that needs cross-checking. The adapter looks for
+  on-topic excerpts from at least two distinct registrable domains. Duplicate excerpts, weak
+  coverage or signs of disagreement can trigger one independent investigation. This is a heuristic.
+  The model must inspect original sources, resolve contradictions and disclose remaining gaps.
+  An uncertain lookup never triggers another submission. If the agent cannot be admitted or fails,
+  the model can still read the initial listings. Both steps share one account search slot.
+- Use `purpose: "fresh"` on either web tool for live information, changes and explicit rechecks.
+  Concurrent helpers in the same turn can still share a pending search. A fresh request bypasses
+  completed references and invalidates the corresponding local entry.
+- Use `purpose: "reference"` only for stable, impersonal public knowledge. Omitting the purpose
+  keeps the original routing and skips cross-turn reuse. Only general searches without an age
+  filter are eligible. The query and the user's request are screened for freshness. Searches
+  match exact terms, kind, country and language. Page reads must pass destination validation
+  again before lookup. A hit is formatted and attributed through the same evidence path.
+
+Each adapter keeps up to 128 entries and 2 MiB of serialized provider data in process memory.
+An entry expires after at most two minutes for listings or five minutes for a page. The existing
+`LUKAS_LESE_CACHE_TTL_MS` can shorten both windows. Zero disables this reuse. References are
+indexed with a process-local random HMAC key. No chat, account identifier, raw query key, agent
+answer or template output is stored. The cache accepts only complete listings or plain extracts
+from the specific HTTPS reference paths in `nimble-references.ts`, such as MDN and RFCs.
+An out-of-scope hit, parameterized link or detected sensitive text excludes the entire listing.
+Treat cached material as untrusted web content. Other processes and replicas fetch independently.
+Every logical Cloud lookup still requires account admission, including cache hits. Only genuine
+outbound submissions debit the grant. These optimizations do not change funding or enable billing.
 
 ## Before activation
 
@@ -71,7 +105,7 @@ paid services it already uses.
 
 A single locked database update debits the upper bound before each outbound submission.
 Missing balances, missing prices, an unconfirmed stop, database failures and the last 30 minutes
-before expiry block new Nimble work. An unavailable agent or template can switch to basic Search or
+before expiry block new Nimble work. An unavailable direct agent or template can switch to basic Search or
 Extract only before submission and with its own successful admission. Ambiguous submissions,
 timeouts, cancellations and failures keep the reservation. There are no automatic refunds or repeated POSTs.
 HTTP 402 pauses new admissions. A worker that received it stays stopped until restarted.
