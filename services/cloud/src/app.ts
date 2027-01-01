@@ -330,6 +330,16 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
   app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+  // Account from the authenticated session only. Never allocate, wake or run
+  // a machine just to show its state on a phone.
+  app.get("/api/cloud/computer/status", limit(30, MINUTE, "computer-status"), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!config.ide || !computers) throw missing(req);
+    const account = who(req);
+    const { plan } = await planOf(pool, account, config.grants);
+    if (!plan.computer) throw new Declined(403, "Computer unavailable");
+    res.json({ state: await computers.status(account) });
+  });
   app.post("/api/cloud/computer/run", limit(12, MINUTE, "ide"), async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
