@@ -132,7 +132,7 @@ struct Pages: View {
             .modifier(BesideChats(width: width))
         }
         .overlay(alignment: .bottom) {
-            if !app.showsTools {
+            if !app.showsTools && !(app.tab == .chat && app.chat?.showsBento == true) {
                 GlassBar().padding(.bottom, 2).accessibilityHidden(app.showsChats)
             }
         }

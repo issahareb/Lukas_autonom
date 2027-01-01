@@ -48,7 +48,8 @@ struct WelcomeStage: View {
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: false).position(head.middle)
                 HeadView(expression: expression, plays: true, onStage: true, greeting: scene == .hello)
                     // Drawn once in its largest size, so growing and shrinking costs nothing.
-                    .frame(width: Self.largest(size), height: Self.largest(size)).scaleEffect(head.size / Self.largest(size)).position(head.middle)
+                    .frame(width: Self.largest(size), height: Self.largest(size)).scaleEffect(head.size / Self.largest(size))
+                    .rotationEffect(.degrees(scene == .landing ? -9 : 0)).position(head.middle)
                     .opacity(head.isVisible ? 1 : 0)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: true).position(head.middle)
                 if app.service == nil && (scene == .hello || scene == .choices) {
@@ -186,7 +187,7 @@ struct WelcomeStage: View {
         case .landing:
             guard let place = landingFrame else { return (CGPoint(x: size.width / 2, y: size.height * 0.34), 60, false) }
             // Match the home portrait as the welcome light fades.
-            return (CGPoint(x: place.midX, y: place.midY + place.width * 0.04), place.width * 0.72, true)
+            return (CGPoint(x: place.midX, y: place.midY), place.width, true)
         }
     }
 

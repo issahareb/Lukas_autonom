@@ -74,7 +74,7 @@ struct WorkspaceEntry: View {
             HStack(spacing: 5) {
                 Image(systemName: "rectangle.3.group")
                 if app.chat?.conversationId == nil {
-                    Text(startTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    if app.chat?.showsBento != true { Text(startTitle).font(.subheadline.weight(.semibold)).lineLimit(1) }
                     if let n = start?.waiting, n > 0 { Text("\(n)").font(.caption.bold()).foregroundStyle(.glowText) }
                 }
             }

@@ -65,7 +65,7 @@ final class DemoTests: XCTestCase {
     /// A finger reaches it: on the screen and not behind the floating bar.
     private func isReachable(_ element: XCUIElement) -> Bool {
         let bar = app.buttons["tab-tools"]
-        return element.isHittableAtRest && (!bar.exists || element.frame.maxY <= bar.frame.minY)
+        return element.isHittableAtRest && (!bar.exists || bar.frame.midY < app.frame.midY || element.frame.maxY <= bar.frame.minY)
     }
 
     /// Everything without a place of its own in the bar opens from the tools.
@@ -102,9 +102,11 @@ final class DemoTests: XCTestCase {
         let list = find(app.scrollViews["start-suggestions"])
         let heading = find(app.staticTexts["start-heading"])
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
-        let first = find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")])
+        let jobs = find(app.buttons["tab-goals"])
+        let decisions = find(app.buttons["bento-decisions"])
+        XCTAssertTrue(jobs.isHittableAtRest && decisions.isHittableAtRest)
+        let first = jobs
         let last = app.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
-        XCTAssertTrue(first.isHittableAtRest)
         let headingY = heading.frame.midY
         let inputY = field.frame.minY
         XCTAssertLessThanOrEqual(list.frame.maxY, inputY + 1, "The suggestions viewport overlaps the input")
@@ -444,6 +446,10 @@ final class DemoTests: XCTestCase {
         keep("15-conversations")
         let search = find(app.textFields["search-conversations"])
         let compose = find(app.buttons["new-chat"])
+        XCTAssertEqual(app.buttons.matching(identifier: "new-chat").count, 1)
+        XCTAssertFalse(app.buttons["new-chat-here"].exists)
+        XCTAssertGreaterThan(search.frame.minY, find(app.buttons["open-settings"]).frame.midY)
+        XCTAssertGreaterThan(compose.frame.midX, search.frame.midX)
         XCTAssertEqual(compose.frame.midY, search.frame.midY, accuracy: 3)
         XCTAssertGreaterThanOrEqual(compose.frame.width, 44)
         XCTAssertEqual(compose.frame.width, compose.frame.height, accuracy: 1)

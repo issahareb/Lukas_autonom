@@ -76,6 +76,7 @@ final class AppState {
     private(set) var asksForNews = false
     /// What the hosted Lukas does on his own.
     private(set) var jobs: [LukasCloud.Job] = []
+    private(set) var hasLoadedJobs = false
     /// Jobs with a result that was not opened yet.
     var news: Int { jobs.count { $0.news > 0 } }
     /// How one can sign in there and which plans exist. The last answer is kept, so that the start page is complete at once.
@@ -355,6 +356,8 @@ final class AppState {
         workbench = Workbench()
         self.address = address
         self.cloud = cloud
+        jobs = []
+        hasLoadedJobs = false
         account = nil
         brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
@@ -411,7 +414,7 @@ final class AppState {
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         approvalTap = nil
-        service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
+        service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []; hasLoadedJobs = false
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
@@ -529,7 +532,8 @@ final class AppState {
     func loadJobs() async throws {
         guard let cloud else { return }
         let current = try await cloud.jobs()
-        withAnimation(.smooth) { jobs = current }
+        guard self.cloud === cloud else { return }
+        withAnimation(.smooth) { jobs = current; hasLoadedJobs = true }
     }
     func delete(_ job: LukasCloud.Job) async throws {
         try await cloud?.delete(job: job.id)

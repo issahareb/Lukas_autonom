@@ -4,13 +4,24 @@ import LukasKit
 import QuickLook
 import SwiftUI
 
+enum BentoPalette {
+    static let orange = Color(red: 1, green: 0.36, blue: 0.06)
+    static let lilac = Color(red: 0.81, green: 0.77, blue: 1)
+    static let carbon = Color(red: 0.075, green: 0.075, blue: 0.085)
+}
+
+@MainActor extension ChatModel {
+    var quietForHome: Bool {
+        !isBusy && problem == nil && openApprovals.isEmpty && clarification == nil && handover == nil
+    }
+    var showsBento: Bool { messages.isEmpty && quietForHome && !isLoading && !isCatchingUp }
+}
+
 struct ChatScreen: View {
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        // The home screen is already a new conversation.
-        let isHome = app.chat?.conversationId == nil && app.chat?.isBusy != true
         NavigationStack {
             Group {
                 if let chat = app.chat { ConversationView(chat: chat).id(ObjectIdentifier(chat)).transition(.opacity) }
@@ -26,10 +37,13 @@ struct ChatScreen: View {
                         WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
                     }
                 }
-                if !isHome {
+                if app.chat?.showsBento == true {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New chat", "Neuer Chat")) }
-                            .accessibilityIdentifier("new-chat-here")
+                        Button { app.showsTools = true } label: {
+                            Image(systemName: "square.grid.2x2")
+                        }
+                        .accessibilityLabel(t("Tools", "Werkzeuge"))
+                        .accessibilityIdentifier("tab-tools")
                     }
                 }
             }
@@ -135,7 +149,7 @@ struct ConversationView: View {
             if isEmpty {
                 VStack(spacing: 0) {
                     if app.isDemo { DemoNote().padding(.horizontal, 18).padding(.top, 10) }
-                    EmptyChat(chat: chat, isWriting: isWriting)
+                    EmptyChat(chat: chat, isWriting: isWriting, menu: $addMenu)
                 }
                 .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
             } else {
@@ -144,8 +158,8 @@ struct ConversationView: View {
         }
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom(works: chat.isBusy) {
-            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, open: open)
+        .floatingBottom(works: chat.isBusy, showsTabs: !isEmpty) {
+            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, bento: isEmpty, open: open)
         }
         .modifier(ComposerMenuLayer(menu: $addMenu))
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -192,7 +206,7 @@ struct ConversationView: View {
 
     private struct Moment: Equatable { let praised: Int; let isDone: Bool }
     /// Nothing else waits for an answer here.
-    private var isCalm: Bool { !chat.isBusy && chat.problem == nil && chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil }
+    private var isCalm: Bool { chat.quietForHome }
 
     private var reviewIsQuiet: Bool {
         isCalm && addMenu == .closed && !skillOccupiesChat && !isWriting && !chat.isLoading && !chat.isUploading &&
@@ -202,7 +216,7 @@ struct ConversationView: View {
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
-    private var isEmpty: Bool { chat.messages.isEmpty && isCalm && !chat.isLoading && !chat.isCatchingUp }
+    private var isEmpty: Bool { chat.showsBento }
 
     private struct Watched: Identifiable { let url: URL; var id: URL { url } }
 
@@ -312,111 +326,294 @@ private struct GuestEnd: View {
     }
 }
 
+private struct BentoCount: View {
+    let title: String
+    let count: Int?
+    let dark: Bool
+    let height: CGFloat
+
+    private var number: String {
+        guard let count else { return "–" }
+        return count < 10 ? "0\(count)" : String(count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            emblem.frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Text(number).font(.system(size: height * 0.32, weight: .bold)).tracking(-2)
+                .monospacedDigit().contentTransition(.numericText())
+                .lineLimit(1).minimumScaleFactor(0.5)
+            Text(title).font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.65)
+        }
+        .foregroundStyle(dark ? Color.white : .black)
+        .padding(.horizontal, 17).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+        .background(dark ? BentoPalette.carbon : BentoPalette.lilac,
+                    in: .rect(cornerRadius: 26, style: .continuous))
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(count.map { String($0) } ?? t("Unavailable", "Nicht verfügbar"))
+    }
+
+    @ViewBuilder private var emblem: some View {
+        let size = height * 0.29
+        if dark {
+            Image(systemName: "seal.fill")
+                .font(.system(size: size))
+                .foregroundStyle(LinearGradient(colors: [.white, .gray, .white, .gray],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay {
+                    Image(systemName: "checkmark").font(.system(size: size * 0.42, weight: .black))
+                        .foregroundStyle(BentoPalette.carbon)
+                }
+                .rotationEffect(.degrees(11))
+        } else {
+            ZStack {
+                ForEach(0..<3) { layer in
+                    Image(systemName: "tray.fill").font(.system(size: size * 0.72))
+                        .foregroundStyle(LinearGradient(colors: [Color(red: 0.73, green: 0.63, blue: 1),
+                                                                 Color(red: 0.35, green: 0.17, blue: 0.88)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .shadow(color: .black.opacity(0.23), radius: 2, y: 3)
+                        .offset(y: CGFloat(1 - layer) * size * 0.22)
+                }
+            }
+            .rotationEffect(.degrees(10)).frame(height: size)
+        }
+    }
+}
+
 private struct EmptyChat: View {
     @Environment(AppState.self) private var app
     let chat: ChatModel
     let isWriting: Bool
+    @Binding var menu: ComposerMenu
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @State private var projects = false
+    @State private var countersVisible = true
+
+    private var jobs: Int? {
+        if app.isHosted { return app.hasLoadedJobs ? app.jobs.count : nil }
+        guard let goals = app.goals, goals.isLoaded else { return nil }
+        return goals.open.count
+    }
+
+    private var decisions: Int? {
+        if app.isHosted { return app.hasLoadedJobs ? app.jobs.reduce(0) { $0 + $1.news } : nil }
+        guard let inbox = app.inbox, inbox.isLoaded else { return nil }
+        return inbox.openApprovals.count
+    }
+
+    private var attention: BentoAttention {
+        let visible = phase == .active && app.chat === chat && app.tab == .chat && app.voice == nil &&
+            !app.showsChats && app.chatsPull == nil && !app.showsTools && !app.isArriving &&
+            !app.isLocked && app.brain.entry == nil && !projects && menu == .closed
+        return BentoAttention(active: visible, seesTiles: countersVisible && !isWriting,
+                              jobs: jobs, decisions: decisions,
+                              working: app.goals?.isWorking == true || app.conversations?.isWorking == true)
+    }
 
     var body: some View {
         GeometryReader { space in
-            let top: CGFloat = 8
-            let room = max(0, space.size.height - top)
-            let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
-            let face = portraitSize(room: room, compact: compact)
-
-            VStack(spacing: 0) {
-                // Keep one live scene while the keyboard changes the available height.
-                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 8))
-                layout {
-                    homePortrait
-                        .scaleEffect(max(face, 1) / 132)
-                        .frame(width: face, height: face)
-                        .opacity(face > 0 ? 1 : 0)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                            if !isWriting, frame.width > 0 { app.portraitFrame = frame }
-                        }
-                    if room > 95 || isWriting {
-                        VStack(spacing: 6) {
-                            Text(isWriting ? t("What's on your mind?", "Was steht an?") : AppState.greeting())
-                                .font(compact ? .headline : .title.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(2).minimumScaleFactor(0.8)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("start-heading")
-                            if !compact && !isWriting {
-                                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(AppLanguage.locale)))
-                                    .font(.subheadline).foregroundStyle(.muted)
-                            }
-                        }
-                        .frame(maxHeight: compact ? min(80, room * 0.4) : min(160, room * 0.32))
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
-
+            let width = min(540, max(1, space.size.width - 32))
+            let room = max(0, space.size.height - 8)
+            let compact = room < 380
+            let gap: CGFloat = compact ? 8 : 12
+            let height = min(width * 0.68, room * (isWriting ? 0.88 : 0.40))
+            VStack(spacing: gap) {
+                if !isWriting && !compact { today }
+                greeting(width: width, height: height)
                 if !isWriting {
-                    // Keep the viewport off the composer's safe-area boundary.
-                    // Otherwise iOS extends it under the input and the tab bar.
-                    suggestions
-                        .clipped()
-                        .contentShape(.rect)
-                        .padding(.bottom, 8)
+                    ScrollView {
+                        VStack(spacing: gap) {
+                            counters(width: width, gap: gap)
+                                .onGeometryChange(for: Bool.self) { proxy in
+                                    proxy.frame(in: .named("bento-scroll")).midY > 0
+                                } action: { countersVisible = $0 }
+                            projectRow
+                            suggestions.padding(.top, 14)
+                        }
+                        .padding(.bottom, 16)
+                    }
+                    .coordinateSpace(name: "bento-scroll")
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .clipped().contentShape(.rect)
+                    .accessibilityIdentifier("start-suggestions")
                 }
             }
-            .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
-            .padding(.top, top)
+            .frame(width: width, height: room, alignment: isWriting ? .center : .top)
+            .frame(maxWidth: .infinity)
         }
-        .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.31), value: isWriting)
+        .animation(still ? nil : .smooth(duration: 0.31), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
-    }
-
-    private func portraitSize(room: CGFloat, compact: Bool) -> CGFloat {
-        if isWriting { return room < 84 ? 0 : min(116, room * 0.52) }
-        if compact { return min(70, room * 0.34) }
-        return min(164, room * 0.29)
-    }
-
-    // Match the welcome animation's camera and keep the existing contact shadow.
-    // The wider pool of light stays below the face, even when the head moves.
-    private var homePortrait: some View {
-        HeadView(expression: isWriting ? .curious : .happy, plays: true)
-            .padding(132 * 0.14).offset(y: 132 * 0.04)
-            .frame(width: 132, height: 132)
-            .background {
-                EllipticalGradient(stops: [
-                    .init(color: Color.glow.opacity(0.55), location: 0),
-                    .init(color: Color.glow.opacity(0.24), location: 0.43),
-                    .init(color: Color.glow.opacity(0), location: 1)
-                ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
-                .frame(width: 128, height: 30)
-                .blur(radius: 3).offset(y: 46)
-                .allowsHitTesting(false).accessibilityHidden(true)
+        .task {
+            // A new sign-in can open Home without a foreground transition.
+            guard jobs == nil || decisions == nil else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard app.chat === chat, !app.isSignedOut, !app.isLocked else { return }
+            if app.isHosted {
+                if !app.hasLoadedJobs { try? await app.loadJobs() }
+            } else {
+                if jobs == nil { await app.goals?.load() }
+                if !Task.isCancelled, app.chat === chat, decisions == nil { await app.inbox?.load() }
             }
+        }
+        .sheet(isPresented: $projects) {
+            if let cloud = app.cloud, canBrowseProjects {
+                DeskLibrary(cloud: cloud, initial: "projects", query: "", close: { projects = false })
+                    .environment(app)
+            }
+        }
+    }
+
+    private var today: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(t("Today", "Heute")).font(.system(size: 50, weight: .black)).tracking(-2)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("start-heading")
+            Spacer(minLength: 0)
+            TimelineView(.everyMinute) { time in
+                Text(time.date.formatted(.dateTime.weekday(.abbreviated).day(.twoDigits).month(.abbreviated).locale(AppLanguage.locale)))
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 4)
+    }
+
+    private var salutation: String {
+        if let name = app.account?.name.split(whereSeparator: { $0.isWhitespace }).first, !name.contains("@") {
+            return "Hey,\n\(name)."
+        }
+        return t("Hello!", "Hallo!")
+    }
+
+    private func greeting(width: CGFloat, height: CGFloat) -> some View {
+        let side = min(width * 0.68, height * 1.04)
+        let compact = height < 184
+        let canSpeak = !app.isSignedOut && chat.draft.isEmpty && chat.pending.isEmpty &&
+            chat.about == nil && !chat.isUploading && !chat.isBusy
+        return ZStack(alignment: .trailing) {
+            LinearGradient(colors: [Color(red: 1, green: 0.49, blue: 0.14), BentoPalette.orange],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            HeadView(expression: isWriting ? .curious : .happy, plays: true, bento: attention)
+                .frame(width: 254, height: 254)
+                .scaleEffect(side / 254).rotationEffect(.degrees(-9))
+                .frame(width: side, height: side)
+                .contentShape(.circle).keepsSwipe()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    if !isWriting, frame.width > 0, !app.showsChats, app.chatsPull == nil, app.tab == .chat {
+                        app.portraitFrame = frame
+                    }
+                }
+                .offset(x: side * 0.065)
+            VStack(alignment: .leading, spacing: compact ? 4 : 9) {
+                Text(isWriting ? t("What's on your mind?", "Was steht an?") : salutation)
+                    .font(.system(size: min(width * 0.122, height * 0.21), weight: .black))
+                    .tracking(-1.3).lineLimit(2).minimumScaleFactor(0.52)
+                    .accessibilityAddTraits(.isHeader)
+                if !isWriting && !compact {
+                    Text(attention.working ? t("Working on it.", "Bin dran.") : t("All set.", "Alles bereit."))
+                        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                if !isWriting && height >= 132 {
+                    Spacer(minLength: 0)
+                    Button { menu = .homeVoice } label: {
+                        Image(systemName: "waveform").font(.title3.bold())
+                            .foregroundStyle(BentoPalette.orange).frame(width: 48, height: 48)
+                            .background(Color.black, in: .circle)
+                    }
+                    .buttonStyle(.plain).disabled(!canSpeak)
+                    .accessibilityLabel(t("Talk to Lukas", "Mit Lukas sprechen"))
+                    .accessibilityIdentifier("bento-voice")
+                }
+            }
+            .foregroundStyle(.black)
+            .frame(width: width * 0.39, alignment: .leading)
+            .padding(.leading, width * 0.055).padding(.vertical, min(22, height * 0.08))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: width, height: height)
+        .clipShape(.rect(cornerRadius: min(30, height * 0.18), style: .continuous))
+        .contentShape(.rect)
+    }
+
+    private var decisionsTitle: String {
+        if app.isHosted { return decisions == 1 ? t("Result", "Ergebnis") : t("Results", "Ergebnisse") }
+        return decisions == 1 ? t("Approval", "Freigabe") : t("Approvals", "Freigaben")
+    }
+
+    private func showDecisions() {
+        if !app.isHosted { app.open(.inbox) }
+        else if app.news == 1, let job = app.jobs.first(where: { $0.news > 0 }), job.conversationId != nil {
+            app.open(job)
+        } else { app.tab = .goals }
+    }
+
+    private func counters(width: CGFloat, gap: CGFloat) -> some View {
+        let stack = typeSize.isAccessibilitySize
+        let layout = stack ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
+        let height = stack ? 152 : (width - gap) * 0.48
+        return layout {
+            Button { app.tab = .goals } label: {
+                BentoCount(title: jobs == 1 ? t("Job", "Auftrag") : t("Jobs", "Aufträge"),
+                           count: jobs, dark: false, height: height)
+            }
+            .accessibilityIdentifier("tab-goals")
+            Button(action: showDecisions) {
+                BentoCount(title: decisionsTitle, count: decisions, dark: true, height: height)
+            }
+            .accessibilityIdentifier("bento-decisions")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var canBrowseProjects: Bool {
+        app.account != nil && app.account?.guest == nil && !app.isSignedOut && !app.isLocked
+    }
+
+    private var projectRow: some View {
+        let local = app.isDemo || app.isSignedOut || (app.isHosted && !canBrowseProjects)
+        return Button {
+            if local { menu = .workspace }
+            else if app.isHosted { projects = true }
+            else { app.open(.code) }
+        } label: {
+            HStack(spacing: 16) {
+                ZStack {
+                    Image(systemName: "folder.fill").foregroundStyle(BentoPalette.lilac.gradient)
+                        .rotationEffect(.degrees(12)).offset(x: 4, y: -3)
+                    Image(systemName: "folder.fill").foregroundStyle(BentoPalette.orange.gradient)
+                        .rotationEffect(.degrees(-9)).offset(x: -3, y: 3)
+                }
+                .font(.system(size: 32)).frame(width: 46).accessibilityHidden(true)
+                Text(local ? t("Workspace", "Arbeitsplatz") : t("Projects", "Projekte")).font(.title3.bold())
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").font(.body.bold()).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 16).frame(minHeight: 82)
+            .background(Color.card, in: .rect(cornerRadius: 24, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(local && chat.isUploading).accessibilityIdentifier("bento-projects")
     }
 
     private var suggestions: some View {
-        ScrollView(.vertical) {
-            let cards = app.startCards
-            VStack(alignment: .leading, spacing: 10) {
-                Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 6)
-                VStack(spacing: 0) {
-                    ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
-                        if number > 0 { Divider().padding(.leading, 68) }
-                        StartCardView(card: card, featured: number == 0) { take(card) }
-                    }
+        let cards = app.startCards
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 6)
+            VStack(spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
+                    if number > 0 { Divider().padding(.leading, 68) }
+                    StartCardView(card: card, featured: number == 0) { take(card) }
                 }
-                .cardSurface(24)
             }
-            .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 14)
+            .cardSurface(24)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .accessibilityIdentifier("start-suggestions")
     }
 
     private func take(_ card: StartCard) {

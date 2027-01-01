@@ -13,6 +13,12 @@ struct Composer: View {
     @Bindable var chat: ChatModel
     @Binding var isWriting: Bool
     @Binding var addMenu: ComposerMenu
+    var bento = false
+    @Environment(\.colorScheme) private var scheme
+    private var darkBar: Bool {
+        bento && !isWriting && !hasFocus && chat.pending.isEmpty && !chat.isUploading &&
+        chat.about == nil && chat.waiting.isEmpty && chat.draft.isEmpty
+    }
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
@@ -62,9 +68,10 @@ struct Composer: View {
                 if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
+            .environment(\.colorScheme, darkBar ? .dark : scheme)
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
-        .background(Color.card, in: .rect(cornerRadius: 28, style: .continuous))
+        .background(darkBar ? BentoPalette.carbon : Color.card, in: .rect(cornerRadius: 28, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(Color.line, lineWidth: 0.8).allowsHitTesting(false)
@@ -171,6 +178,10 @@ struct Composer: View {
         addMenu = .closed
         guard !addUnavailable, app.chat === chat else { return }
         switch choice {
+        case .homeVoice:
+            guard bento, talks, chat.draft.isEmpty, chat.about == nil else { return }
+            hasFocus = false
+            startVoice()
         case .voice: hasFocus = false; spokenChat = true
         case .scan: scansPages = true
         case .photos: picksPhotos = true
@@ -197,16 +208,21 @@ struct Composer: View {
             showsWorkbench = true
             return
         }
-        if talks { AnswerReader.shared.stop() }
-        if talks && app.isHosted { spokenChat = true; return }
-        if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+        if talks { startVoice() } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+    }
+
+    private func startVoice() {
+        AnswerReader.shared.stop()
+        if app.isHosted { spokenChat = true }
+        else if !app.isDemo && !app.agreedToVoice { asksForVoice = true }
+        else { app.voice = CGPoint(x: button.midX, y: button.midY) }
     }
 
     private var send: some View {
         Button(action: press) {
             Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(stops ? Color.onAction : Color.onGlow).frame(width: 40, height: 40)
-                .background(stops ? Color.action : Color.glow, in: .circle).padding(2)
+                .foregroundStyle(darkBar ? BentoPalette.orange : (stops ? Color.onAction : Color.onGlow)).frame(width: 40, height: 40)
+                .background(darkBar ? Color.clear : (stops ? Color.action : Color.glow), in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
         .opacity(chat.isBusy || chat.canSend || talks ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend || talks ? 1 : 0.88)
@@ -379,7 +395,7 @@ private struct CommandList: View {
 }
 
 enum ComposerMenu: Equatable {
-    case closed, open, camera, photos, files, scan, voice, google, workspace
+    case closed, open, camera, photos, files, scan, voice, google, workspace, homeVoice
 }
 
 private struct AddButtonBounds: PreferenceKey {

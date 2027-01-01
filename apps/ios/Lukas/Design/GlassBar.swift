@@ -87,10 +87,13 @@ extension View {
     }
 
     /// What floats at the bottom of a page, over a soft light the glass can bend. Text fades out before it reaches the edge.
-    func floatingBottom(works: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
+    func floatingBottom(works: Bool = false, showsTabs: Bool = true, @ViewBuilder _ content: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             // The bar itself lies over all pages. This keeps its place free.
-            VStack(spacing: 8) { content(); GlassBar().hidden() }
+            VStack(spacing: 8) {
+                content()
+                if showsTabs { GlassBar().hidden() }
+            }
                 .padding(.bottom, 2)
                 .background(alignment: .bottom) {
                     LinearGradient(stops: [

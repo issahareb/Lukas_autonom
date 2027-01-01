@@ -3,7 +3,7 @@
 import LukasKit
 import SwiftUI
 
-/// The side bar: search, a new conversation, every conversation by age, and at the bottom the account with the settings.
+/// History scrolls independently above the account, search and compose controls.
 /// It comes in from the left, where its button is. A finger to the right in the chat brings it too (ChatSwipe).
 struct ChatSidebar: View {
     @Environment(AppState.self) private var app
@@ -12,17 +12,17 @@ struct ChatSidebar: View {
 
     var body: some View {
         GeometryReader { space in
-            let width = SidePull.width(on: space.size.width), share = app.showsChats ? 1 + Double(pull) / width : app.chatsPull ?? 0
+            let width = max(1, space.size.width)
+            let share = app.showsChats ? max(0, 1 + pull / width) : CGFloat(app.chatsPull ?? 0)
             ZStack(alignment: .leading) {
                 if app.showsChats || app.chatsPull != nil {
-                    Color.black.opacity(0.28 * share).ignoresSafeArea().contentShape(.rect).onTapGesture(perform: close)
+                    Color.black.opacity(0.28 * Double(share)).ignoresSafeArea().contentShape(.rect).onTapGesture(perform: close)
                         .transition(.opacity)
-                        .accessibilityLabel(t("Close conversations", "Gespräche schließen")).accessibilityAddTraits(.isButton).accessibilityIdentifier("close-conversations")
+                        .accessibilityHidden(true)
                     SidebarContent(close: close)
-                        .frame(width: width)
+                        .frame(width: width, height: space.size.height)
                         .background {
-                            UnevenRoundedRectangle(bottomTrailingRadius: 34, topTrailingRadius: 34, style: .continuous).fill(Color.paper)
-                                .shadow(color: .black.opacity(0.16), radius: 30, x: 6).ignoresSafeArea()
+                            Color.paper.ignoresSafeArea()
                         }
                         .offset(x: (share - 1) * width)
                         .simultaneousGesture(DragGesture(minimumDistance: 18).onChanged { move in
@@ -58,7 +58,7 @@ struct ChatsButton: View {
         let news = app.conversations?.news ?? 0
         let works = app.conversations?.rows.contains { $0.isRunning && $0.id != app.chat?.conversationId } == true
         Button { ChatSidebar.open(app) } label: {
-            Image(systemName: "sidebar.left")
+            Image(systemName: "line.3.horizontal")
                 .overlay(alignment: .topTrailing) {
                     if news > 0 { NewDot().offset(x: 5, y: -5) } else if works { WorkingDot().offset(x: 5, y: -5) }
                 }
@@ -81,8 +81,19 @@ private struct SidebarContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            if let cloud = app.cloud, app.account?.guest == nil, app.account != nil {
+            HStack {
+                Text("Chats").font(.system(.largeTitle, design: .default, weight: .black))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.title2.weight(.medium))
+                        .frame(width: 44, height: 44).contentShape(.circle)
+                }
+                .accessibilityLabel(t("Close conversations", "Gespräche schließen"))
+                .accessibilityIdentifier("close-conversations")
+            }
+            .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 6)
+            if let cloud = app.cloud, app.account?.guest == nil, app.account != nil, !app.isSignedOut {
                 Button {
                     section = search.isEmpty ? "titles" : "messages"
                     shelf = true
@@ -103,7 +114,8 @@ private struct SidebarContent: View {
                 .sheet(item: $manage) { action in DeskActionPage(cloud: cloud, action: action).environment(app) }
             }
             list
-            footer
+            if !searchFocused { footer }
+            searchBar.layoutPriority(1)
         }
         .buttonStyle(.plain).foregroundStyle(.ink)
         .confirmationDialog(t("Delete this conversation?", "Dieses Gespräch löschen?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { row in
@@ -113,12 +125,14 @@ private struct SidebarContent: View {
         }
     }
 
-    private var header: some View {
+    @FocusState private var searchFocused: Bool
+
+    private var searchBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").font(.subheadline.weight(.medium))
                     .foregroundStyle(.muted).accessibilityHidden(true)
-                TextField(t("Search chats", "Chats durchsuchen"), text: $search)
+                TextField(t("Search chats", "Chats suchen"), text: $search).focused($searchFocused)
                     .submitLabel(.search).autocorrectionDisabled().accessibilityIdentifier("search-conversations")
                 if !search.isEmpty {
                     Button { search = "" } label: {
@@ -129,15 +143,16 @@ private struct SidebarContent: View {
                     .accessibilityLabel(t("Clear search", "Suche leeren"))
                 }
             }
-            .padding(.horizontal, 14).frame(minHeight: 46).background(Color.sunken, in: .capsule)
+            .padding(.horizontal, 14).frame(minHeight: 52).background(Color.card, in: .capsule)
             Button { app.newChat(); close() } label: {
                 Image(systemName: "square.and.pencil").font(.title3.weight(.medium))
-                    .foregroundStyle(.onAction).frame(width: 46, height: 46)
-                    .background(Color.action, in: .circle).contentShape(.circle)
+                    .foregroundStyle(.black).frame(width: 54, height: 54)
+                    .background(BentoPalette.orange, in: .circle).contentShape(.circle)
             }
             .accessibilityLabel(t("New chat", "Neuer Chat")).accessibilityIdentifier("new-chat")
         }
-        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .overlay(alignment: .top) { Divider().padding(.horizontal, 16) }
     }
 
     private func heading(_ title: String, pinned: Bool = false) -> some View {
@@ -145,7 +160,7 @@ private struct SidebarContent: View {
             if pinned { Image(systemName: "pin.fill").accessibilityHidden(true) }
             Text(title)
         }
-        .font(.caption.weight(.semibold)).foregroundStyle(.muted).textCase(nil)
+        .font(.subheadline.weight(.bold)).foregroundStyle(.muted).textCase(nil)
         .listRowInsets(EdgeInsets(top: 8, leading: 22, bottom: 4, trailing: 22))
     }
 
@@ -187,18 +202,19 @@ private struct SidebarContent: View {
         let isOpen = app.chat?.conversationId == row.id
         return Button { app.open(row.id); close() } label: {
             HStack(spacing: 10) {
-                Text(row.title).font(.callout.weight(row.isUnread ? .semibold : isOpen ? .medium : .regular))
+                Text(row.title).font(.body.weight(row.isUnread || isOpen ? .bold : .semibold))
+                    .foregroundStyle(isOpen ? Color.black : Color.ink)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                if row.pinned == true {
+                    Image(systemName: "pin.fill").foregroundStyle(BentoPalette.orange).accessibilityHidden(true)
+                }
                 if row.isRunning { WorkingDot().padding(.trailing, 5) } else if row.isUnread { NewDot().padding(.trailing, 4) }
             }
-            .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(isOpen ? Color.card : .clear, in: .rect(cornerRadius: 15, style: .continuous))
-            .overlay(alignment: .leading) {
-                if isOpen { Capsule().fill(Color.glowText).frame(width: 3, height: 16).accessibilityHidden(true) }
-            }
+            .padding(.horizontal, 16).frame(minHeight: 54)
+            .background(isOpen ? BentoPalette.lilac : Color.card, in: .rect(cornerRadius: 16, style: .continuous))
             .contentShape(.rect)
         }
-        .listRowInsets(EdgeInsets(top: 1, leading: 10, bottom: 1, trailing: 10)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 3, trailing: 14)).listRowBackground(Color.clear).listRowSeparator(.hidden)
         .accessibilityLabel(row.title).accessibilityValue(row.isRunning ? t("Lukas is working", "Lukas arbeitet") : row.isUnread ? t("New answer", "Neue Antwort") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier("conversation")
         .swipeActions { Button(t("Delete", "Löschen"), role: .destructive) { deleting = row } }
@@ -215,9 +231,16 @@ private struct SidebarContent: View {
     private var footer: some View {
         Button { app.tab = .settings; close() } label: {
             HStack(spacing: 12) {
-                Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
-                    .frame(width: 32, height: 32).padding(5).background(Color.sunken, in: .circle)
-                    .accessibilityHidden(true)
+                if let name = app.account?.name, !name.isEmpty, !name.contains("@") {
+                    Text(name.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased())
+                        .font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(.black).frame(width: 44, height: 44)
+                        .background(BentoPalette.lilac, in: .circle).accessibilityHidden(true)
+                } else {
+                    Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
+                        .frame(width: 32, height: 32).padding(5).background(Color.sunken, in: .circle)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(who.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                     if !who.note.isEmpty { Text(who.note).font(.caption).foregroundStyle(.muted).lineLimit(1) }
