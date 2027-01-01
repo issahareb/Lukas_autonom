@@ -23,7 +23,7 @@ router.get("/lukas/prompt-suggestions", feedLimit, async (_req, res) => {
     const feed = await promptSuggestions(pool, () => db.select().from(mcpServers).orderBy(desc(mcpServers.id)));
     if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && process.env.LUKAS_API_TOKEN?.trim()) {
       const connected = await pool.query("SELECT 1 FROM lukas_personal_plugins WHERE id='gmail' AND secret IS NOT NULL").catch(() => null);
-      if (connected?.rows.length) return void res.json({ ...feed, suggestions: [...feed.suggestions, { kind: "gmail", subject: "" }] });
+      if (connected?.rows.length) return void res.json({ ...feed, suggestions: [...feed.suggestions.slice(0, 7), { kind: "gmail", subject: "" }] });
     }
     res.json(feed);
   }

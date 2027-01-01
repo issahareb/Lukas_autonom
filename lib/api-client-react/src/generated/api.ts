@@ -112,6 +112,7 @@ import type {
   GetExterneWebsiteAnalyticsParams,
   GetGroupParams,
   GetHiggsfieldModels200,
+  GetHomeUnreadMail200,
   GetKennzahlen200,
   GetLimitsParams,
   GetLukasModelleParams,
@@ -4571,6 +4572,107 @@ export const useUpdateWorkBudget = <TError = ErrorType<void>,
       > => {
       return useMutation(getUpdateWorkBudgetMutationOptions(options), queryClient);
     }
+
+export const getGetHomeUnreadMailUrl = () => {
+
+
+
+
+  return `/api/lukas/home/unread-mail`
+}
+
+/**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+export const getHomeUnreadMail = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetHomeUnreadMail200> => {
+
+  return customFetch<GetHomeUnreadMail200>(getGetHomeUnreadMailUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHomeUnreadMailQueryKey = () => {
+    return [
+    `/api/lukas/home/unread-mail`
+    ] as const;
+    }
+
+
+export const getGetHomeUnreadMailQueryOptions = <TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHomeUnreadMailQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHomeUnreadMail>>> = ({ signal }) => getHomeUnreadMail({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHomeUnreadMailQueryResult = NonNullable<Awaited<ReturnType<typeof getHomeUnreadMail>>>
+export type GetHomeUnreadMailQueryError = ErrorType<void>
+
+
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeUnreadMail>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeUnreadMail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeUnreadMail>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeUnreadMail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHomeUnreadMailQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetPromptSuggestionsUrl = () => {
 

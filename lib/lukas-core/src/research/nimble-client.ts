@@ -18,8 +18,12 @@ const line = (v: unknown, limit: number) => typeof v === "string" ? v.replace(/\
 
 // Keep raw transport errors, request headers and response bodies out of logs and tool messages.
 class NimbleFailure extends Error {
-  constructor(readonly status?: number, readonly retryAfterMs?: number) {
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+  constructor(status?: number, retryAfterMs?: number) {
     super(status ? `Nimble HTTP ${status}` : "Nimble request failed");
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 

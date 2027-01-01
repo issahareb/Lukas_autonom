@@ -69,12 +69,13 @@ export async function callLukasModel({ route, messages, allowFallback }) {
   const runde = globalThis.__aufrufe.length;
   if (runde <= 2) {
     return {
+      route,
       content: '',
       toolCalls: [{ id: 't' + runde, name: 'browser_do', arguments: globalThis.__invalid ?? JSON.stringify({ sitzung: 'higgsfield', schritte: [{ art: 'klicke', wahl: 'Anmelden ' + runde }] }) }],
       usage: { input: 100, output: 10 },
     };
   }
-  return { content: 'Ich sehe die Anmeldemaske.', toolCalls: [], usage: { input: 100, output: 10 } };
+  return { route, content: 'Ich sehe die Anmeldemaske.', toolCalls: [], usage: { input: 100, output: 10 } };
 }
 export async function callOpenAI() { return { content: '', toolCalls: [] }; }
 `,

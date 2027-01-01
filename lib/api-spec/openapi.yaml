@@ -943,6 +943,26 @@ paths:
         "400": { description: "Invalid amount or price" }
         "401": { description: "Sign-in required" }
         "503": { description: "Budget not saved" }
+  /lukas/home/unread-mail:
+    get:
+      operationId: getHomeUnreadMail
+      tags: [lukas]
+      summary: "Read the personal inbox count without retrieving message bodies."
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: "Unread messages, or null when the count is unavailable."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread]
+                properties:
+                  unread: { type: [integer, "null"], minimum: 0 }
+                  source: { type: string, enum: [gmail] }
+        "401": { description: "Sign-in required" }
+        "429": { description: "Too many inbox requests" }
   /lukas/prompt-suggestions:
     get:
       operationId: getPromptSuggestions
@@ -967,13 +987,14 @@ paths:
                       type: object
                       required: [kind, subject]
                       properties:
-                        kind: { type: string, enum: [resume, pulls, repository, connection, mail, calls, goal, conversation] }
+                        kind: { type: string, enum: [resume, pulls, repository, connection, mail, gmail, calls, goal, conversation] }
                         subject: { type: string, description: "Name of the repository, connection, goal or conversation. Empty for mail and calls." }
                         detail: { type: string, description: "Title of the newest pull request, or what the goal is about." }
                         count: { type: integer }
                         conversationId: { type: integer }
                         purpose: { type: string, enum: [calendar, mail, tasks, numbers, files, other] }
         "401": { description: "Sign-in required" }
+        "429": { description: "Too many feed requests" }
         "503": { description: "Suggestions not readable" }
   /lukas/plugin-use:
     get:

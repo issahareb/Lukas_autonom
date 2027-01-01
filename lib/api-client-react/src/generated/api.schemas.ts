@@ -1632,6 +1632,22 @@ export type UpdateWorkBudgetBody = {
   rates?: UpdateWorkBudgetBodyRates;
 };
 
+export type GetHomeUnreadMail200Source = typeof GetHomeUnreadMail200Source[keyof typeof GetHomeUnreadMail200Source];
+
+
+export const GetHomeUnreadMail200Source = {
+  gmail: 'gmail',
+} as const;
+
+export type GetHomeUnreadMail200 = {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  unread: number | null;
+  source?: GetHomeUnreadMail200Source;
+};
+
 export type GetPromptSuggestions200SuggestionsItemKind = typeof GetPromptSuggestions200SuggestionsItemKind[keyof typeof GetPromptSuggestions200SuggestionsItemKind];
 
 
@@ -1641,6 +1657,7 @@ export const GetPromptSuggestions200SuggestionsItemKind = {
   repository: 'repository',
   connection: 'connection',
   mail: 'mail',
+  gmail: 'gmail',
   calls: 'calls',
   goal: 'goal',
   conversation: 'conversation',

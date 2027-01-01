@@ -759,6 +759,19 @@ export const UpdateWorkBudgetResponse = zod.unknown()
 
 
 /**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+export const getHomeUnreadMailResponseUnreadMin = 0;
+
+
+
+export const GetHomeUnreadMailResponse = zod.object({
+  "unread": zod.int().min(getHomeUnreadMailResponseUnreadMin).nullable(),
+  "source": zod.enum(['gmail']).optional()
+})
+
+
+/**
  * @summary Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call.
  */
 export const getPromptSuggestionsResponseSuggestionsMax = 8;
@@ -768,7 +781,7 @@ export const getPromptSuggestionsResponseSuggestionsMax = 8;
 export const GetPromptSuggestionsResponse = zod.object({
   "pending": zod.boolean(),
   "suggestions": zod.array(zod.object({
-  "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'calls', 'goal', 'conversation']),
+  "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'gmail', 'calls', 'goal', 'conversation']),
   "subject": zod.string().describe('Name of the repository, connection, goal or conversation. Empty for mail and calls.'),
   "detail": zod.string().optional().describe('Title of the newest pull request, or what the goal is about.'),
   "count": zod.int().optional(),

@@ -51,7 +51,8 @@ export function groundedPreview(draft: string | undefined, answer: string): stri
 export class ReplyPreview {
   private pending = "";
   private hidden = false;
-  constructor(readonly enabled: boolean) {}
+  readonly enabled: boolean;
+  constructor(enabled: boolean) { this.enabled = enabled; }
 
   reset() {
     this.pending = "";

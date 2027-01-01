@@ -98,7 +98,7 @@ export const withUsageJob=(_q,_id,fn)=>fn();
   'attachment-video': 'export const checkedInline=()=>{throw Error()},CHUNKED_VIDEO="video-chunks",videoBytes=()=>{throw Error()};',
   'motion-video': 'export const attachFilms=async()=>{},motionVideoTool=()=>{throw Error()};',
   'conversation-memory': 'export const rememberAssistantMessage=()=>{}; export const rememberUserMessage=()=>{};',
-  'model-client': `export const callLukasModel=input=>globalThis.__chatAccessCheck.model(input);
+  'model-client': `export const callLukasModel=async input=>({route:input.route,...await globalThis.__chatAccessCheck.model(input)});
     export const requestEffort=()=>'medium';`,
   'voice-renderer': 'export const renderLukasVoice=async input=>input.draft;',
 };

@@ -50,6 +50,12 @@ try{
       assert.deepEqual(req.postDataJSON(),{format:"mp3",url:"https://youtu.be/abcdefghijk",authorized:true});
       return route.fulfill({headers:{"content-type":"audio/mpeg","content-disposition":'attachment; filename="lukas-media.mp3"',"content-length":"3"},body:Buffer.from([1,2,3])});
     }
+    const review=u.pathname.match(/^\/api\/lukas\/aktionen\/chat\/(\d+)$/);
+    if(review) {
+      assert.equal(req.method(),'GET');
+      assert.ok(convos.some(c=>c.id===Number(review[1])));
+      body=[];
+    }
     if(u.pathname.includes('/attachments/'))body=[];
     if(u.pathname.endsWith('/wartet'))body={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     return route.fulfill({json:body});

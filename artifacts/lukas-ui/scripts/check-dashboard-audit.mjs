@@ -554,6 +554,7 @@ try{
     const chat={id:9,title:'Chat 09:00',createdAt:stamp,updatedAt:stamp};
     await page.route('**/api/anthropic/conversations',route=>route.request().method()==='POST'?route.fulfill({status:201,json:chat}):route.fallback());
     await page.route('**/api/attachments/9',route=>route.fulfill({json:[]}));
+    await page.route('**/api/lukas/aktionen/chat/9',route=>route.request().method()==='GET'?route.fulfill({json:[]}):route.fallback());
     await page.route('**/api/anthropic/conversations/9',route=>route.fulfill({json:{...chat,messages:[],laeuft:false}}));
     try{
       await page.goto(base+'/plugins');
