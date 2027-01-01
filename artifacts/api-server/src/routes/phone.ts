@@ -10,6 +10,7 @@ import { routesPhoneMessages as localizedCopy } from "../locales/de";
  */
 import multer from "multer";
 import { toFile } from "openai";
+import { HintTranscripts } from "../lib/ai/hint-transcripts";
 import { phoneHint, getActiveCallForHint } from "../lib/phone-notice";
 import { Router, type RequestHandler } from "express";
 import { Readable } from "node:stream";
@@ -323,6 +324,7 @@ router.post("/lukas/telefon/anrufe/:id/hinweis", async (req, res) => {
   } catch (err) { res.status(409).json({ error: err instanceof Error ? err.message : localizedCopy.notificationNotSubmitted }); }
 });
 const whisperUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1 } });
+const hints = new HintTranscripts();
 const whisperBusy = new Set<number>();
 router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
   whisperUpload.single("audio")(req, res, err => err ? res.status(400).json({ error: localizedCopy.voiceRecordingTooLargeInvalid }) : next());
@@ -334,11 +336,14 @@ router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
   if (whisperBusy.has(id) || whisperBusy.size >= 4) return void res.status(429).json({ error: localizedCopy.voiceIndicationStillBeingProcessed });
   whisperBusy.add(id);
   try {
-    await getActiveCallForHint(id);
-    const file = await toFile(req.file.buffer, req.file.mimetype.includes("mp4") ? "hinweis.mp4" : req.file.mimetype.includes("webm") ? "hinweis.webm" : "hinweis.wav", { type: req.file.mimetype });
-    await reserveDirectAttempt("openai-transcription", "gpt-4o-mini-transcribe", req.file.size, "speech");
-    const result = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file, language: "de" }, { timeout: 30000, maxRetries: 0 });
-    const text = result.text.trim();
+    const call = await getActiveCallForHint(id);
+    const upload = req.file;
+    const text = await hints.read(req.headers.authorization, id, call.kontextId!, upload.mimetype, upload.buffer, async () => {
+      const file = await toFile(upload.buffer, upload.mimetype.includes("mp4") ? "hinweis.mp4" : upload.mimetype.includes("webm") ? "hinweis.webm" : "hinweis.wav", { type: upload.mimetype });
+      await reserveDirectAttempt("openai-transcription", "gpt-4o-mini-transcribe", upload.size, "speech");
+      const result = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file, language: "de" }, { timeout: 30000, maxRetries: 0 });
+      return result.text.trim();
+    });
     res.json({ text, message: await phoneHint(id, text) });
   } catch { res.status(409).json({ error: localizedCopy.speechNotProvidedPleaseTry }); }
   finally { whisperBusy.delete(id); }

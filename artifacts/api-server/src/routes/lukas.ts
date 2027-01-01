@@ -613,9 +613,14 @@ router.post("/lukas/live-session", async (req, res) => {
   if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSdpOffer });
   res.setHeader("Cache-Control", "no-store");
   try {
+    const setup = new AbortController();
+    const onClose = () => { if (!res.writableFinished) setup.abort(); };
+    res.once("close", onClose);
+    const instructions = await buildSystemPrompt();
+    if (res.destroyed || setup.signal.aborted) return;
     const session = await createLiveWebRtcSession({
       sdp: parsed.data.sdp,
-      instructions: await buildSystemPrompt(),
+      instructions, connectionSignal: setup.signal,
       visibility: "private",
       allowTools: true,
     });
@@ -624,6 +629,9 @@ router.post("/lukas/live-session", async (req, res) => {
       await closeLiveSession(session.sessionId, session.closeToken);
       return;
     }
+    setup.signal.addEventListener("abort", () => {
+      void closeLiveSession(session.sessionId, session.closeToken).catch(() => {});
+    }, { once: true });
     res.json(session);
   } catch (err) {
     logger.error({ err }, "Live language session could not be set up");

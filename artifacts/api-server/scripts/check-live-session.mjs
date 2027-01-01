@@ -54,7 +54,7 @@ await build({
   } }],
 });
 const previous = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
-const envKeys = ["OPENAI_PROJECT_ID", "OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_BASE_URL", "LUKAS_LIVE_MODEL", "LUKAS_LIVE_VOICE", "LUKAS_TELEFON_LIVE_VOICE", "LUKAS_LIVE_MAX_SESSIONS", "LUKAS_TELEFON_OWNER_CONTACT_ID", "LUKAS_TELEFON_STRENG"];
+const envKeys = ["LUKAS_LIVE_STANDBY", "OPENAI_PROJECT_ID", "OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_BASE_URL", "LUKAS_LIVE_MODEL", "LUKAS_LIVE_VOICE", "LUKAS_TELEFON_LIVE_VOICE", "LUKAS_LIVE_MAX_SESSIONS", "LUKAS_TELEFON_OWNER_CONTACT_ID", "LUKAS_TELEFON_STRENG"];
 const savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 for (const key of envKeys) delete process.env[key];
 const timers = new Map();
@@ -113,6 +113,12 @@ try {
   assert.equal(request.headers.Authorization, "Bearer fake-test-key-do-not-use");
   assert.equal(request.headers["OpenAI-Project"], "proj_phone_test");
   assert.equal(socket.options.headers["OpenAI-Project"], "proj_phone_test");
+  assert.equal(request.body.session.wake_policy, undefined);
+  assert.equal(request.body.session.idle_timeout_s, undefined);
+  socket.emit({ type: "session.paused" });
+  assert.ok([...timers.values()].some(t => t.milliseconds === 300000));
+  socket.emit({ type: "session.resumed" });
+  assert.ok(![...timers.values()].some(t => t.milliseconds === 300000));
   assert.equal(request.body.session.delegation.type, "client"); assert.equal(request.body.session.store, false);
   assert.deepEqual(request.body.session.audio, { output: { voice: "cedar" } });
   assert.ok(!request.body.session.instructions.includes("PRIVATE_BACKEND_ONLY"));
@@ -126,7 +132,13 @@ try {
   assert.equal(await api.closeLiveSession(first.sessionId, "0".repeat(64)), false);
   assert.equal(await api.closeLiveSession(first.sessionId, undefined), false);
   assert.equal(fixture.requests.length, beforeWrongToken);
-  input(socket, "Wie geht es meinem Projekt?"); delegate(socket, "private_one"); await settle();
+  input(socket, "Wie geht es meinem Projekt?");
+  socket.emit({ type: "session.input_transcript.delta", event_id: "replayed", delta: "Wie geht es meinem Projekt?",
+    start_ms: serial * 10, end_ms: serial * 10 + 10 });
+  delegate(socket, "private_one"); await settle();
+  assert.equal(fixture.calls.at(-1).userText, "Wie geht es meinem Projekt?");
+  assert.equal(fixture.calls.at(-1).quelle, "sprache");
+  assert.equal(fixture.calls.at(-1).profil, undefined);
   assert.equal(fixture.calls.at(-1).tools, undefined);
   assert.ok(fixture.calls.at(-1).systemPromptOverride.startsWith("PRIVATE_BACKEND_ONLY\nFor calls"));
   assert.ok(fixture.calls.at(-1).conversationId < 0);

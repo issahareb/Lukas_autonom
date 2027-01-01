@@ -255,6 +255,7 @@
   function releaseVoice() {
     stopVoiceAgent();
     stopPlayback();
+    clearSpeechCache();
   }
   function setOpen(open, focusInput) {
     panel.classList.toggle("open", open);
@@ -316,6 +317,18 @@
 
   // Keep the text out of URLs and access logs. Fetch one sentence at a time
   // and revoke each object URL after playback or cancellation.
+  // Private to this open widget instance. No storage, service worker or cross-tab sharing.
+  var speechCache = new Map();
+  function clearSpeechCache() {
+    speechCache.forEach(function (item) { window.clearTimeout(item.timer); });
+    speechCache.clear();
+  }
+  function rememberSpeech(key, blob) {
+    if (!blob.size || blob.size > 256000 || blob.type !== "audio/mpeg" || speechCache.size >= 8 ||
+        speechCache.has(key)) return;
+    var timer = window.setTimeout(function () { speechCache.delete(key); }, 60000);
+    speechCache.set(key, { blob: blob, timer: timer });
+  }
   var audioQueue = [];
   var currentClip = null;
   function release(clip) {
@@ -348,20 +361,27 @@
         playNext();
       }
     }
-    fetch(API + "/api/public/tts", {
+    var sentence = audioQueue.shift();
+    var key = JSON.stringify([API, lang, sentence]);
+    var cached = speechCache.get(key);
+    var audio = cached ? Promise.resolve(cached.blob) : fetch(API + "/api/public/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Accept-Language": lang },
       credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "strict-origin",
       signal: clip.controller.signal,
-      body: JSON.stringify({ text: audioQueue.shift() }),
+      body: JSON.stringify({ text: sentence }),
     }).then(function (res) {
       if (!res.ok) throw new Error("tts " + res.status);
       return res.blob();
-    }).then(function (blob) {
+    });
+    audio.then(function (blob) {
       if (currentClip !== clip) return;
       clip.url = URL.createObjectURL(blob);
       clip.audio = new Audio(clip.url);
-      clip.audio.onended = function () { finish(false); };
+      clip.audio.onended = function () {
+        if (currentClip === clip && !cached) rememberSpeech(key, blob);
+        finish(false);
+      };
       clip.audio.onerror = function () { finish(true); };
       return clip.audio.play();
     }).catch(function () { finish(true); });

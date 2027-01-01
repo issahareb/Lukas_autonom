@@ -15,6 +15,7 @@ import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import type OpenAI from "openai";
 import { logger } from "../logger";
 import { trackUsageWrite } from "../usage-source";
+import { standbyConfig, PausedSession, canRelease, TranscriptWindow } from "./live-efficiency";
 import { voiceModel, liveVoice, phoneLiveVoice } from "./voice-session";
 
 import { PhoneConversation } from "./phone-conversation";
@@ -76,6 +77,7 @@ type ManagedSession = {
     firstOutputSignalMs: number | null; firstInputTranscriptMs: number | null; firstOutputTranscriptMs: number | null;
   };
   ended: boolean; closing?: Promise<void>; expiresAt?: number;
+  paused?: PausedSession; fragments: TranscriptWindow;
   seenEvents: Set<string>; seenDelegations: Set<string>;
   transcript: Transcript[]; history: Message[]; queue: Work[]; working: boolean;
   userCharacters: number; delegatedCharacters: number; usageSeconds: number; usageReported?: boolean; createdAt: number;
@@ -154,6 +156,7 @@ function reserve(visibility: Visibility): symbol {
 }
 function sessionConfig(config: { model: string; voice: string }, browser: boolean, input: Json[] = [], businessInstructions = "") {
   return {
+    ...standbyConfig(browser),
     model: config.model, audio: { output: { voice: config.voice } },
     ...(!browser && input.length ? { input } : {}),
     instructions: withOperator((browser ? FRONTEND_INSTRUCTIONS : PHONE_LANGUAGE_RULES) + (!browser ? localizedCopy.instructionsSessionConfigPhoneCallWhenConversationFinished : "") + businessInstructions), delegation: { type: "client" }, store: false,
@@ -210,6 +213,7 @@ function startManaged(
       ? randomBytes(32).toString("hex") : undefined,
     conversationId: -randomInt(1, 2_147_483_648), socketGeneration: 0,
     lifetime: undefined, reconnectAttempts: 0, reconnects: 0, commentaryAcks: new Map(),
+    paused: transport === "webrtc" ? new PausedSession() : undefined, fragments: new TranscriptWindow(),
     ended: false, seenEvents: new Set(), seenDelegations: new Set(), transcript: [], history: [],
     queue: [], working: false, userCharacters: 0, delegatedCharacters: 0, usageSeconds: 0, createdAt: Date.now(),
   };
@@ -249,6 +253,7 @@ function textChunks(text: string): string[] {
   if (chunk) chunks.push(chunk); return chunks;
 }
 function commentary(state: ManagedSession, delegationId: string | null, text: string) {
+  state.paused?.clear();
   for (const content of textChunks(text.slice(0, 12_000))) {
     const eventId = "commentary_" + randomBytes(8).toString("hex"), sentAt = Date.now();
     if (!send(state, { type: "session.commentary.append", event_id: eventId, delegation_id: delegationId, content })) {
@@ -440,6 +445,13 @@ function observe(state: ManagedSession, event: Json) {
     state.seenEvents.add(event.event_id);
     if (state.seenEvents.size > 8192) state.seenEvents.delete(state.seenEvents.values().next().value!);
   }
+  if (!state.closing && state.paused) {
+    if (event.type === "session.paused") {
+      state.paused.pause(
+        () => state.socket?.readyState === WebSocket.OPEN && canRelease(state, Date.now()),
+        () => { void terminateSession(state, "confirmed_standby_idle").catch(() => {}); });
+    } else state.paused.activity(event.type);
+  }
   const snapshot = object(event.session);
   if (typeof snapshot?.expires_at === "number" && Number.isFinite(snapshot.expires_at)) state.expiresAt = snapshot.expires_at * 1000;
   const usage = object(event.usage);
@@ -508,6 +520,7 @@ function observe(state: ManagedSession, event: Json) {
         typeof event.start_ms !== "number" || !Number.isFinite(event.start_ms) ||
         typeof event.end_ms !== "number" || !Number.isFinite(event.end_ms)) return;
     const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
+    if (state.fragments.seen(role, event.start_ms, event.end_ms, event.delta)) return;
     // Keep each timestamped fragment intact: a later fragment must never move
     // earlier speech past the delegation cutoff or authorize earlier work.
     if (state.transport === "sip" && event.delta.trim()) {
@@ -629,6 +642,7 @@ async function attachSideband(state: ManagedSession): Promise<void> {
       }
       if (!opened) { fail(); return; }
       if (!state.ended && !state.closing && generation === state.socketGeneration) {
+        state.paused?.clear();
         state.challenge = undefined;
         for (const work of state.queue) if (work.approval) work.approval = null;
         // A stable connection gets a fresh retry budget. Immediate open/close
@@ -679,6 +693,7 @@ function finishSession(state: ManagedSession, reason: string) {
   }
   persistUsage(state, reason !== "provider_expiry_after_unconfirmed_close");
   state.phone?.close();
+  state.paused?.clear(); state.fragments.clear();
   clearTimeout(state.lifetime);
   if (state.phoneGreetingTimer) { clearTimeout(state.phoneGreetingTimer); state.phoneGreetingTimer = undefined; }
   if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
@@ -744,6 +759,7 @@ async function closeWebRtc(state: ManagedSession): Promise<boolean> {
 function terminateSession(state: ManagedSession, reason: string): Promise<void> {
   if (state.ended) return Promise.resolve();
   if (state.closing) return state.closing;
+  state.paused?.clear();
   state.requestedCloseReason ??= reason;
   if (state.expiresAt && Date.now() > state.expiresAt + 5000) {
     finishSession(state, "provider_expiry_after_unconfirmed_close");
