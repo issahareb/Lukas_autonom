@@ -8,6 +8,24 @@ export const SEARCH_KINDS = ["general", "news", "places", "prices", "videos"] as
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 export const SEARCH_AGES = ["day", "week", "month", "year"] as const;
 export type SearchAge = (typeof SEARCH_AGES)[number];
+export const SEARCH_PURPOSES = ["reference", "corroborate", "fresh"] as const;
+export type SearchPurpose = (typeof SEARCH_PURPOSES)[number];
+export type PagePurpose = Exclude<SearchPurpose, "corroborate">;
+
+// The model sees the complete task. Only pass the resulting flag to the
+// adapter. A live request in the conversation overrides a static label.
+export function needsFreshRead(text: string): boolean {
+  return /\b(?:live|now|today|tonight|latest|current(?:ly)?|breaking|weather|prices?|stocks?|forecast|tickets?|availability|refresh|recheck|again|heute|jetzt|gerade|aktuell\w*|neu[e]?st\w*|wetter|kurse?|preis\w*|verfügbar\w*|nochmal|erneut|aktualisier\w*|şimdi|bugün|güncel)\b|\b(?:real[- ]?time|up[- ]to[- ]date|noch mal|neu (?:laden|abrufen|prüfen)|stand (?:vom|heute))\b/iu.test(text);
+}
+export function searchPurpose(value: unknown, message = ""): SearchPurpose | undefined {
+  if (value === "corroborate") return value;
+  if (value === "fresh" || (value === "reference" && needsFreshRead(message))) return "fresh";
+  return value === "reference" ? value : undefined;
+}
+export function pagePurpose(value: unknown, message = ""): PagePurpose | undefined {
+  const purpose = searchPurpose(value, message);
+  return purpose === "corroborate" ? undefined : purpose;
+}
 export type WayName = "brave" | "openai" | "claude" | "duckduckgo" | "browser";
 
 /** How well the hits usually suit the kind of question, what one search costs in US cents, how long it usually takes. */

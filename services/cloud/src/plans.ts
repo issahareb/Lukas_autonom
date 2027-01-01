@@ -140,9 +140,9 @@ export function operatorEntitlement(found: Found) {
 }
 
 async function standingFor(db: Db, account: string, found: Found, begin: boolean,
-    lockedReservation: boolean, timestamp?: string, operator = false): Promise<Standing> {
+    lockedReservation: boolean, timestamp?: string, independentOfPool = false): Promise<Standing> {
   const bonus = await rewardCount(db,account) * 0.05;
-  const shared = !operator && pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp,!!found.purchase) : undefined;
+  const shared = !independentOfPool && pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp,!!found.purchase) : undefined;
   const month = found.plan.month;
   const state = month
     ? await monthly(db,account,found,{...month,
@@ -229,6 +229,26 @@ export async function charge(db: Db, account: string, plan: PlanName | "own", it
   await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id,video_id,estimated,at,settled_at,operator_computer)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND is_temporary=$14 AND ends_at>pool_now())),$12,$13,clock_timestamp(),clock_timestamp(),$15)`,
     [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated, temporary, operatorComputer]);
+}
+
+/** Sponsored research uses a search slot but no cash or pooled subscriber
+ * credit. Commit before the call, once per logical lookup across helpers.
+ * The operator grant is a separate, workspace-wide limit. */
+export function countSponsoredSearch(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, background: boolean) {
+  return inTransaction(pool, async client => {
+    const active = await client.query("SELECT id FROM accounts WHERE id=$1 AND stopped_at IS NULL FOR NO KEY UPDATE", [account]);
+    if (active.rowCount !== 1) throw new Halted("Stopped");
+    await client.query("SELECT set_config('cloud.budget_at',clock_timestamp()::text,true)");
+    const found = await planOf(client, account, grants);
+    // Sponsored operations are independent of paidRoom. Reuse the actual
+    // windows, purchase, invitations and temporary quota under the account lock.
+    const state = await standingFor(client, account, found, true, false, undefined, true);
+    if (state.saving || state.left.search <= 0 || (background && state.left.background <= 0)) return false;
+    await charge(client,account,state.plan.name,{
+      model:"web_search", pot:"search", micros:0, paid:false, input:0, cached:0, output:0, background,
+    },state.quota,found.temporary);
+    return true;
+  });
 }
 
 /** Each warning reaches the person once, also when two questions cross the line together. */

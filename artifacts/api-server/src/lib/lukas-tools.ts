@@ -229,7 +229,7 @@ export async function executeLukasTool(
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
   if (readOnly && (name === "web_search" || name === "fetch_url" || name === "browse_page") && canCacheRead(name))
-    return readWebOnce(name, input, observeWeb => runToolImplementation(name, input, { ...ctx, observeWeb }), ctx.observeWeb, ctx.signal);
+    return readWebOnce(name, input, observeWeb => runToolImplementation(name, input, { ...ctx, observeWeb }), ctx.observeWeb, ctx.signal, ctx.rawUserMessage);
   if (readOnly && canCacheRead(name) && !(ctx.lease && name==="firmenwissen_lesen"))
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) invalidateReads();

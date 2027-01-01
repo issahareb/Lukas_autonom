@@ -520,9 +520,14 @@ final class AppState {
     func agreeToNewProviders() async throws {
         let current = providers
         if let cloud {
-            try await cloud.allowAI(current)
-            guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
-            await readAccount()
+            // Same policy as first connection. Private builds may have only local consent.
+            guard let account, !Self.isStoreBuild || account.aiAllowed != nil else { throw LukasError.notLukas }
+            if account.aiAllowed != nil {
+                try await cloud.allowAI(current)
+                guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+                await readAccount()
+                guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+            }
         }
         agree(to: current)
     }

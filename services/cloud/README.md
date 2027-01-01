@@ -354,7 +354,10 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
 | `LUKAS_CLOUD_TEST_COMPUTER_MICROS` | no | Shared monthly limit for invited and temporary computers in micro-USD. Default and maximum 5,000,000. Zero disables new sponsored work. |
 | `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
-| `BRAVE_SEARCH_API_KEY` | no | Web search with Brave. Without it DuckDuckGo searches, and for paid plans OpenAI or Claude, see [Web search](../../docs/web-search.md) |
+| `LUKAS_NIMBLE` | no | `on` selects sponsored web research across all plans, including guests and personal model keys. Read [Nimble setup](../../docs/nimble.md) first. |
+| `NIMBLE_API_KEY` | no | Service secret for one dedicated grant and database. |
+| `LUKAS_NIMBLE_TEMPLATES` | no | Approved HTTPS path prefixes mapped to URL-only Extract Templates. |
+| `BRAVE_SEARCH_API_KEY` | no | When Nimble is off, web search with Brave. Without it DuckDuckGo searches, and for paid plans OpenAI or Claude, see [Web search](../../docs/web-search.md) |
 
 With own servers only, the Free plan works without any model provider.
 

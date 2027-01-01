@@ -3,7 +3,7 @@
 // Only authorized idempotent reads may share a response within one task.
 // Callers still run policy, provenance and stop checks separately.
 import type { WebObservation, ObserveWeb } from "./research-sources";
-import { searchKey } from "./search-choice";
+import { needsFreshRead, searchKey } from "./search-choice";
 import { jobStorage } from "./ai/result-store";
 import { actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
 import { isReusableRead, unusableRead } from "./read-outcome";
@@ -116,13 +116,16 @@ type WebEntry = { generation: number; expires: number; value: Promise<WebRead>; 
 const webEntries = jobStorage(() => new Map<string,WebEntry>());
 
 export async function readWebOnce(name: "web_search" | "fetch_url" | "browse_page", input: Input,
-  load: (observe: ObserveWeb) => Promise<string>, observe?: ObserveWeb, signal?: AbortSignal) {
+  load: (observe: ObserveWeb) => Promise<string>, observe?: ObserveWeb, signal?: AbortSignal, message = "") {
   signal?.throwIfAborted();
   const state = cache(), entries = webEntries();
   if (!state || !entries || !canCacheRead(name)) return load(item => observe?.(item));
-  const args = name === "web_search" && typeof input.query === "string"
+  const fresh = name !== "browse_page" && (input.purpose === "fresh" ||
+    (input.purpose === "reference" && needsFreshRead(message)));
+  const args = name === "web_search" && !input.purpose && typeof input.query === "string"
     ? { ...input, query: searchKey(input.query) } : input;
-  const key = actionFingerprint(name, args);
+  const key = actionFingerprint(name, fresh ? {...args, purpose:"fresh"} : args);
+  if (fresh) entries.delete(actionFingerprint(name, {...args, purpose:"reference"}));
   let entry = entries.get(key);
   if (!entry || entry.generation !== state.generation || entry.expires <= Date.now() ||
       entry.signal?.aborted || (entry.expires === Infinity && entry.signal !== signal)) {
@@ -137,7 +140,7 @@ export async function readWebOnce(name: "web_search" | "fetch_url" | "browse_pag
     entries.set(key, started);
     const forget = () => { if (entries.get(key) === started) entries.delete(key); };
     void value.then(result => {
-      if (state.generation !== started.generation || signal?.aborted || !result.evidence.length ||
+      if (fresh || state.generation !== started.generation || signal?.aborted || !result.evidence.length ||
           unusableRead(result.text) || result.text.length > 100_000) forget();
       else started.expires = Date.now() + Math.min(ttl, 30_000);
     }, forget);

@@ -4,6 +4,8 @@
  * Everything the service needs to know from outside. A sign-in that is only half configured is a
  * start error: a button that fails for every user is worse than a service that does not start.
  */
+import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
+import { cloudModules } from "./modules";
 import { isPlan, type PlanName } from "./plans";
 
 export type Config = {
@@ -47,6 +49,7 @@ export type Config = {
   guests?: { questions: number; address: string };
   /** For demanding tasks of the paid plans. The first one whose provider is connected answers. */
   premiumModels: string[];
+  nimble?: boolean;
   braveKey?: string;
   /** Where the computers of the paying accounts run: a Railway environment for them alone, and a token that is only valid there. */
   ide?: boolean;
@@ -136,6 +139,7 @@ export function readConfig(env: Env = process.env): Config {
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", small),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
+    ...(nimbleEnabled(env) && cloudModules(env.LUKAS_CLOUD_MODULES).has("web") ? { nimble: true } : {}),
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
     ...(text("LUKAS_CLOUD_IDE") === "on" ? { ide: true } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),

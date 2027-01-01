@@ -21,13 +21,15 @@ import { codeMail, letterMail } from "./mail";
 import { startIndexing } from "./memory-encoder";
 import { News } from "./news";
 import { applePush, Push } from "./push";
+import { nimbleResearch } from "../../../artifacts/api-server/src/lib/nimble-research";
 import { outside } from "./tools";
 
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
 const stopIndexing = startIndexing(pool);
-const web = outside(config.braveKey), jobs = new Jobs(pool), computers = !enabled("computer") ? undefined : config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
+const web = outside(config.braveKey, config.nimble ? nimbleResearch(pool) : undefined);
+const jobs = new Jobs(pool), computers = !enabled("computer") ? undefined : config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
 const keys = new Keys(pool, enabled("keys") ? config.secret : undefined), chats = new Chats(pool, config, web, jobs, computers, keys);
 const news = new News(pool, enabled("news") ? config.news : undefined, config.mail && letterMail(config.mail));
 const push = new Push(pool, enabled("push") ? config : { app: config.app, apple: undefined }, applePush(config.push));

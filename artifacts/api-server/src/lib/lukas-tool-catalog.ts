@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { toolEnabled } from "./modules";
+import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
+import { SEARCH_PURPOSES } from "./search-choice";
 import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
 /*
  * Tool catalogue: what Lukas can call, with description and schema. Pure data, without execution.
@@ -335,6 +337,7 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           url: { type: "string", description: localizedCopy.urlFullUrlHttps },
           query: { type: "string", description: localizedCopy.queryOptionalSearchTermDesiredSection },
+          ...(nimbleEnabled() ? { purpose: { type: "string", enum: ["reference", "fresh"], description: localizedCopy.publicPagePurpose } } : {}),
           offset: {
             type: "integer",
             description:
@@ -401,6 +404,7 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           kind: { type: "string", enum: ["general", "news", "places", "prices", "videos"], description: localizedCopy.kindOfSearch },
           age: { type: "string", enum: ["day", "week", "month", "year"], description: localizedCopy.ageOfHits },
           thorough: { type: "boolean", description: localizedCopy.thoroughSearch },
+          ...(nimbleEnabled() ? { purpose: { type: "string", enum: [...SEARCH_PURPOSES], description: localizedCopy.publicSearchPurpose } } : {}),
         },
         required: ["query"],
       },

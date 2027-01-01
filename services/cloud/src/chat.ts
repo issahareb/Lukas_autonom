@@ -44,7 +44,7 @@ import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
-import { announce, ASKS_BELOW, charge, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
+import { announce, ASKS_BELOW, charge, countSponsoredSearch, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
 import { recall, recallBudget } from "./memory";
 import type { Profile } from "./meet";
@@ -345,8 +345,10 @@ export class Chats {
     if (desk) Object.assign(desk,{approveInstall});
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, requiresComputer: model === "computer", pot: model === "computer" ? "strong" : "search", background: turn.background }), memory,
-      // An account with a key of its own has agreed to that provider alone.
-      { providers: !free && !own && !saving, zone: question.zone });
+      // Only model-provider search depends on the plan or a personal model key.
+      { providers: !free && !own && !saving, zone: question.zone,
+        admitSearch: async () => !saving && await allowed(this.pool, this.config, account) &&
+          countSponsoredSearch(this.pool, account, this.config.grants, !!turn.background) });
     const connections = new SkillConnections(tools,signal,live,
       detail=>decideOnce("skill-transfer",detail,"transfer:"+detail),amount=>{turn.micros+=amount;});
     let thought = "", draft = "", content = "", stopped = false;

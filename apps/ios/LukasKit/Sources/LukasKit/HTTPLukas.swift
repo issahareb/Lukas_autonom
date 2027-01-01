@@ -140,6 +140,7 @@ public final class HTTPLukas: LukasService {
             struct Server: Decodable { var id: String; var name: String }
             var zugaenge: [Access]
             var server: [Server]?
+            var research: [Server]?
         }
         let overview: Overview = try await get("/lukas/ki/zugaenge")
         return overview.zugaenge.filter(\.verbunden).map { access in
@@ -147,6 +148,7 @@ public final class HTTPLukas: LukasService {
             let own = access.basisUrl.flatMap { URLComponents(string: $0)?.host }.map(ServerAddress.isPrivate) ?? false
             return AIProvider(id: access.id, name: access.name, own: own)
         } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
+          + (overview.research ?? []).map { AIProvider(id: $0.id, name: $0.name, own: false) }
     }
 
     public func openVoice(_ sdp: String) async throws -> VoiceConnection {

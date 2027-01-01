@@ -169,7 +169,11 @@ before(async () => {
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
     stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
-      + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
+      + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";
+export { nimbleResearch } from "../../artifacts/api-server/src/lib/nimble-research";
+export { reserveNimble } from "@workspace/lukas-core/research/nimble-grant";
+export { requestNimble } from "@workspace/lukas-core/research/nimble-client";
+export { nimbleTemplates } from "@workspace/lukas-core/research/nimble-config";\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
@@ -5226,4 +5230,9 @@ test("parallel searches within one turn share one reservation, each reader gets 
     ask(parent,"Preise Essen",{kind:"news"}),ask(box(),"Preise Essen")]);
   assert.equal(requests.length,5);
   assert.deepEqual(charges,settled);
+});
+
+test("Nimble research for all accounts, with a single durable grant", async t => {
+  const { sponsoredResearch } = await import("./nimble-fixtures.mjs");
+  await sponsoredResearch(t, { m, pool, config, signIn, pro });
 });
