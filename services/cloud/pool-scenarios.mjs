@@ -267,7 +267,7 @@ export async function settlements(m,db,second){
 export async function machine(m,db,second){
   const a=await buyer(db,1), status=()=>m.budgetSummary(db,a);
   const command=()=>take(m,db,a,m.computerReservation(60),{model:"computer",pot:"strong",requiresComputer:true});
-  await db.query("INSERT INTO computers(account_id,name,machine,idle_at) VALUES($1,'synthetic','M',now())",[a]);
+  await db.query("INSERT INTO computers(account_id,name,machine,idle_at,metered_at) VALUES($1,'synthetic','M',now(),clock_timestamp()-interval '61 seconds')",[a]);
   const first=await command();
   assert.equal(first.micros,16000);
   const read=(sample,id,closing=false,p=db)=>m.recordMeter(p,new Map(),a,"M",sample,id,closing);
@@ -289,12 +289,22 @@ export async function machine(m,db,second){
   assert.equal(await read(sample,later.id,false,second),0);
   assert.equal((await status()).held,.012);
   assert.equal((await status()).meterGaps,0);
+  await db.query("UPDATE computers SET metered_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[a]);
   const close={up:120,cpu:60,gb:1};
   const both=await Promise.all([read(close,undefined,true),read(close,undefined,true,second)]);
   assert.equal(both[0]+both[1],463);
   assert.equal((await status()).held,0);
   assert.equal((await status()).bookedEUR,.001852);
   assert.equal((await m.costBreakdown(db))[0].activity,"computer");
+  // These counters predate the job. Advancing both the guest clock and CPU
+  // by a day must not turn a single second of work into a day of charges.
+  const prior={up:86400,cpu:500000,elapsed:1};
+  const leap={up:172800,cpu:800000,gb:256};
+  assert.ok(m.boundedReading(prior,leap) <= 66);
+  assert.equal(m.boundedReading({...prior,elapsed:null},leap),0);
+  assert.equal(m.boundedReading(prior,{up:86401,cpu:500001,gb:1}),24);
+  assert.ok(m.boundedReading(prior,{up:86401,cpu:800000,gb:1}) <= 40);
+  assert.ok(m.boundedReading(prior,{up:86401,cpu:500000,gb:256}) <= 31);
 }
 
 export async function boundaries(m,db){

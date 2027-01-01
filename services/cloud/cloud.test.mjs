@@ -3424,10 +3424,22 @@ test("two instances and one computer, and one that never gets ready", async () =
   await computers.wipe(anna.id); await computers.tick();
   let ended = 0;
   const flaky = { query: async (text, values) => { if (text.startsWith("UPDATE computers SET machine=$2")) throw Error("connection lost"); return pool.query(text, values); } };
-  await assert.rejects(new m.Computers(flaky, { ...machines, start: async () => ({ id: "x", end: async () => { ended++; throw Error("twice"); } }) }, config.grants).run(anna.id, line, order), /connection lost/);
+  const reading = { code:0, out:Buffer.alloc(0), err:"99999.00 0.00\ncpu  9000000 0 0 0 0\nMemTotal: 4000000 kB\nMemFree: 1000000 kB\n", late:false };
+  await assert.rejects(new m.Computers(flaky, { ...machines, start: async () => ({ id: "x", run:async()=>reading, end: async () => { ended++; throw Error("twice"); } }) }, config.grants).run(anna.id, line, order), /connection lost/);
   assert.equal(ended, 1);
-  // A machine that does not say what it used costs nothing.
-  assert.equal((await new m.Computers(pool, { ...machines, start: async () => ({ id: "stumm", run: async () => ({ code: 0, out: Buffer.from(""), err: "", late: false }) }) }, config.grants).run(anna.id, line, order)).micros, 0);
+  const empty = {...reading,err:""};
+  let attempts=0;
+  const silent = {id:"stumm",run:async()=>{attempts++;return empty;},end:async()=>{ended++;}};
+  await assert.rejects(new m.Computers(pool,{...machines,start:async()=>silent},config.grants).run(anna.id,line,order),/baseline unavailable/);
+  assert.equal(attempts,1,"only the baseline probe ran");
+  assert.equal(ended,2);
+  assert.equal((await computerOf(anna)).machine,null);
+  // A missing reading after a valid baseline still leaves a reconciliation gap.
+  const unmetered={...silent,run:async()=>attempts++===1 ? reading : empty};
+  assert.equal((await new m.Computers(pool,{...machines,start:async()=>unmetered},config.grants).run(anna.id,line,order)).micros,0);
+  assert.equal((await computerOf(anna)).up,99999);
+  assert.equal((await computerOf(anna)).cpu,90000);
+  await pool.query("DELETE FROM pool_meter_gaps WHERE generation=(SELECT meter_generation FROM computers WHERE account_id=$1)",[anna.id]);
   await computers.wipe(anna.id);
   await pool.query("DELETE FROM computer_waste");
 });
@@ -4123,6 +4135,146 @@ test("media export requires authentication, permission and an active account, wi
   assert.equal((await user.ask("POST", "/lukas/notstopp", {aktiv:true})).status, 200);
   assert.equal((await user.ask("POST", route, task)).data.code, "STOPPED");
   assert.equal((await user.ask("POST", route, task)).status, 429);
+});
+
+test("IDE: one paid Pro and five concurrent friends retain six isolated disks across cold starts", async () => {
+  const prior = config.ide, oldBudget = config.invitations.together;
+  const owner = await signIn("chef@example.com"), paid = await pro("desk-paid@example.com");
+  const people = [paid], ids = [], endpoint = "/cloud/computer/run";
+  const run = (who, body) => who.ask("POST",endpoint,{requestID:randomUUID(),...body});
+  const together = async action => {
+    const results = await Promise.allSettled(people.map(action));
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+  };
+  const secret = Array.from({length:6}, () => randomUUID());
+  const name = "shared-name.txt";
+  config.ide = true;
+  try {
+    config.invitations.together += 100_000_000;
+    for (let i=0;i<5;i++) {
+      const offer = await invite(owner,{plan:i%2===0 ? "pro" : "max"});
+      ids.push(offer.invite.id);
+      const friend = await signIn("parallel-guest-"+i+"@example.com");
+      people.push(friend);
+      assert.equal((await friend.ask("POST","/cloud/invite",{code:offer.code})).status,204);
+    }
+    const expectRead = async (who,i) => {
+      const result = await run(who,{kind:"read",name});
+      assert.equal(result.status,200);
+      assert.equal(result.data.code,0);
+      assert.equal(result.data.lost,false);
+      assert.equal(result.data.output,secret[i]);
+      const list = await run(who,{kind:"files"});
+      assert.equal(list.status,200);
+      assert.ok(list.data.output.includes("only-"+i+".txt"));
+      for (let j=0;j<people.length;j++) if (i!==j) assert.ok(!list.data.output.includes("only-"+j+".txt"));
+      const other = await run(who,{kind:"read",name:"only-"+((i+1)%people.length)+".txt"});
+      assert.equal(other.status,200);
+      assert.notEqual(other.data.code,0);
+      assert.equal(other.data.output,"");
+    };
+    await together(async (who,i) => {
+      const result = await run(who,{kind:"python",source:"print(6 * 7)"});
+      assert.equal(result.status,200);
+      assert.equal(result.data.code,0);
+      assert.equal(result.data.output.trim(),"42");
+      assert.equal((await run(who,{kind:"save",name,source:secret[i]})).data.code,0);
+      assert.equal((await run(who,{kind:"save",filename:"only-"+i+".txt",source:secret[i]})).data.code,0);
+    });
+    const running = await Promise.all(people.map(computerOf));
+    assert.ok(running.every(c=>c.machine && c.metered_at));
+    for (const field of ["machine","name","meter_generation"])
+      assert.equal(new Set(running.map(c=>c[field])).size,6);
+    await together(expectRead);
+    await together(idle);
+    await computers.tick();
+    for (const who of people) {
+      const kept = await computerOf(who);
+      assert.equal(kept.machine,null);
+      assert.equal(kept.saved,true);
+    }
+    await together(expectRead);
+    for (const [i,who] of people.entries()) {
+      const restored = await computerOf(who);
+      assert.notEqual(restored.machine,running[i].machine);
+      assert.notEqual(restored.meter_generation,running[i].meter_generation);
+      assert.equal(restored.name,running[i].name);
+    }
+    await pool.query("UPDATE invites SET ends_at=now()-interval '1 second' WHERE id=$1",[ids[0]]);
+    assert.equal((await run(people[1],{kind:"read",name})).status,403);
+    assert.equal((await run(paid,{kind:"read",name})).data.output,secret[0]);
+  } finally {
+    config.ide=prior;
+    config.invitations.together=oldBudget;
+    for (const user of people) await computers.wipe(user.id);
+    await pool.query("DELETE FROM invites WHERE id=ANY($1::int[])",[ids]);
+    await computers.tick();
+  }
+});
+
+test("IDE: cold start reports only to the caller, a cancelled start never dispatches, no orphan hold", async () => {
+  const user = await pro("prepare-workbench@example.com"), peer = await signIn("progress-peer@example.com");
+  const prior = config.ide, start = machines.start;
+  const entered = Promise.withResolvers(), proceed = Promise.withResolvers();
+  const requestID = randomUUID(), route = "/cloud/computer/run";
+  config.ide = true;
+  machines.start = async name => { entered.resolve(); await proceed.promise; return start(name); };
+  try {
+    const pending = user.ask("POST",route,{kind:"save",name:"never.txt",source:"never",requestID});
+    await Promise.race([entered.promise,pending.then(r=>assert.fail("Unexpected response "+r.status))]);
+    assert.deepEqual((await user.get(route+"/"+requestID)).data,{phase:"preparing"});
+    assert.equal((await peer.get(route+"/"+requestID)).status,404);
+    assert.equal((await phone().get(route+"/"+requestID)).status,401);
+    await pool.query("UPDATE ide_runs SET cancelled=true WHERE account_id=$1 AND request_id=$2",[user.id,requestID]);
+    proceed.resolve();
+    assert.notEqual((await pending).status,200);
+    assert.equal((await user.get(route+"/"+requestID)).status,404);
+    assert.equal((await pool.query("SELECT FROM charges WHERE held AND account_id=$1",[user.id])).rowCount,0);
+    const missing = await user.ask("POST",route,{kind:"read",name:"never.txt",requestID:randomUUID()});
+    assert.equal(missing.status,200);
+    assert.notEqual(missing.data.code,0);
+  } finally {
+    proceed.resolve();
+    machines.start = start;
+    config.ide = prior;
+    await computers.wipe(user.id);
+    await computers.tick();
+  }
+});
+
+test("IDE: bad file payloads, failed startup, replay and exhausted credit stay distinguishable", async () => {
+  const who = await pro("desk-errors@example.com"), prior = config.ide, route="/cloud/computer/run";
+  const run = body => who.ask("POST",route,{requestID:randomUUID(),...body});
+  config.ide=true;
+  try {
+    for (const [body,reason] of [
+      [{kind:"read",name:"../outside.txt"},"filename"],
+      [{kind:"read",name:"a.txt",filename:"b.txt"},"fields"],
+      [{kind:"read",name:"a.txt",account:who.id},"fields"],
+      [{kind:"read",name:"a.txt",source:"unwanted"},"source"],
+      [{kind:"save",name:"a.txt"},"source"],
+      [{kind:"files",requestID:"invalid"},"request_id"],
+    ]) {
+      const r=await run(body);
+      assert.deepEqual([r.status,r.data.reason],[400,reason]);
+    }
+    assert.equal(await computerOf(who),undefined);
+    rail.fail="start";
+    const job={kind:"python",source:"print(42)",requestID:randomUUID()};
+    const failure=await run(job);
+    rail.fail=undefined;
+    assert.deepEqual([failure.status,failure.data.reason],[503,"startup"]);
+    assert.equal((await run(job)).data.reason,"duplicate");
+    assert.equal((await pool.query("SELECT FROM charges WHERE account_id=$1",[who.id])).rowCount,0);
+    await spend(who,7_000_000,"strong");
+    const refused=await run({kind:"files"});
+    assert.deepEqual([refused.status,refused.data.reason],[429,"monthly"]);
+    assert.equal((await computerOf(who)).machine,null);
+  } finally {
+    rail.fail=undefined;
+    config.ide=prior;
+    await computers.wipe(who.id);
+  }
 });
 
 test("IDE uses the signed-in account, honours stop and rejects replays", async () => {

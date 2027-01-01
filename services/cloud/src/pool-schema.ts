@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS pool_meter_gaps (
  generation uuid PRIMARY KEY, since timestamptz NOT NULL DEFAULT clock_timestamp(),
  amount bigint NOT NULL CHECK(amount>=0), resolved_at timestamptz);
 ALTER TABLE computers ADD COLUMN IF NOT EXISTS meter_generation uuid NOT NULL DEFAULT gen_random_uuid(),
- ADD COLUMN IF NOT EXISTS idle_hold bigint;
+ ADD COLUMN IF NOT EXISTS idle_hold bigint,
+ ADD COLUMN IF NOT EXISTS metered_at timestamptz;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS awaiting_meter uuid;
 CREATE INDEX IF NOT EXISTS pool_unread ON charges(awaiting_meter) WHERE awaiting_meter IS NOT NULL AND held;
 

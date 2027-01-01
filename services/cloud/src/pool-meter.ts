@@ -4,7 +4,8 @@ import type pg from "pg";
 import { inTransaction } from "./db";
 import { charge, planOf, type PlanName } from "./plans";
 import { finishLocked } from "./settlement";
-import { meterDelta } from "./pool-policy";
+import { computerResources, meterDelta } from "./pool-policy";
+import { logger } from "@workspace/lukas-core/logger";
 import { pooling } from "./portfolio";
 
 export const COMPUTER_MINUTE = 4_000;
@@ -13,12 +14,29 @@ const idleMicros = IDLE / 60 * COMPUTER_MINUTE;
 export const computerReservation = (seconds:number) =>
   Math.ceil(seconds / 60 * COMPUTER_MINUTE) + (pooling()?.enforce ? idleMicros : 0);
 
+// Uptime and CPU are cumulative. A sample can include an older guest or even
+// the host. Limit the interval by a second, independent clock and the VM shape.
+// The small tolerance covers the resolution of /proc and sampling across ticks.
+export function boundedReading(before: {up:number;cpu:number;elapsed:number|null},
+    sample:{up:number;cpu:number;gb:number}) {
+  if (before.elapsed === null) return 0; // first observation of a pre-migration VM
+  const seconds = Math.min(Math.max(0, sample.up-before.up), Math.max(0,before.elapsed)+0.05);
+  const cpu = Math.min(Math.max(0, sample.cpu-before.cpu), computerResources.cpu*(seconds+0.02));
+  const memoryGB = Math.min(sample.gb, computerResources.memoryGB);
+  const amount = meterDelta({up:0,cpu:0},{up:seconds,cpu,gb:memoryGB});
+  if (seconds < sample.up-before.up || cpu < sample.cpu-before.cpu || memoryGB < sample.gb)
+    logger.warn("Computer reading limited to elapsed time and allocated resources");
+  return amount;
+}
+
 export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,account:string,machine:string,
   sample:{up:number;cpu:number;gb:number}|undefined,reservation?:string,closing=false):Promise<number>{
     return inTransaction(pool,async db=>{
       await db.query("SELECT pg_advisory_xact_lock(726513912)");
-      const {rows:[before]}=await db.query<{up:number;cpu:number;meter_generation:string;idle_hold:string|null}>(
-        "SELECT up,cpu,meter_generation,idle_hold FROM computers WHERE account_id=$1 AND machine=$2 FOR UPDATE",[account,machine]);
+      const {rows:[before]}=await db.query<{up:number;cpu:number;elapsed:number|null;meter_generation:string;idle_hold:string|null}>(
+        `SELECT up,cpu,meter_generation,idle_hold,
+          extract(epoch FROM clock_timestamp()-metered_at)::float8 AS elapsed
+          FROM computers WHERE account_id=$1 AND machine=$2 FOR UPDATE`,[account,machine]);
       if(!before) return 0; // An unresolved hold remains visible for reconciliation.
       const generation=before.meter_generation;
       // A repeated delivery after a successful commit cannot advance the machine
@@ -35,12 +53,12 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
           [generation,before.idle_hold,idleMicros]);
         return 0;
       }
-      const micros=meterDelta(before,sample);
+      const micros=boundedReading(before,sample);
       const settle=async(id:string,real:number)=>{
         if(await finishLocked(db,id,{real},account)!=="applied") throw Error("Computer settlement conflict");
       };
       // A late sample from a sibling must not release a newer reservation.
-      if(sample.up<before.up && sample.cpu<=before.cpu){
+      if(sample.up<before.up || (sample.up===before.up && sample.cpu<before.cpu)){
         if(reservation) await settle(reservation,0);
         return 0;
       }
@@ -69,7 +87,7 @@ export function recordMeter(pool:pg.Pool,grants:ReadonlyMap<string,PlanName>,acc
         next=h.id;
       }
       await db.query("UPDATE pool_meter_gaps SET resolved_at=clock_timestamp() WHERE generation=$1 AND resolved_at IS NULL",[generation]);
-      await db.query(`UPDATE computers SET up=greatest(up,$2),cpu=greatest(cpu,$3),idle_hold=$4
+      await db.query(`UPDATE computers SET up=greatest(up,$2),cpu=greatest(cpu,$3),idle_hold=$4, metered_at=clock_timestamp()
         WHERE account_id=$1 AND meter_generation=$5`,[account,sample.up,sample.cpu,next,generation]);
       return micros;
     });

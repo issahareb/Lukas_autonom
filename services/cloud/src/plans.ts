@@ -239,6 +239,8 @@ export type Wanted = {
   attemptKey?:string;
   videoId?: string;
   requiresComputer?: boolean;
+  /** Report the binding limit under the same lock as the admission decision. */
+  onComputerLimit?: (kind: "monthly" | "shared") => void;
   model: string; pot: Exclude<Pot, "reserve">; background?: boolean;
   /** What it is expected to cost, and what it can cost at most. Without `most` the price is fixed. */
   micros: number; most?: number;
@@ -295,7 +297,12 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     const capped = guarded;
     // A concurrent chat may have exhausted the month since the video preflight.
     if (item.videoId && saving) return;
-    if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
+    if (item.requiresComputer && !plan.computer) throw new Halted("Computer unavailable");
+    if (item.requiresComputer && saving) {
+      if (!item.onComputerLimit) throw new Halted("Computer unavailable");
+      item.onComputerLimit("monthly");
+      return;
+    }
     const pot: Pot = saving && item.pot === "instant" ? "reserve" : item.pot;
     let room = item.background ? Math.min(left[item.pot], left.background) : left[pot];
     if (plan.name === "free" && !item.free) {
@@ -309,6 +316,10 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     const micros = capped ? (item.most ? Math.min(most, maximum) : most)
       : item.closing ? expected : item.most && short ? Math.floor(Math.min(most, room)) : expected;
     if (!Number.isSafeInteger(micros) || micros<=0 || !Number.isSafeInteger(most) || expected<0) return;
+    if (item.requiresComputer && item.onComputerLimit && !item.most) {
+      if (room < micros) { item.onComputerLimit("monthly"); return; }
+      if (capped && maximum < micros) { item.onComputerLimit("shared"); return; }
+    }
     if (capped && (micros>maximum || micros<(item.least ?? 0))) return;
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
     const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now()) RETURNING id",

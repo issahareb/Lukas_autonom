@@ -470,15 +470,39 @@ public final class LukasCloud: Sendable {
         public let timedOut, truncated, lost: Bool
     }
 
+    public enum ComputerProblem: String, Error, Decodable, Sendable {
+        case filename, fields, operation, source, size, busy, duplicate, unavailable, access
+        case monthly, shared, startup, unknown, frequency
+        case requestID = "request_id"
+    }
+
+    public enum ComputerPhase: String, Decodable, Sendable { case preparing, running }
+
+    /// The status endpoint never creates a machine or replays the operation.
+    public func computerPhase(_ requestID: UUID) async throws -> ComputerPhase {
+        struct Status: Decodable { let phase: ComputerPhase }
+        let status: Status = try await line.get("/cloud/computer/run/\(requestID.uuidString.lowercased())")
+        return status.phase
+    }
+
     /// One deliberately submitted program. No automatic retry on timeout.
     public func run(kind: String, source: String, requestID: UUID, filename: String? = nil) async throws -> Execution {
         var request = line.request("POST", "/cloud/computer/run")
-        request.timeoutInterval = 120
+        // Provisioning, command, settlement and the response have distinct deadlines.
+        request.timeoutInterval = 315
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body = ["kind": kind, "source": source, "requestID": requestID.uuidString]
         if let filename { body["name"] = filename }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (head, data) = try await line.transport.load(request, limit: 512 * 1024)
+        if head.statusCode >= 400 {
+            struct Rejection: Decodable { let reason: ComputerProblem }
+            if let refusal = try? JSONDecoder().decode(Rejection.self, from: data) { throw refusal.reason }
+            if head.statusCode == 429 {
+                if ServerLine.reason(in: data) == "Computer budget exhausted" { throw ComputerProblem.monthly }
+                throw ComputerProblem.frequency
+            }
+        }
         try ServerLine.check(head, data)
         return try ServerLine.decoded(Execution.self, data)
     }

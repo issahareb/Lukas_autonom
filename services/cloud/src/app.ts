@@ -21,7 +21,7 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
-import { runInWorkspace } from "./workbench";
+import { runInWorkspace, WorkspaceError } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
@@ -369,6 +369,19 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!plan.computer) throw new Declined(403, "Computer unavailable");
     res.json({ state: await computers.status(account) });
   });
+
+  // A read-only progress check never starts a computer or exposes another
+  // account's work, file names, commands or results.
+  app.get("/api/cloud/computer/run/:id", limit(180, MINUTE, "ide-progress"), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const id = req.params.id;
+    if (typeof id !== "string" || !validId(id.toLowerCase())) throw missing(req);
+    const { rows: [row] } = await pool.query<{ executing: boolean }>(
+      "SELECT executing FROM ide_runs WHERE account_id=$1 AND request_id=$2 AND NOT cancelled AND until_at>now()",
+      [who(req), id]);
+    if (!row) throw missing(req);
+    res.json({ phase: row.executing ? "running" : "preparing" });
+  });
   app.post("/api/cloud/computer/run", limit(12, MINUTE, "ide"), async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
@@ -582,7 +595,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // The route, never the address with its numbers and never what somebody wrote.
     if (status >= 500) logger.error({ err: String(error), route: req.route?.path, status }, "Cloud request failed");
     if (res.headersSent) return void res.end();
-    res.status(status >= 400 && status < 600 ? status : 500).json({ error: text });
+    res.status(status >= 400 && status < 600 ? status : 500).json({ error: text, ...(error instanceof WorkspaceError ? { reason: error.reason } : {}) });
   });
   return app;
 }
