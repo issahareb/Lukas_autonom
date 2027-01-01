@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
+import { traceTurn } from "../model/turn-replay.ts";
 import { withHiddenOutput, type TokenReceipt as Usage } from "../model/usage";
 import { withResultStore as withResultStorage } from "../model/result-store";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -135,6 +136,8 @@ export async function measureModelCall<T>(input: { attemptId?: string; route: { 
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;
   const sum = (role: string) => input.messages.filter(m => m.role === role).reduce((n, m) => n + length(m.content) + (m.tool_calls ? length(m.tool_calls) : 0), 0);
   const context = { systemZeichen: sum("system") + sum("developer"), verlaufZeichen: sum("user") + sum("assistant"), ergebnisZeichen: sum("tool"), schemaZeichen: JSON.stringify(input.tools ?? []).length, werkzeuge: input.tools?.length ?? 0 };
+  traceTurn("request",{attemptId,phase,model:input.route.model,provider:input.route.provider,
+    messages:input.messages, tools:input.tools});
   try { return await call.run(c, fn); }
   catch (err) { status = "fehler"; failure = err; throw err; }
   finally {
@@ -155,6 +158,9 @@ export async function measureModelCall<T>(input: { attemptId?: string; route: { 
       quelle: input.quelle ?? a.quelle, phase, status, eingabe: c.usage?.eingabe ?? null, ausgabe: c.usage?.ausgabe ?? null,
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,
       kontext: { ...context, ...input.textCounts, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };
+    traceTurn("usage",{attemptId,status,input:row.eingabe,output:row.ausgabe,cacheRead:row.cacheLesen,
+      cacheWrite:row.cacheSchreiben,durationMs:row.dauerMs,reportedUsd:c.nachweis?.usage?.cost ?? null,
+      searchFeeMicros:c.nachweis?.search?.feeMicros ?? null,context:row.kontext});
     if (hasUsageTables()) save(import("@workspace/db").then(async ({ db, usageCalls }) => { await db.insert(usageCalls).values(row); }));
     const observe = observations.getStore();
     if (observe) {

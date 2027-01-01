@@ -23,6 +23,7 @@ import { ensureResultReader } from "./result-reader";
 import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
 import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
+import { TurnEfficiency } from "./turn-efficiency";
 import { escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { quickTask } from "./ai/quick-task";
 import { feelTool } from "./emotion-engine";
@@ -38,7 +39,7 @@ import { AgentLoop } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { completionMessages, stoppedAnswer, withoutPseudoCalls } from "./final-history";
+import { readPlanningHint, completionMessages, stoppedAnswer, withoutPseudoCalls } from "./final-history";
 
 /*
  * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only
@@ -165,7 +166,7 @@ export async function runLukasTurn(opts: {
   let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
   opts.signal?.throwIfAborted();
   const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt },
+    { role: "system", content: opts.systemPromptOverride != null || !tools.length ? systemPrompt : systemPrompt + readPlanningHint },
     ...opts.history,
   ];
 
@@ -199,6 +200,7 @@ export async function runLukasTurn(opts: {
   let windowFull = false;
   let finalAnswerReceived = false;
   const steps = new ModelSteps();
+  const efficiency = new TurnEfficiency();
   const source = opts.quelle ?? "sonstige";
   const rounds = agentRounds(loop, async (i) => {
     const { route, difficulty } = steps.next((stuck) => fixedRoute ?? (opts.profil
@@ -208,8 +210,8 @@ export async function runLukasTurn(opts: {
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
-          iteration: i,
-          stuck,
+          iteration: stuck || failedRounds ? i : efficiency.routingRound(i),
+          stuck: stuck || efficiency.stalled,
           quick: quickTask(source, String(opts.conversationId ?? "")),
         })), { fehlrunden: failedRounds, runde: i });
     // Leave budget consciously open — see callOpenAI : for reasoning models
@@ -229,6 +231,7 @@ export async function runLukasTurn(opts: {
       allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route: premium ?? route,
+      handoffForRoute: opts.scopedExecutor ? undefined : (candidate, eligible) => efficiency.forRoute(candidate, eligible),
       tools,
       sharedTools: SHARED_TOOLS,
       messages: convo,
@@ -403,6 +406,7 @@ export async function runLukasTurn(opts: {
     convo.push(...toolMessages);
     const answers = toolMessages.map(message => String(message.content ?? ""));
     const failures = answers.map(text => isFailure(text));
+    if (!opts.scopedExecutor) hints.push(...efficiency.observe(result.route, result.toolCalls, answers, failures));
     hints.push(...failedAttempts.record(result.toolCalls, failures, answers));
     /*
      * Adaptive depth of thought: if a whole lap fails twice in a row, the next model thinks more
@@ -479,6 +483,7 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: loop.roundCount,
         })),
+        terminalEvidence: true,
         messages: completionMessages(convo),
       });
       opts.onModelUsed?.(last.route.provider+":"+last.route.model);

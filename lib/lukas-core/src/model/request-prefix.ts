@@ -41,6 +41,7 @@ export function withLaterTools(space: string, tools: Tool[], input: Item[], shar
   const common = shared.flatMap((name) => tools.filter((tool) => tool.name === name));
   if (common.length) tools = [...common, ...tools.filter((tool) => !shared.includes(tool.name))];
   const names = new Set(tools.map((tool) => tool.name));
+  if (names.size!==tools.length) return {tools,input}; // Do not collapse ambiguous declarations.
   const state = known.get(space);
   const place = input.filter((item) => item.type === "function_call_output").at(-1)?.call_id;
   if (!state) {
@@ -54,6 +55,11 @@ export function withLaterTools(space: string, tools: Tool[], input: Item[], shar
   if (fresh.length) {
     if (place) later.push({ after: place, names: fresh }); else fresh.forEach((name) => first.add(name));
   }
+  // Async discovery can return the same tools in a different order. Reuse
+  // only the first-seen ordering, always with the currently allowed schemas.
+  const live=new Map(tools.map(tool=>[tool.name,tool] as const));
+  const order=new Set([...first,...later.flatMap(group=>group.names)]);
+  tools=Array.from(order, name=>live.get(name)).filter((t):t is Tool=>t!==undefined);
   const appended = new Set<string>(), out: Item[] = [];
   for (const [index, item] of input.entries()) {
     out.push(item);
@@ -112,7 +118,8 @@ export function withoutLaterEffort<T extends { input?: unknown; reasoning?: unkn
 
 const sum = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("base64").slice(0, 12);
 /** A mark for the cache is not part of the text. */
-const plain = (item: Item) => Array.isArray(item.content)
+const plain = (item: Item) => typeof item.content==="string" && item.content && item.role!=="assistant"
+  ? {...item,content:[{type:"input_text",text:item.content}]} : Array.isArray(item.content)
   ? { ...item, content: item.content.map(({ prompt_cache_breakpoint: _mark, ...block }: Record<string, unknown>) => block) } : item;
 
 export type PrefixChange = "first" | "model" | "effort" | "tools" | "instructions" | "history" | "none";

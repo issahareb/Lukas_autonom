@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
+import { jobStorage } from "./ai/result-store";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 import { kindOf, placeOf, QUALITY_FIRST, ranked, refused, remember, restingAfter, rests, type SearchAge, type SearchKind, type SearchPlace, type WayName } from "./search-choice";
@@ -9,7 +10,14 @@ export type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
 const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 function format(results: SearchResult[], observe?: ObserveWeb) {
-  const output = results.map((r,i) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
+  const seen = new Set<string>();
+  const unique = results.map((r,i) => ({r,i})).filter(({r}) => {
+    const key = JSON.stringify([r.url, r.title, r.snippet]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const output = unique.map(({r,i}) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
   for (const result of results) observe?.({ kind: "listing", url: result.url });
   return output;
 }
@@ -129,16 +137,44 @@ type Way = { name: WayName; paid: boolean; run: () => Promise<Hits> };
 type Failure = { status?: number; unsure?: boolean; retryAfter?: string };
 const TITLES: Record<WayName, string> = { brave: "Brave", openai: "OpenAI", claude: "Claude", duckduckgo: "DuckDuckGo", browser: "Browser" };
 export const BRAVE_MICROS = 5_000;
-const running = new Map<string, Promise<Found>>();
+type Flight = Map<string, Promise<Found>>;
+const pendingSearches = jobStorage((): Flight => new Map());
+// Outside a job, only callers sharing the same provider objects and explicit
+// turn may join. Never retain credentials or reuse settled results.
+const direct = new WeakMap<ProviderWay[], Flight>();
+const providerIds = new WeakMap<ProviderWay["search"], number>();
+let providerSequence = 0;
+function providerId(provider: ProviderWay) {
+  let id = providerIds.get(provider.search);
+  if (!id) { id = ++providerSequence; providerIds.set(provider.search, id); }
+  return [provider.name, id];
+}
 
 export async function webSearch(query: string, observe?: ObserveWeb, options: SearchOptions = {}): Promise<string> {
-  if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
-  const q = query.slice(0,1000), { turn, kind, age, thorough } = options;
-  const key = turn && [turn, kind, age, !!thorough, q.toLowerCase().replace(/\s+/g, " ").trim()].join("\n");
-  let search = key ? running.get(key) : undefined;
+  const q = query.trim().slice(0,1000);
+  if (!q) return localizedCopy.webSearchSearchRequestMissing;
+  const { turn, kind, age, thorough, providers, signal, spent, braveKey } = options;
+  signal?.throwIfAborted();
+  // readWebOnce owns requests with a signal. It can invalidate them on a write.
+  let running: Flight | undefined;
+  if (turn && !signal && !spent && typeof braveKey !== "string") {
+    running = pendingSearches();
+    if (!running && providers) {
+      running = direct.get(providers) ?? new Map<string, Promise<Found>>();
+      direct.set(providers, running);
+    }
+  }
+  const key = running && JSON.stringify([turn, kind, age, !!thorough, braveKey === null,
+    providers?.map(providerId), placeOf(q, options.message, options.country), q.toLowerCase().replace(/\s+/g," ")]);
+  let search = key ? running?.get(key) : undefined;
   if (!search) {
     search = findOnWeb(q, options);
-    if (key) { running.set(key, search); void search.catch(() => undefined).finally(() => running.delete(key)); }
+    if (key && running) {
+      const flights = running;
+      flights.set(key, search);
+      const release = () => { if (flights.get(key) === search) flights.delete(key); };
+      void search.then(release, release);
+    }
   }
   const found = await search;
   return found.results ? (found.head ?? "") + format(found.results, observe) : found.problem!;

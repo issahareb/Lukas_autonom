@@ -69,6 +69,42 @@ export function numeric(m){
       assert.ok(spend<=c.ceiling);
     }
   }
+  // A 60/30/10 mix over 31 days. Recompute the room before each
+  // reservation. Equal peers include each other's existing withdrawals.
+  for(const customers of [10,100,1000,10000]){
+    const peers=customers/10, light=6*peers, regular=3*peers;
+    let own=0;
+    for(let day=1;day<=31;day++){
+      const progress=(day-1)/31, floor=5400000;
+      const low=Math.floor(2000000*day/31), normal=Math.floor(6000000*day/31);
+      const due=Math.floor(33110000*day/31)-own;
+      const kept=light*(floor-low)+regular*Math.max(0,floor-normal)+peers*Math.max(0,floor-own);
+      const elapsed=Math.floor(floor*progress);
+      const releasable=light*Math.max(0,Math.min(Math.floor(elapsed/2),elapsed-low));
+      const c=m.limits(customers,0,1,0,light*low+regular*normal+peers*own);
+      const shared=peers*Math.max(0,own-floor);
+      const row={customers,progress,own,kept,peers,shared,releasable,floor_amount:floor,
+        risk:0,debt:0,member:true,exits:0};
+      const basic=m.fairRoom(c,customers,progress,own,kept-Math.max(0,floor-own),true);
+      basic.room=m.sharedRoom(basic.room,own,floor,c.remaining,kept,peers,shared);
+      const quote=m.flexibleRoom(c,m.distributeIdle(c,basic,row),row);
+      assert.ok(quote.room>=due);
+      assert.ok(7000000+quote.extra>=own+due);
+      assert.ok(c.remaining>=peers*due+kept-releasable-peers*Math.max(0,floor-own));
+      own+=due;
+    }
+    assert.equal(own,33110000);
+  }
+  const flex=m.limits(10,0,1,0,62000000);
+  const old={room:0,extra:0};
+  const row={customers:10,progress:.95,own:32000000,kept:20400000,peers:1,shared:26600000,
+    releasable:15390000,floor_amount:5400000,risk:0,debt:0,member:true,exits:0};
+  for(const change of [{debt:1},{risk:1},{exits:1},{member:false},{customers:1},
+    {progress:NaN},{progress:1},{progress:0},{releasable:0}])
+    assert.equal(m.flexibleRoom(flex,old,{...row,...change}).room,0);
+  assert.equal(m.flexibleRoom(flex,old,row).room,2560000);
+  assert.equal(m.flexibleRoom({...flex,remaining:5010000},old,row).room,0);
+  assert.equal(m.flexibleRoom(flex,old,{...row,peers:2}).room,0);
   const paid={environment:"Production",inAppOwnershipType:"PURCHASED",price:4990,
     currency:"EUR",purchaseDate:1000,expiresDate:3000,signedDate:1000,transactionId:"101"};
   assert.equal(m.paidPeriod({...paid,gracePeriodExpiresDate:9000}).until.getTime(),3000);

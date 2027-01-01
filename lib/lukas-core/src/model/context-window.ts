@@ -109,6 +109,7 @@ export function fitContextWithStats(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   factor = 1,
   waiting = 0,
+  interleaved = false,
 ): { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; weggelassen: number } {
   const { grenze, gesamt: totalValue } = contextLimit(messages, factor);
   const limit = totalValue ? grenze : grenze + waiting;
@@ -166,6 +167,19 @@ export function fitContextWithStats(
   };
 
   logger.info({ verlaufCost: historyCost, systemCost, grenze: limit, gesamt: totalValue, dropped, kept: kept.length }, "Lukas context window packed");
+  if (interleaved) {
+    // Drop the exact same non-system prefix. Moving new progress or safety
+    // instructions above old tool calls would rewrite the entire cache and
+    // change which step those instructions describe.
+    const packed:typeof messages=[];
+    let left=dropped;
+    for(const message of messages) {
+      if(left && message.role!=="system") {
+        if(--left===0) packed.push(archiveHint);
+      } else packed.push(message);
+    }
+    return {messages:packed,weggelassen:dropped};
+  }
   return { messages: [...systemMessages, archiveHint, ...kept], weggelassen: dropped };
 }
 

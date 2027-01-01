@@ -4,7 +4,9 @@ import { modelModelRouterMessages as localizedCopy } from "../locales/de.ts";
 import { logger } from "../logger";
 import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode";
 import { modelChoiceNow } from "./model-selection";
-import { autoChoiceNow } from "./auto-selection";
+import { reviewedRoutine } from "./routine-routing";
+import { preferred } from "./reviewed-routing";
+import { autoChoiceNow, tier } from "./auto-selection";
 import { taskDemand, type TaskDemand } from "./task-demand";
 import { fastServerRoutes } from "./fast-servers";
 import { checkRoute } from "./route-policy";
@@ -19,6 +21,7 @@ export type ModelRoute = {
   context?: number;
   /** Who answers if this route does not: the next own server, then the model that would have answered without one. */
   backup?: ModelRoute[];
+  reviewedText?: boolean;
 };
 export type RouteInput = {
   userText: string;
@@ -187,6 +190,30 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   const reason: string = visual ? "Bild/Video/PDF im aktuellen Kontext"
     : localizedCopy.demandReason(demand.kind) + ` (${demand.points})`;
   let route = resolve(configured(profile, reason));
+  if (process.env.LUKAS_REVIEWED_ROUTES && !visual && !input.stuck && !route.base && !route.backup &&
+      ["automatisch","standard"].includes(profileField(profile).quelle) &&
+      !nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + profile.toUpperCase()]) &&
+      !modelChoiceNow().haupt && !nonEmpty(process.env.LUKAS_CORE_MODEL)) {
+    const choices = [route,...fallbackRoutes(route)];
+    const ranked = preferred(choices,demand.kind,(a,b)=>tier(a)===tier(b) && tier(a)!=="mittel");
+    if (ranked !== choices) {
+      // Preserve the usual primary as the first recovery option without
+      // recursively reintroducing the new primary through its fallbacks.
+      route = {...ranked[0]!, reason:reason+" (reviewed)", backup:ranked.slice(1).map(r=>({...r,backup:[]}))};
+    }
+  }
+  // Opt-in first-turn writing only. Preserve manual routing and bypass the
+  // shortcut for tool continuations, actions, attachments and escalation.
+  if(process.env.LUKAS_ROUTINE_REVIEWS && profile==="general" && demand.kind==="text" &&
+      input.quick?.category==="chat" && !input.stuck && !input.hasAttachments && !kinds.length &&
+      !input.usedTools?.length && (input.iteration??0)<=1 && !isTaskContinuation(input.userText) &&
+      !route.base && !route.backup && !modelChoiceNow().haupt && !nonEmpty(process.env.LUKAS_CORE_MODEL) &&
+      !nonEmpty(process.env.LUKAS_MODEL_FALLBACK_GENERAL) &&
+      ["automatisch","standard"].includes(profileField(profile).quelle) &&
+      canTakeOver(route,input.quick.category)) {
+    const local=fastServerRoutes({lookup:false,...input.quick,reason});
+    route=reviewedRoutine(route,local,demand.kind)??route;
+  }
   // Own servers take small tasks unless somebody set a model for exactly this slot.
   if (profile === "fast" && input.quick && !["variable", "dashboard"].includes(profileField("fast").quelle)) {
     const [first, next] = fastServerRoutes({ lookup: demand.kind !== "chat", ...input.quick, reason });

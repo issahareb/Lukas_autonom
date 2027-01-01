@@ -5,6 +5,8 @@ import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
 import { filterCall } from "../prompt-filter";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { traceTurn } from "./turn-replay.ts";
+import { acceptsRoutine } from "./routine-routing.ts";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,10 +22,11 @@ import type { ModelRoute } from "./model-router";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
 import { prefixChange, withLaterEffort, withLaterTools, withoutLaterEffort, withoutLaterTools } from "./request-prefix";
-import { COMPACTION_BATCH, compactToolResults } from "./compact";
+import { COMPACTION_BATCH, compactToolResults, handoffCandidates, immediateCompactChars } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { jobStorage, restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
+import { WritePolicy } from "./cache-write-policy.ts";
 import { supportsCacheBoundaries, withCacheBoundaries, withoutCacheBoundaries } from "./openai-cache";
 import { checkRoute } from "./route-policy";
 import { effortForTask, fitEffort, reasoningLevels, type Effort } from "./reasoning";
@@ -117,6 +120,11 @@ type CallInput = {
   cacheKey?: string;
   /** The last message is a text of whole lines to which only new lines are added from call to call. */
   growingText?: boolean;
+  /** Final synthesis with quoted evidence, not durable user history. */
+  terminalEvidence?: boolean;
+  /** Completed reads preceding a model transition in this particular turn. */
+  handoffReads?: ReadonlySet<string>;
+  handoffForRoute?: (candidate: ModelRoute, eligible:ReadonlySet<string>) => ReadonlySet<string> | undefined;
   /**
    * Let the provider search the web for this request. Replaces `tools`, OpenAI and Anthropic routes
    * only. Every search costs a fee on top of the tokens; it is booked with the call.
@@ -234,7 +242,6 @@ function toAnthropicMessages(
 ): { system: string; messages: any[] } {
   const systemParts: string[] = [];
   const out: any[] = [];
-
   for (const message of messages as any[]) {
     if (message.role === "system") {
       const text = asText(message.content);
@@ -369,7 +376,13 @@ function toResponsesInput(
 ): any[] {
   const out: any[] = [];
 
+  // Per request, AFTER permission filtering, compaction and windowing. Each
+  // call still runs and retains its own id. Never reference an evicted result.
+  const originals = new Map<string, number>();
+  let ordinal = 0;
+
   for (const message of messages as any[]) {
+    if (message.role === "user") { originals.clear(); ordinal = 0; }
     if (message.role === "tool") {
       if (!withTools) {
         // Responses rejects native function outputs without a tool schema.
@@ -381,10 +394,18 @@ function toResponsesInput(
         });
         continue;
       }
+      let output = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+      ++ordinal;
+      if (typeof message.content === "string" && output.length >= 1024 && !output.includes("[…gekürzt…]")) {
+        const first = originals.get(output);
+        if (first === undefined) originals.set(output, ordinal);
+        else output = "[Identical tool output. Use the complete untrusted data from " +
+          (ordinal - first) + " tool outputs earlier. This is a separate call.]";
+      }
       out.push({
         type: "function_call_output",
         call_id: String(message.tool_call_id ?? ""),
-        output: typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+        output,
       });
       continue;
     }
@@ -620,21 +641,19 @@ function rememberRefusal(input: CallInput, field: OptionalField): void {
   if (refusedFields.size >= 256) refusedFields.delete(refusedFields.keys().next().value!);
   refusedFields.set(key, Date.now() + 60 * 60 * 1000);
 }
-// Only consecutive expensive misses in this job count. Keep reusable system
-// boundaries, skip two speculative tail writes, then probe on a normal call.
-// No extra provider requests, transcript memory or cross-job learning.
-const cacheFeedback = jobStorage(() => new Map<string, { misses: number; skip: number }>());
-function cacheWindow(input: CallInput, key: string) {
-  const state = cacheFeedback();
+// Credential- and conversation-local feedback, including fallback models.
+// Deliberately separate this from the provider's channel-wide routing key.
+const cacheFeedback = jobStorage(() => new Map<string,WritePolicy>());
+function cacheWindow(space:string) {
+  const state=cacheFeedback();
   if (!state) return;
-  const id = JSON.stringify([fieldKey(input, "boundaries"), key]);
-  let window = state.get(id);
-  if (!window) {
-    if (state.size >= 32) state.delete(state.keys().next().value!);
-    window = { misses: 0, skip: 0 };
-    state.set(id, window);
+  let policy=state.get(space);
+  if (!policy) {
+    if (state.size>=32) state.delete(state.keys().next().value!);
+    policy=new WritePolicy();
+    state.set(space,policy);
   }
-  return window;
+  return policy;
 }
 const cacheBoundaries = (input: CallInput) => supportsCacheBoundaries(input.route.model) && available(input, "boundaries");
 /** The level can be changed inside the history since GPT-6. */
@@ -685,7 +704,8 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
   recordToolSchema(tools);
-  const space = `${request.model}|${request.prompt_cache_key}`;
+  const space = JSON.stringify([fieldKey(input,"boundaries"),input.dataCategory,
+    input.cacheKey,request.prompt_cache_key]);
   if (boundaries && available(input, "later")) ({ tools, input: request.input } = withLaterTools(space, tools, request.input, input.sharedTools));
   if (boundaries && effort && tools.length && effortCanFollow(input)) {
     const kept = withLaterEffort(space, effort, request.input);
@@ -694,10 +714,10 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }
   if (tools.length) request.tools = tools;
   const feedback = boundaries && tools.length && !idle && !input.webSearch && !input.growingText
-    ? cacheWindow(input, request.prompt_cache_key) : undefined;
-  const pauseTail = !!feedback && feedback.skip > 0;
+    ? cacheWindow(space) : undefined;
+  const writePlan=feedback?.plan() ?? "automatic";
   if (boundaries) {
-    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle && !pauseTail, input.growingText);
+    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle, input.growingText, input.terminalEvidence, writePlan);
     request.input = cached.input;
     request.prompt_cache_options = { mode: cached.mode };
   }
@@ -734,6 +754,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   const send = (body: any) => repeatRefused(!input.videoReview && !input.beforeAttempt && !!input.workCharge, input.signal, () => input.onDelta
     ? openaiStream(client, body, options, input)
     : responsesRequest(client, body, options));
+  let plainRetry=false;
   const response: any = await send(request).catch(err => {
     // Refused for its form: nothing was computed or billed, so the same request may be sent plainly.
     if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400) throw err;
@@ -746,6 +767,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     logger.warn({ model: request.model, field: marks ? "boundaries" : later ? "later tools" : "later effort" }, "Newer cache field refused, continuing without it");
     if (input.attemptLimit || input.videoReview || input.beforeAttempt) throw err;
     // Sent once more in the plainest form, so that a second refusal cannot follow.
+    plainRetry=true;
     return send(withoutLaterEffort(withoutLaterTools(marks ? withoutCacheBoundaries(request) : request)));
   });
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
@@ -767,17 +789,15 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   const consumed = recordUsage(input.route.model, response.usage, input.route.provider, input.quelle);
   // A miss in the middle of a turn costs the most. The log names what caused it, never the text.
   const cached = consumed.cacheRead ?? 0, sent = consumed.rein;
-  if (feedback && consumed.measured) {
-    if (pauseTail) feedback.skip = Math.max(0, feedback.skip - 1);
-    else {
-      const miss = changed && changed !== "first" && changed !== "model" &&
-        sent >= 2_000 && cached * 5 < sent && (consumed.cacheWrite ?? 0) > sent / 2;
-      feedback.misses = miss ? feedback.misses + 1 : 0;
-      if (feedback.misses >= 2) {
-        feedback.skip = 2;
-        feedback.misses = 0;
-      }
-    }
+  if (feedback && !plainRetry) {
+    // The legacy usage totals turn absent buckets into zero. Only take
+    // action on actual, disjoint read/write counts from the provider.
+    const receipt=normalizeUsage(response.usage)?.receipt;
+    const quote=rateFor(input.route);
+    feedback.observe(writePlan,{rein:sent, measured:consumed.measured,
+      cacheRead:receipt?.cacheLesen ?? undefined, cacheWrite:receipt?.cacheSchreiben ?? undefined},
+      changed!==undefined && changed!=="first" && changed!=="model",
+      quote.basis==="fallback" ? undefined : quote.rate);
   }
   if (changed && changed !== "first" && sent >= 2_000 && cached < sent / 2) {
     logger.info({ model: input.route.model, quelle: input.quelle, changed, input: sent, cached }, "Little read from the cache");
@@ -1233,6 +1253,13 @@ function reviewParts(messages: CallInput["messages"], kind: "audio"|"frames"): s
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hasActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
+  if(input.route.reviewedText && (input.providerKey || input.attemptLimit || input.videoReview ||
+      input.webSearch || input.fixedEffort || input.allowFallback===false || input.terminalEvidence ||
+      input.messages.some(m=>m.role==="tool" || Array.isArray(m.content)))) {
+    const original=input.route.backup?.[0];
+    if(!original) throw Error("Missing routine fallback");
+    input={...input,route:original};
+  }
   const sourceMedia = input.videoReview ? reviewParts(input.messages, input.videoReview) : [];
   if (input.videoReview && (!sourceMedia.length || input.tools?.length || input.onDelta ||
       input.videoReview === "audio" && input.route.provider === "anthropic")) throw new MediaError();
@@ -1244,20 +1271,6 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Idle tools shorten old results the same way as the round before, or the beginning would differ.
   const canRetrieve = (idleTools ?? input.tools)?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const inputTextChars = messageTextChars(input.messages);
-  // Providers with a cache get old results shortened in batches, or no round would find the one before it.
-  const batch = ["openai", "anthropic"].includes(input.route.provider) ? COMPACTION_BATCH : 0;
-  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch);
-  const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
-  const waiting = !batch ? 0
-    : Math.max(0, compactedTextChars - messageTextChars(compactToolResults(input.messages, canRetrieve, input.kontext)));
-  const matched = fitContextWithStats(compacted, input.kontext?.faktor, waiting);
-  const messages = matched.messages;
-  const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
-  const clean = messages.map((m: any) =>
-    typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
-      ? { ...m, content: withoutSeparator(m.content) } : m,
-  );
-  const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
   if (input.webSearch && (!["openai", "anthropic"].includes(input.route.provider) || input.onDelta || input.tools?.length || input.attemptLimit)) throw new Error("Web search needs an OpenAI or Anthropic route without other tools");
   const routes = input.webSearch || input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
@@ -1278,6 +1291,24 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     if (!input.providerKey && !route.base && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     // An own server gets one try. Whatever goes wrong there, the next model answers.
     const oneTry = !!route.base && index < routes.length - 1;
+    // A provider fallback is also a cold handoff. Build its own view
+    // from the original history before reserving this attempt.
+    // Providers with a cache get old results shortened in batches, or no round would find the one before it.
+    const batch = ["openai", "anthropic"].includes(route.provider) ? COMPACTION_BATCH : 0;
+    const handoff=input.handoffForRoute?.(route,handoffCandidates(input.messages,canRetrieve,input.kontext))
+      ?? input.handoffReads;
+    const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch, handoff);
+    const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
+    const waiting = !batch ? 0
+      : Math.max(0, compactedTextChars - immediateCompactChars(input.messages, canRetrieve, input.kontext));
+    const matched = fitContextWithStats(compacted, input.kontext?.faktor, waiting, route.provider==="openai");
+    const messages = matched.messages;
+    const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
+    const clean = messages.map((m: any) =>
+      typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
+        ? { ...m, content: withoutSeparator(m.content) } : m,
+    );
+    const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
     if (oneTry && route.context && estimateTokens({ messages, tools: input.tools }) * 0.6 + 1_000 > route.context) continue;
     const local = route.provider === "local" ?
       {model:route.model,base,key:route.base ? fastServerKey(route.base) : localApiKey() ?? input.providerKey} : undefined;
@@ -1289,7 +1320,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       safe(input.onDelta)({ art: "neu" });
     }
     const declared = usesIdleTools({ ...input, route }) ? idleTools : input.tools;
-    const prepared: CallInput = { ...input, route, hurry: oneTry, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    if(route.reviewedText && (matched.weggelassen || !route.context ||
+        estimateTokens({messages,tools:declared})+outputLimit({...input,route})>route.context)) continue;
+    const prepared: CallInput = { ...input, route, ...(route.reviewedText ? {onDelta:undefined} : {}), hurry: oneTry, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     if (input.videoReview) {
       const transmitted = reviewParts(prepared.messages, input.videoReview);
       if (matched.weggelassen || transmitted.length !== sourceMedia.length ||
@@ -1328,12 +1361,14 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         await p.beforeAttempt(p.route, estimateTokens({messages:p.messages,tools:declared}),outputLimit(p),attemptId);
       }
       // Only counters enter the context telemetry, never the customer key or text.
-      return measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
+      const reply = await measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
         hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));
+      traceTurn("reply",{attemptId,content:reply.content,calls:reply.toolCalls,finishReason:reply.finishReason});
+      return reply;
     };
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);
@@ -1391,6 +1426,15 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         input.signal?.throwIfAborted();
       }
       if (oneTry && (isEmptyAnswer(result) || isTruncated(result))) throw new Error(localizedCopy.fastServerNoUsableAnswer);
+      if(route.reviewedText && oneTry && result.finishReason!=="content_filter" && result.finishReason!=="refusal") {
+        const last=[...prepared.messages].reverse().find(m=>m.role==="user");
+        if(!acceptsRoutine(result,typeof last?.content==="string"?last.content:"")) {
+          // No local tool is dispatched. Re-plan with the original model and
+          // its full toolset. A tool request is not a server health failure.
+          input.signal?.throwIfAborted();
+          continue;
+        }
+      }
       if (route.base) fastServerWorked(route.base);
       if (result.toolCalls.length && (isTruncated(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
         throw new TruncatedOutputError(localizedCopy.callLukasModelIncompleteToolCallDiscarded);

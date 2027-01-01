@@ -13,6 +13,9 @@
  */
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
+import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
+import { preferred } from "@workspace/lukas-core/model/reviewed-routing";
+import { tier } from "@workspace/lukas-core/model/auto-selection";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
@@ -295,7 +298,7 @@ export class Chats {
     const offer = (one: Way) => !verifying && one.pot === "strong" && helped ? withHelpers(offeredDirect) : offeredDirect;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
     let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
-    const best = !verifying && !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    const best = !verifying && !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual(), demand.kind) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
@@ -347,11 +350,13 @@ export class Chats {
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };
     const correctionPending = () => turn.added?.some(item => item.priority) ?? false;
+    const readStrategy = new ReadStrategy();
     const hear = async () => {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
         const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
         if (!saved) return;
         messages.push({ role: "user", content: more });
+        readStrategy.reset();
         tools.hear(more);
         send({ hinzugefuegt: { key, messageId: saved.id } });
       }
@@ -441,6 +446,7 @@ export class Chats {
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
         messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        const evidence:string[] = [], failedReads:boolean[] = [];
         for (const call of result.toolCalls) {
           const started = Date.now();
           // The exact external payload belongs on the decision card only.
@@ -474,7 +480,10 @@ export class Chats {
           const step: Step = { tool: call.name, input:stepInput, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           show(step);
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
+          evidence.push(outcome.text);
+          failedReads.push(!outcome.ok);
         }
+        messages.push(...readStrategy.observe(result.toolCalls,evidence,failedReads));
       }
     } catch (error) {
       // Half a result of a job is no result.
@@ -512,6 +521,7 @@ export class Chats {
    * It is paid from the part of the small model, which the strong ones cannot take.
    */
   private async errand(turn: Turn, way: Way, context: Messages, tools: Toolbox, show: (step: Step) => void, send: (event: ChatEvent) => void): Promise<string | undefined> {
+    const strategy = new ReadStrategy();
     const { signal } = turn.controller, messages = [...context];
     try {
       for (let round = 1; ; round++) {
@@ -524,16 +534,19 @@ export class Chats {
         }), () => written);
         if (!result.toolCalls.length || last) return reported(result.content.trim());
         messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        const failed = new Set<string>();
         const done = await together(result.toolCalls.map(async (call) => {
           const started = Date.now(), input = call.arguments.slice(0, 2000);
           send({ tool: call.name, input });
           // Only what was offered: a page must not talk a helper into anything else.
           const outcome = HELPER_TOOLS.some((tool) => tool.type === "function" && tool.function.name === call.name) ? await tools.run(call.name, toolArguments(call.arguments), signal) : { ok: false, text: "Unknown tool" } as ToolResult;
+          if (!outcome.ok) failed.add(call.id);
           turn.micros += outcome.micros ?? 0;
           show({ tool: call.name, input, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started });
           return { role: "tool" as const, tool_call_id: call.id, content: outcome.text };
         }));
         messages.push(...done);
+        messages.push(...strategy.observe(result.toolCalls,done.map(x=>x.content),result.toolCalls.map(call=>failed.has(call.id))));
       }
     } catch (error) {
       if (signal.aborted || error instanceof Halted) throw error;
@@ -592,8 +605,9 @@ export class Chats {
   }
 
   /** The first connected premium model. The normal choice takes over when it does not answer. */
-  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute): ModelRoute {
-    const [first, ...others] = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
+  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute, task: string): ModelRoute {
+    const eligible = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
+    const [first,...others] = preferred(eligible,task,(a,b)=>tier(a)==="premium" && tier(b)==="premium");
     return first ? { ...first, backup: [...others, usual] } : usual;
   }
 

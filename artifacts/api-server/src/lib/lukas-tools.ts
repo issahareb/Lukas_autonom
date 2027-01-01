@@ -31,7 +31,7 @@ import { checkPolicy, setMcpRiskTiers, policyHint, markExternalContent, riskFor 
 import { emergencyStopActive, emergencyStopNotice } from "./emergency-stop-state";
 import { needsActionLedger, withActionLedger } from "./action-ledger";
 import { type BrowserGuard } from "./browser-plan";
-import { canCacheRead, readOnce, invalidateReads } from "./read-cache";
+import { canCacheRead, readOnce, readWebOnce, invalidateReads } from "./read-cache";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { browserServiceConfigured } from "./browser-service";
 import { recordGoalWork, goalSummary, summaryLine } from "./goal-summary";
@@ -228,6 +228,8 @@ export async function executeLukasTool(
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
+  if (readOnly && (name === "web_search" || name === "fetch_url" || name === "browse_page") && canCacheRead(name))
+    return readWebOnce(name, input, observeWeb => runToolImplementation(name, input, { ...ctx, observeWeb }), ctx.observeWeb, ctx.signal);
   if (readOnly && canCacheRead(name) && !(ctx.lease && name==="firmenwissen_lesen"))
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) invalidateReads();
@@ -288,7 +290,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return setupSkill(input,ctx.conversationId!,ctx.signal);
     }
     case "lies_ergebnis": {
-      const { readResultSlice } = await import("./ai/result-store");
+      const { readResultSlice, searchResult } = await import("./ai/result-store");
+      if(input.suchbegriffe!==undefined) {
+        const scope=ctx.conversationId && process.env.LUKAS_ISOLATED_WORKSPACE!=="workspace"
+          ? "chat/"+String(ctx.conversationId) : "";
+        return searchResult(input.ref,input.suchbegriffe,input.offset,scope);
+      }
       return readResultSlice(input.ref, input.offset, input.laenge);
     }
     case "plane_dauerauftrag": {

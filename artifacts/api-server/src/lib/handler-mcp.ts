@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { discoverTogether } from "./read-cache";
 import type { ToolContext } from "./lukas-tools";
 import { recordToolSearch } from "./usage-job";
 import { workspaceFeedback } from "./workspace-tools";
@@ -19,7 +20,13 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
 
   switch (name) {
     case "mcp_find_tool": {
-      const result = await mcpFindTool(typeof input.query === "string" ? input.query : "");
+      const query = typeof input.query === "string" ? input.query : "";
+      const exact=input.exactTools;
+      if(exact!==undefined && (query.trim() || !Array.isArray(exact) || !exact.length || exact.length>8 ||
+          exact.some(id=>typeof id!=="string" || id.length>200 || !/^mcp__[\w-]+__[\w-]+$/.test(id))))
+        return "Fehler: Bis zu acht vollständige MCP-Namen ohne weitere Suchanfrage angeben.";
+      const names=Array.isArray(exact) ? [...new Set<string>(exact)] : undefined;
+      const result = await discoverTogether(JSON.stringify([query,names]), ctx.signal, () => mcpFindTool(query,names));
       recordToolSearch(result.startsWith("{"));
       return result;
     }
