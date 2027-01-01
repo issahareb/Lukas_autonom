@@ -99,6 +99,7 @@ final class AppState {
     /// How far a finger has pulled it in, from 0 to 1. Nothing while no finger does.
     var chatsPull: Double?
     var showsTools = false
+    var showsSuggestions = false
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
@@ -374,6 +375,7 @@ final class AppState {
         signIn = nil
         tab = .chat
         showsChats = false
+        showsSuggestions = false
         chatsPull = nil
     }
 
@@ -653,6 +655,7 @@ final class AppState {
     func lockIfNeeded() {
         guard locksWithFaceID, service != nil else { return }
         AnswerReader.shared.stop()
+        showsSuggestions = false
         isLocked = true
         asksToUnlock = true
     }

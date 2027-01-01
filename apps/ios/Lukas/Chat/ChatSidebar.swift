@@ -147,7 +147,7 @@ private struct SidebarContent: View {
             Button { app.newChat(); close() } label: {
                 Image(systemName: "square.and.pencil").font(.title3.weight(.medium))
                     .foregroundStyle(.black).frame(width: 54, height: 54)
-                    .background(BentoPalette.orange, in: .circle).contentShape(.circle)
+                    .background(Color.glow, in: .circle).contentShape(.circle)
             }
             .accessibilityLabel(t("New chat", "Neuer Chat")).accessibilityIdentifier("new-chat")
         }
@@ -206,12 +206,12 @@ private struct SidebarContent: View {
                     .foregroundStyle(isOpen ? Color.black : Color.ink)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if row.pinned == true {
-                    Image(systemName: "pin.fill").foregroundStyle(BentoPalette.orange).accessibilityHidden(true)
+                    Image(systemName: "pin.fill").foregroundStyle(Color.glowText).accessibilityHidden(true)
                 }
                 if row.isRunning { WorkingDot().padding(.trailing, 5) } else if row.isUnread { NewDot().padding(.trailing, 4) }
             }
             .padding(.horizontal, 16).frame(minHeight: 54)
-            .background(isOpen ? BentoPalette.lilac : Color.card, in: .rect(cornerRadius: 16, style: .continuous))
+            .background(isOpen ? Color.glowSoft : Color.card, in: .rect(cornerRadius: 16, style: .continuous))
             .contentShape(.rect)
         }
         .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 3, trailing: 14)).listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -234,8 +234,8 @@ private struct SidebarContent: View {
                 if let name = app.account?.name, !name.isEmpty, !name.contains("@") {
                     Text(name.split(whereSeparator: { $0.isWhitespace }).prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased())
                         .font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
-                        .foregroundStyle(.black).frame(width: 44, height: 44)
-                        .background(BentoPalette.lilac, in: .circle).accessibilityHidden(true)
+                        .foregroundStyle(.ink).frame(width: 44, height: 44)
+                        .background(Color.glowSoft, in: .circle).accessibilityHidden(true)
                 } else {
                     Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
                         .frame(width: 32, height: 32).padding(5).background(Color.sunken, in: .circle)

@@ -178,10 +178,6 @@ struct Composer: View {
         addMenu = .closed
         guard !addUnavailable, app.chat === chat else { return }
         switch choice {
-        case .homeVoice:
-            guard bento, talks, chat.draft.isEmpty, chat.about == nil else { return }
-            hasFocus = false
-            startVoice()
         case .voice: hasFocus = false; spokenChat = true
         case .scan: scansPages = true
         case .photos: picksPhotos = true
@@ -221,7 +217,7 @@ struct Composer: View {
     private var send: some View {
         Button(action: press) {
             Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(darkBar ? BentoPalette.orange : (stops ? Color.onAction : Color.onGlow)).frame(width: 40, height: 40)
+                .foregroundStyle(darkBar ? Color.glow : (stops ? Color.onAction : Color.onGlow)).frame(width: 40, height: 40)
                 .background(darkBar ? Color.clear : (stops ? Color.action : Color.glow), in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
@@ -395,7 +391,7 @@ private struct CommandList: View {
 }
 
 enum ComposerMenu: Equatable {
-    case closed, open, camera, photos, files, scan, voice, google, workspace, homeVoice
+    case closed, open, camera, photos, files, scan, voice, google, workspace
 }
 
 private struct AddButtonBounds: PreferenceKey {

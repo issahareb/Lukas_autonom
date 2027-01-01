@@ -5,8 +5,7 @@ import QuickLook
 import SwiftUI
 
 enum BentoPalette {
-    static let orange = Color(red: 1, green: 0.36, blue: 0.06)
-    static let lilac = Color(red: 0.81, green: 0.77, blue: 1)
+    static let stone = Color(red: 0.91, green: 0.89, blue: 0.85)
     static let carbon = Color(red: 0.075, green: 0.075, blue: 0.085)
 }
 
@@ -32,20 +31,12 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
-                if let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
+                if app.chat?.showsBento != true, let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
                     ToolbarItem(placement: .topBarTrailing) {
                         WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
                     }
                 }
-                if app.chat?.showsBento == true {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.showsTools = true } label: {
-                            Image(systemName: "square.grid.2x2")
-                        }
-                        .accessibilityLabel(t("Tools", "Werkzeuge"))
-                        .accessibilityIdentifier("tab-tools")
-                    }
-                }
+
             }
         }
         // An answer counts as read only while somebody can see it.
@@ -158,7 +149,7 @@ struct ConversationView: View {
         }
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom(works: chat.isBusy, showsTabs: !isEmpty) {
+        .floatingBottom(works: chat.isBusy) {
             Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, bento: isEmpty, open: open)
         }
         .modifier(ComposerMenuLayer(menu: $addMenu))
@@ -328,60 +319,30 @@ private struct GuestEnd: View {
 
 private struct BentoCount: View {
     let title: String
-    let count: Int?
+    let count: Int
+    let symbol: String
     let dark: Bool
     let height: CGFloat
 
-    private var number: String {
-        guard let count else { return "–" }
-        return count < 10 ? "0\(count)" : String(count)
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            emblem.frame(maxWidth: .infinity, alignment: .trailing).accessibilityHidden(true)
-            Spacer(minLength: 0)
-            Text(number).font(.system(size: height * 0.32, weight: .bold)).tracking(-2)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(String(count)).font(.system(size: height * 0.39, weight: .bold))
                 .monospacedDigit().contentTransition(.numericText())
                 .lineLimit(1).minimumScaleFactor(0.5)
-            Text(title).font(.headline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.65)
+            Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, minHeight: height - 26, alignment: .bottomLeading)
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: symbol).font(.title3).accessibilityHidden(true)
         }
         .foregroundStyle(dark ? Color.white : .black)
-        .padding(.horizontal, 17).padding(.vertical, 14)
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .background(dark ? BentoPalette.carbon : BentoPalette.lilac,
-                    in: .rect(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 15).padding(.vertical, 13)
+        .background(dark ? BentoPalette.carbon : BentoPalette.stone,
+                    in: .rect(cornerRadius: 22, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.gray.opacity(0.18), lineWidth: 1) }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(count.map { String($0) } ?? t("Unavailable", "Nicht verfügbar"))
-    }
-
-    @ViewBuilder private var emblem: some View {
-        let size = height * 0.29
-        if dark {
-            Image(systemName: "seal.fill")
-                .font(.system(size: size))
-                .foregroundStyle(LinearGradient(colors: [.white, .gray, .white, .gray],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay {
-                    Image(systemName: "checkmark").font(.system(size: size * 0.42, weight: .black))
-                        .foregroundStyle(BentoPalette.carbon)
-                }
-                .rotationEffect(.degrees(11))
-        } else {
-            ZStack {
-                ForEach(0..<3) { layer in
-                    Image(systemName: "tray.fill").font(.system(size: size * 0.72))
-                        .foregroundStyle(LinearGradient(colors: [Color(red: 0.73, green: 0.63, blue: 1),
-                                                                 Color(red: 0.35, green: 0.17, blue: 0.88)],
-                                                        startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .black.opacity(0.23), radius: 2, y: 3)
-                        .offset(y: CGFloat(1 - layer) * size * 0.22)
-                }
-            }
-            .rotationEffect(.degrees(10)).frame(height: size)
-        }
+        .accessibilityLabel(title).accessibilityValue(String(count))
     }
 }
 
@@ -395,9 +356,16 @@ private struct EmptyChat: View {
     @Environment(\.scenePhase) private var phase
     @State private var projects = false
     @State private var countersVisible = true
+    @State private var detent: PresentationDetent = .fraction(0.44)
+    @State private var selectedCard: StartCard?
+    @State private var intro = [
+        t("What's on today?", "Was steht heute an?"),
+        t("What shall we work on?", "Woran arbeiten wir?"),
+        t("Where shall we start?", "Womit legen wir los?")
+    ].randomElement() ?? t("Ready?", "Bereit?")
 
     private var jobs: Int? {
-        if app.isHosted { return app.hasLoadedJobs ? app.jobs.count : nil }
+        if app.isHosted { return app.hasLoadedJobs ? app.jobs.filter { $0.nextAt != nil && $0.state != "paused" }.count : nil }
         guard let goals = app.goals, goals.isLoaded else { return nil }
         return goals.open.count
     }
@@ -411,31 +379,34 @@ private struct EmptyChat: View {
     private var attention: BentoAttention {
         let visible = phase == .active && app.chat === chat && app.tab == .chat && app.voice == nil &&
             !app.showsChats && app.chatsPull == nil && !app.showsTools && !app.isArriving &&
-            !app.isLocked && app.brain.entry == nil && !projects && menu == .closed
+            !app.isLocked && app.brain.entry == nil && !projects && !app.showsSuggestions && menu == .closed
         return BentoAttention(active: visible, seesTiles: countersVisible && !isWriting,
                               jobs: jobs, decisions: decisions,
                               working: app.goals?.isWorking == true || app.conversations?.isWorking == true)
     }
 
     var body: some View {
+        @Bindable var state = app
+        let cards = app.startCards
         GeometryReader { space in
             let width = min(540, max(1, space.size.width - 32))
             let room = max(0, space.size.height - 8)
             let compact = room < 380
             let gap: CGFloat = compact ? 8 : 12
-            let height = min(width * 0.68, room * (isWriting ? 0.88 : 0.40))
+            let height = min(width * 0.54, room * (isWriting ? 0.82 : 0.34))
             VStack(spacing: gap) {
                 if !isWriting && !compact { today }
                 greeting(width: width, height: height)
+                    .padding(.vertical, isWriting ? 0 : height * 0.055)
                 if !isWriting {
                     ScrollView {
                         VStack(spacing: gap) {
-                            counters(width: width, gap: gap)
+                            counters(width: width, gap: gap, cards: cards)
                                 .onGeometryChange(for: Bool.self) { proxy in
                                     proxy.frame(in: .named("bento-scroll")).midY > 0
                                 } action: { countersVisible = $0 }
                             projectRow
-                            suggestions.padding(.top, 14)
+                            suggestions(cards)
                         }
                         .padding(.bottom, 16)
                     }
@@ -464,6 +435,18 @@ private struct EmptyChat: View {
                 if !Task.isCancelled, app.chat === chat, decisions == nil { await app.inbox?.load() }
             }
         }
+        .onDisappear { selectedCard = nil; app.showsSuggestions = false }
+        .onChange(of: app.tab) { _, tab in
+            if tab != .chat { selectedCard = nil; app.showsSuggestions = false }
+        }
+        .sheet(isPresented: $state.showsSuggestions, onDismiss: {
+            defer { selectedCard = nil }
+            guard let card = selectedCard, app.chat === chat, !app.isLocked,
+                  app.tab == .chat, chat.showsBento, chat.draft.isEmpty,
+                  chat.pending.isEmpty, !chat.isUploading,
+                  app.startCards.contains(where: { $0.id == card.id && $0.text == card.text }) else { return }
+            take(card)
+        }) { suggestionSheet }
         .sheet(isPresented: $projects) {
             if let cloud = app.cloud, canBrowseProjects {
                 DeskLibrary(cloud: cloud, initial: "projects", query: "", close: { projects = false })
@@ -487,19 +470,55 @@ private struct EmptyChat: View {
 
     private var salutation: String {
         if let name = app.account?.name.split(whereSeparator: { $0.isWhitespace }).first, !name.contains("@") {
-            return "Hey,\n\(name)."
+            return "Hey, \(name)."
         }
         return t("Hello!", "Hallo!")
     }
 
+    private var status: String {
+        if let count = decisions, count > 0 {
+            if app.isHosted {
+                return count == 1 ? t("Your result is ready.", "Dein Ergebnis ist da.")
+                    : t("\(count) new results.", "\(count) neue Ergebnisse.")
+            }
+            return count == 1 ? t("One approval pending.", "Eine Freigabe wartet.")
+                : t("\(count) approvals pending.", "\(count) Freigaben warten.")
+        }
+        if attention.working { return t("Working on it.", "Bin dran.") }
+        if app.conversations?.rows.contains(where: { $0.isUnread }) == true {
+            return t("You have a new reply.", "Eine neue Antwort ist da.")
+        }
+        return intro
+    }
+
     private func greeting(width: CGFloat, height: CGFloat) -> some View {
-        let side = min(width * 0.68, height * 1.04)
-        let compact = height < 184
-        let canSpeak = !app.isSignedOut && chat.draft.isEmpty && chat.pending.isEmpty &&
-            chat.about == nil && !chat.isUploading && !chat.isBusy
+        let side = min(width * 0.69, height * (isWriting ? 1 : 1.24))
+        let radius = min(30, height * 0.18)
+        // Only the paint is rounded. The SceneKit viewport and the name are
+        // siblings, so the antenna, ears and chin can pass the painted edge.
         return ZStack(alignment: .trailing) {
-            LinearGradient(colors: [Color(red: 1, green: 0.49, blue: 0.14), BentoPalette.orange],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.glow)
+                .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.07), lineWidth: 1) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(isWriting ? t("What's on your mind?", "Was steht an?") : salutation)
+                    .font(.system(size: min(width * 0.11, height * 0.24), weight: .black))
+                    .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.38)
+                    .frame(width: width * 0.50, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if !isWriting && height >= 108 {
+                    Spacer(minLength: 2)
+                    Text(status).font(.subheadline.weight(.semibold))
+                        .lineLimit(3).minimumScaleFactor(0.72)
+                        .frame(width: width * 0.34, alignment: .leading)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 0)
+                }
+            }
+            .foregroundStyle(Color.onGlow)
+            .padding(.leading, width * 0.045).padding(.vertical, height * 0.09)
+            .frame(width: width, height: height, alignment: .leading)
             HeadView(expression: isWriting ? .curious : .happy, plays: true, bento: attention)
                 .frame(width: 254, height: 254)
                 .scaleEffect(side / 254).rotationEffect(.degrees(-9))
@@ -510,36 +529,10 @@ private struct EmptyChat: View {
                         app.portraitFrame = frame
                     }
                 }
-                .offset(x: side * 0.065)
-            VStack(alignment: .leading, spacing: compact ? 4 : 9) {
-                Text(isWriting ? t("What's on your mind?", "Was steht an?") : salutation)
-                    .font(.system(size: min(width * 0.122, height * 0.21), weight: .black))
-                    .tracking(-1.3).lineLimit(2).minimumScaleFactor(0.52)
-                    .accessibilityAddTraits(.isHeader)
-                if !isWriting && !compact {
-                    Text(attention.working ? t("Working on it.", "Bin dran.") : t("All set.", "Alles bereit."))
-                        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
-                }
-                if !isWriting && height >= 132 {
-                    Spacer(minLength: 0)
-                    Button { menu = .homeVoice } label: {
-                        Image(systemName: "waveform").font(.title3.bold())
-                            .foregroundStyle(BentoPalette.orange).frame(width: 48, height: 48)
-                            .background(Color.black, in: .circle)
-                    }
-                    .buttonStyle(.plain).disabled(!canSpeak)
-                    .accessibilityLabel(t("Talk to Lukas", "Mit Lukas sprechen"))
-                    .accessibilityIdentifier("bento-voice")
-                }
-            }
-            .foregroundStyle(.black)
-            .frame(width: width * 0.39, alignment: .leading)
-            .padding(.leading, width * 0.055).padding(.vertical, min(22, height * 0.08))
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .offset(x: min(14, side * 0.075), y: isWriting ? 0 : -height * 0.025)
         }
         .frame(width: width, height: height)
-        .clipShape(.rect(cornerRadius: min(30, height * 0.18), style: .continuous))
-        .contentShape(.rect)
+        .zIndex(1)
     }
 
     private var decisionsTitle: String {
@@ -554,22 +547,56 @@ private struct EmptyChat: View {
         } else { app.tab = .goals }
     }
 
-    private func counters(width: CGFloat, gap: CGFloat) -> some View {
+    // Promote real work first. With no count, give the whole width to a
+    // next step. A connection is an action, never an inferred unread count.
+    private func counters(width: CGFloat, gap: CGFloat, cards: [StartCard]) -> some View {
         let stack = typeSize.isAccessibilitySize
         let layout = stack ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
-        let height = stack ? 152 : (width - gap) * 0.48
+        let height = min(128, max(98, width * 0.32))
+        let work = jobs ?? 0
+        let pending = decisions ?? 0
         return layout {
-            Button { app.tab = .goals } label: {
-                BentoCount(title: jobs == 1 ? t("Job", "Auftrag") : t("Jobs", "Aufträge"),
-                           count: jobs, dark: false, height: height)
+            if work > 0 {
+                Button { app.tab = .goals } label: {
+                    BentoCount(title: work == 1 ? t("Job", "Auftrag") : t("Jobs", "Aufträge"),
+                               count: work, symbol: "square.3.layers.3d", dark: false, height: height)
+                }
+                .accessibilityIdentifier("bento-jobs")
             }
-            .accessibilityIdentifier("tab-goals")
-            Button(action: showDecisions) {
-                BentoCount(title: decisionsTitle, count: decisions, dark: true, height: height)
+            if pending > 0 {
+                Button(action: showDecisions) {
+                    BentoCount(title: decisionsTitle, count: pending,
+                               symbol: app.isHosted ? "tray" : "checkmark.circle", dark: true, height: height)
+                }
+                .accessibilityIdentifier("bento-decisions")
             }
-            .accessibilityIdentifier("bento-decisions")
+            if work == 0 && pending == 0, let card = cards.first {
+                Button {
+                    if case .ask(let prompt) = card.step {
+                        // A promoted idea is a draft. Never spend on a preview.
+                        chat.draft = prompt
+                    } else { take(card) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: card.icon.rawValue).font(.title3)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(card.title).font(.headline)
+                            if !card.text.isEmpty { Text(card.text).font(.subheadline).lineLimit(stack ? nil : 2) }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    }
+                    .multilineTextAlignment(.leading).foregroundStyle(.black)
+                    .padding(16).frame(minHeight: height)
+                    .background(BentoPalette.stone, in: .rect(cornerRadius: 22, style: .continuous))
+                    .contentShape(.rect)
+                }
+                .disabled(!chat.draft.isEmpty || !chat.pending.isEmpty || chat.isUploading)
+                .accessibilityIdentifier("bento-next")
+            }
         }
         .buttonStyle(.plain)
+        .animation(still ? nil : .smooth(duration: 0.32), value: [work, pending])
     }
 
     private var canBrowseProjects: Bool {
@@ -584,36 +611,104 @@ private struct EmptyChat: View {
             else { app.open(.code) }
         } label: {
             HStack(spacing: 16) {
-                ZStack {
-                    Image(systemName: "folder.fill").foregroundStyle(BentoPalette.lilac.gradient)
-                        .rotationEffect(.degrees(12)).offset(x: 4, y: -3)
-                    Image(systemName: "folder.fill").foregroundStyle(BentoPalette.orange.gradient)
-                        .rotationEffect(.degrees(-9)).offset(x: -3, y: 3)
-                }
-                .font(.system(size: 32)).frame(width: 46).accessibilityHidden(true)
+                Image(systemName: "folder")
+                    .font(.title2.weight(.medium))
+                    .overlay(alignment: .topLeading) {
+                        Capsule().fill(Color.glow).frame(width: 10, height: 3).offset(x: 1)
+                    }
+                    .accessibilityHidden(true)
                 Text(local ? t("Workspace", "Arbeitsplatz") : t("Projects", "Projekte")).font(.title3.bold())
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.forward").font(.body.bold()).accessibilityHidden(true)
             }
-            .padding(.horizontal, 20).padding(.vertical, 16).frame(minHeight: 82)
+            .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 54)
             .background(Color.card, in: .rect(cornerRadius: 24, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain).disabled(local && chat.isUploading).accessibilityIdentifier("bento-projects")
     }
 
-    private var suggestions: some View {
-        let cards = app.startCards
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 6)
-            VStack(spacing: 0) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
-                    if number > 0 { Divider().padding(.leading, 68) }
-                    StartCardView(card: card, featured: number == 0) { take(card) }
+    @ViewBuilder private func suggestions(_ cards: [StartCard]) -> some View {
+        let promoted = (jobs ?? 0) == 0 && (decisions ?? 0) == 0
+        if let front = promoted && cards.count > 1 ? cards.dropFirst().first : cards.first {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 5)
+                Button {
+                    detent = .fraction(0.44)
+                    app.showsSuggestions = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: front.icon.rawValue).font(.title3).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(front.title).font(.subheadline.weight(.semibold))
+                            if !front.text.isEmpty {
+                                Text(front.text).font(.footnote).foregroundStyle(.muted)
+                            }
+                        }
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.up").font(.footnote.bold()).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 62)
+                    .cardSurface(21)
+                    .background {
+                        // Exactly one decorative back, regardless of feed size.
+                        if cards.count > 1 {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(Color.card)
+                                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.line) }
+                                .padding(.horizontal, 12).offset(y: 8)
+                                .shadow(color: .black.opacity(0.06), radius: 3, y: 2)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.bottom, cards.count > 1 ? 8 : 0)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("For you", "Für dich") + ", " + front.title)
+                .accessibilityValue(t("\(cards.count) suggestions", "\(cards.count) Vorschläge"))
+                .accessibilityIdentifier("bento-stack")
             }
-            .cardSurface(24)
         }
+    }
+
+    private var suggestionSheet: some View {
+        let cards = app.startCards
+        let promoted = (jobs ?? 0) == 0 && (decisions ?? 0) == 0
+        let ordered = promoted && cards.count > 1 ? Array(cards.dropFirst()) + Array(cards.prefix(1)) : cards
+        return VStack(spacing: 0) {
+            HStack {
+                Text(t("For you", "Für dich")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { app.showsSuggestions = false } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(t("Close", "Schließen")).accessibilityIdentifier("bento-collapse")
+            }.padding(.horizontal, 20).padding(.top, 14)
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(Array(ordered.enumerated()), id: \.offset) { index, card in
+                        StartCardView(card: card, featured: index == 0) {
+                            selectedCard = card
+                            app.showsSuggestions = false
+                        }
+                        .padding(.vertical, 6).cardSurface(23)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+            }
+            .accessibilityIdentifier("bento-all")
+        }
+        .foregroundStyle(.ink)
+        .presentationBackground(Color.paper)
+        .presentationDetents([.fraction(0.44), .fraction(0.82)], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.resizes)
+        .presentationBackgroundInteraction(.enabled)
+        .presentationCornerRadius(30)
+        .presentationCompactAdaptation(.none)
     }
 
     private func take(_ card: StartCard) {

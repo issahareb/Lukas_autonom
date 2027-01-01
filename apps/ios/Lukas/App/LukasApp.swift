@@ -132,7 +132,7 @@ struct Pages: View {
             .modifier(BesideChats(width: width))
         }
         .overlay(alignment: .bottom) {
-            if !app.showsTools && !(app.tab == .chat && app.chat?.showsBento == true) {
+            if !app.showsTools {
                 GlassBar().padding(.bottom, 2).accessibilityHidden(app.showsChats)
             }
         }
@@ -140,6 +140,17 @@ struct Pages: View {
         // same overlay can share a hit region even though they look separate.
         .sheet(isPresented: $app.showsTools) { ToolMenu() }
         .overlay { ChatSidebar() }
+        // The sheet leaves the top of Home visible. Intercept taps there,
+        // including taps over the toolbar, without activating anything below.
+        .accessibilityHidden(app.showsSuggestions)
+        .overlay {
+            if app.showsSuggestions {
+                Color.black.opacity(0.20).ignoresSafeArea()
+                    .contentShape(.rect).onTapGesture { app.showsSuggestions = false }
+                    .accessibilityHidden(true).transition(.opacity)
+            }
+        }
+        .animation(still ? nil : .easeInOut(duration: 0.22), value: app.showsSuggestions)
         .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }
         .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
         .onChange(of: app.tab) { _, tab in

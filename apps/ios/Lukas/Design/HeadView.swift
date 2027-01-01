@@ -728,7 +728,18 @@ private struct HeadScene: UIViewRepresentable {
     }
 
     private func turn(_ x: Double, _ y: Double, seconds: Double) {
-        animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
+        animate(seconds) {
+            head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03)
+            leanInTile(x, y)
+        }
+    }
+
+    /// Translate the actual node inside the oversized camera viewport.
+    /// Keep the neutral pose accessible and never move the touch surface.
+    private func leanInTile(_ x: Double, _ y: Double) {
+        guard bento != nil else { return }
+        head.position.x = still ? 0 : Float(3.2 * tanh(x))
+        head.position.y = still ? 0 : Float(2.4 * tanh(y))
     }
 
     private func turnEyes(_ x: Double, _ y: Double) {
@@ -748,7 +759,10 @@ private struct HeadScene: UIViewRepresentable {
         trackingFinger = !calmly
         watchesUntil = .now + .seconds(calmly ? 1.1 : 0.3)
         animate(calmly ? 0.42 : 0.16) { turnEyes(x * 5, y * 3.5) }
-        animate(calmly ? 0.85 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+        animate(calmly ? 0.85 : 0.36) {
+            head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05)
+            leanInTile(Double(x), Double(y))
+        }
     }
 
     func releaseFinger() {

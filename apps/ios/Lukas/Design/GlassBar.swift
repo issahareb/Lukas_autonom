@@ -4,7 +4,7 @@ import LukasKit
 import SwiftUI
 
 /// The bar at the bottom: home, what Lukas works towards, and everything else behind the tools.
-/// The selected tab is the only filled surface in the navigation row.
+/// Keep the full touch area even when the visible selection is a thin line.
 struct GlassBar: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,8 +17,8 @@ struct GlassBar: View {
                 HStack(spacing: 4) {
                     item(0, t("Home", "Start"), "house.fill", "tab-home", isNew: app.tab != .chat && (app.conversations?.news ?? 0) > 0) { app.goHome() }
                     // The hosted Lukas has jobs instead of goals. Finished ones count, and goals that wait for a decision.
-                    item(1, app.isHosted ? t("Jobs", "Aufträge") : t("Goals", "Ziele"), app.isHosted ? "clock.fill" : "target", "tab-goals", count: app.isHosted ? app.news : app.goals?.decisions ?? 0) { app.tab = .goals }
-                    item(2, app.showsTools ? t("Close tools", "Schließen") : t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2.fill", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
+                    item(1, t("Goals", "Ziele"), "target", "tab-goals", count: app.isHosted ? app.news : app.goals?.decisions ?? 0) { app.tab = .goals }
+                    item(2, app.showsTools ? t("Close tools", "Schließen") : t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
                         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.26)) { app.showsTools.toggle() }
                     }
                 }
@@ -41,11 +41,11 @@ struct GlassBar: View {
                     .overlay(alignment: .topTrailing) {
                         if count > 0 { CountBadge(count: count).offset(x: 7, y: -10) } else if isNew { NewDot().offset(x: 7, y: -3) }
                     }
-                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.74)
+                Text(title).font(.caption.weight(isOpen ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.74)
             }
-            .foregroundStyle(isOpen ? Color.onAction : .muted)
+            .foregroundStyle(isOpen ? Color.ink : .muted)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background { if isOpen { drop.matchedGeometryEffect(id: "open", in: space) } }
+            .overlay(alignment: .bottom) { if isOpen { drop.matchedGeometryEffect(id: "open", in: space) } }
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -56,7 +56,7 @@ struct GlassBar: View {
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
 
-    private var drop: some View { Capsule().fill(Color.action) }
+    private var drop: some View { Capsule().fill(Color.glow).frame(width: 26, height: 2).overlay { Capsule().strokeBorder(Color.line.opacity(0.4), lineWidth: 0.4) }.padding(.bottom, 3) }
 }
 
 /// An answer nobody has read yet.

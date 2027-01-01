@@ -28,6 +28,7 @@ struct StartCard: Identifiable {
         case globe = "globe"
         case wand = "wand.and.stars"
         case post = "megaphone"
+        case game = "gamecontroller"
     }
     let icon: Icon
     let title: String
@@ -118,7 +119,18 @@ extension AppState {
         if hints.isEmpty, let last = rows.first(where: { !$0.isRunning && $0.id != unread?.id }) {
             cards.append(StartCard(icon: .talk, title: t("Go on where we stopped", "Da weitermachen, wo wir waren"), text: last.title, button: t("Open conversation", "Gespräch öffnen"), step: .open(last.id, draft: "")))
         }
-        cards = Array(cards.prefix(5))
+        // Keep the entire ranked feed. The two layers are only a preview.
+        if let account, !isSignedOut, !isLocked, !account.isLoose,
+           account.guest == nil, account.invited != true, account.aiAllowed != false,
+           ["pro", "max"].contains(account.plan.lowercased()),
+           account.until.map({ $0 > Date.now }) ?? true {
+            cards.append(StartCard(icon: .game,
+                title: t("Build a phone game", "Ein Handyspiel bauen"),
+                text: t("Choose a mechanic and prototype the first level.", "Wähle eine Spielidee und bau mit mir das erste Level."),
+                button: t("Explore ideas", "Ideen sammeln"),
+                step: .ask(t("Suggest three original mobile games. Wait for my choice before building a prototype.",
+                             "Schlag mir drei eigene Ideen für ein Handyspiel vor. Warte vor dem Bau des Prototyps auf meine Wahl."))))
+        }
         return cards + StartIdeas.pick(max(2, 4 - cards.count), of: Self.ideas)
     }
 
@@ -146,6 +158,11 @@ extension AppState {
         case "goal":
             return card(.goal, name, detail.isEmpty ? t("I name the next step that brings you closer.", "Ich nenne dir den nächsten Schritt, der dich weiterbringt.") : detail, t("Next step", "Nächster Schritt"),
                         t("What is the next concrete step for my goal “\(name)”?", "Was ist der nächste konkrete Schritt für mein Ziel „\(name)“?"))
+        case "mail" where count > 0:
+            return card(.mail, count == 1 ? t("One unread email", "Eine ungelesene E-Mail") : t("\(count) unread emails", "\(count) ungelesene E-Mails"),
+                        t("Find out which messages need a reply.", "Welche brauchen eine Antwort?"),
+                        t("Review", "Durchsehen"),
+                        t("Summarize my unread emails. Do not send anything.", "Fasse meine ungelesenen E-Mails zusammen. Sende nichts."))
         case "mail":
             return card(.mail, t("Sum up your e-mails", "Deine E-Mails zusammenfassen"), t("I read what is new and tell you what needs an answer. Nothing is sent.", "Ich lese, was neu ist, und sage dir, was eine Antwort braucht. Gesendet wird nichts."), t("Read e-mails", "E-Mails lesen"),
                         t("Sum up my new e-mails and tell me what needs an answer. Send nothing yet.", "Fasse meine neuen E-Mails zusammen und sag mir, was eine Antwort braucht. Sende noch nichts."))
