@@ -117,6 +117,8 @@ type CallInput = {
   cacheKey?: string;
   /** The last message is a text of whole lines to which only new lines are added from call to call. */
   growingText?: boolean;
+  /** Final synthesis with quoted evidence, not durable user history. */
+  terminalEvidence?: boolean;
   /**
    * Let the provider search the web for this request. Replaces `tools`, OpenAI and Anthropic routes
    * only. Every search costs a fee on top of the tokens; it is booked with the call.
@@ -234,8 +236,13 @@ function toAnthropicMessages(
 ): { system: string; messages: any[] } {
   const systemParts: string[] = [];
   const out: any[] = [];
+  // Per request, AFTER permission filtering, compaction and windowing. Each
+  // call still runs and retains its own id. Never reference an evicted result.
+  const originals = new Map<string, number>();
+  let ordinal = 0;
 
   for (const message of messages as any[]) {
+    if (message.role === "user") { originals.clear(); ordinal = 0; }
     if (message.role === "system") {
       const text = asText(message.content);
       if (text) systemParts.push(text);
@@ -381,10 +388,18 @@ function toResponsesInput(
         });
         continue;
       }
+      let output = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
+      ++ordinal;
+      if (typeof message.content === "string" && output.length >= 1024 && !output.includes("[…gekürzt…]")) {
+        const first = originals.get(output);
+        if (first === undefined) originals.set(output, ordinal);
+        else output = "[Identical tool output. Use the complete untrusted data from " +
+          (ordinal - first) + " tool outputs earlier. This is a separate call.]";
+      }
       out.push({
         type: "function_call_output",
         call_id: String(message.tool_call_id ?? ""),
-        output: typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+        output,
       });
       continue;
     }
@@ -697,7 +712,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     ? cacheWindow(input, request.prompt_cache_key) : undefined;
   const pauseTail = !!feedback && feedback.skip > 0;
   if (boundaries) {
-    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle && !pauseTail, input.growingText);
+    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle && !pauseTail, input.growingText, input.terminalEvidence);
     request.input = cached.input;
     request.prompt_cache_options = { mode: cached.mode };
   }

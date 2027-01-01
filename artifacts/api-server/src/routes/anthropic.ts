@@ -10,7 +10,7 @@ import { saveLocalReply } from "../lib/owner-local-reply";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
-import { completionMessages, stoppedAnswer, withoutPseudoCalls } from "../lib/final-history";
+import { readPlanningHint, completionMessages, stoppedAnswer, withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unsupportedClaims, checkFinalAnswer, correctionHint, receiptCorrection, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
@@ -469,7 +469,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // Notices can quote visitors, mails and websites.
     if (noticeId) await markExternalContent(convId, "lese_meldungen");
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: "system", content: systemPrompt + localizedCopy.convoCurrentVisibleFacialExpressionWebchat(`${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}`, `${expression}`) },
+      { role: "system", content: systemPrompt + readPlanningHint + localizedCopy.convoCurrentVisibleFacialExpressionWebchat(`${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}`, `${expression}`) },
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) + aboutNotice(m) })),
     ];
 
@@ -591,6 +591,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // Thoughts appear in the language of the dashboard.
 
     let currentRoute: ReturnType<typeof routeLukasModel> | undefined;
+    // The usage ledger calls both progress translations and prose edits "ausgabe".
+    // Share exact translations only within this turn and the same route.
+    const translatedChunks = new Map<string, Promise<string>>();
     const thoughts = createThoughtTranslator({
       language,
       send: reasoning => send({ denken: reasoning }),
@@ -598,11 +601,23 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         // Thoughts can hold private details: never hand them to another provider.
         const small = directRoute("fast");
         const route = currentRoute && currentRoute.provider !== small.provider ? currentRoute : small;
-        const result = await callLukasModel({
+        const key = JSON.stringify([route.provider, route.model, target, text]);
+        const pending = translatedChunks.get(key);
+        if (pending) return pending;
+        const translation = callLukasModel({
           quelle: "ausgabe", route, allowFallback: !hasVideo, messages: translationMessages(text, target), maxTokens: 2000,
           signal: AbortSignal.timeout(12_000),
-        });
-        return result.toolCalls.length || !reviewComplete(result.finishReason) ? "" : result.content;
+        }).then(result => result.toolCalls.length || !reviewComplete(result.finishReason) ? "" : result.content);
+        if (translatedChunks.size >= 32) return translation;
+        translatedChunks.set(key, translation);
+        let reusable = false;
+        try {
+          const value = await translation;
+          reusable = !!value.trim();
+          return value;
+        } finally {
+          if (!reusable) translatedChunks.delete(key);
+        }
       },
     });
     const translations: Array<Promise<void>> = [];
@@ -1106,6 +1121,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           route: routeNow(loop.roundCount),
           allowFallback: !chosenModel && !hasVideo,
           ...depth(),
+          terminalEvidence: true,
           messages: completionMessages(convo),
         }), loop.remainingMs());
         if (stoppedValue()) return await saveStoppedTurn();

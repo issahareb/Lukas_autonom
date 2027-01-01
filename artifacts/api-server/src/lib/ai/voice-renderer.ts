@@ -60,7 +60,12 @@ export async function renderLukasVoice(opts: {
    */
   const requestedHistory = Number(process.env.LUKAS_VOICE_HISTORY ?? 4);
   const historyCount = Number.isFinite(requestedHistory) ? Math.max(0, Math.min(8, Math.floor(requestedHistory))) : 4;
+  // The last assistant turn can already contain the complete draft. It
+  // follows verbatim in the instruction below. Preserve all earlier turns.
   const last = historyCount > 0 ? dialog.slice(-historyCount) : [];
+  const previous = last.at(-1);
+  if (previous?.role === "assistant" && typeof previous.content === "string" &&
+      previous.content.trim() === draft) last.pop();
 
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {

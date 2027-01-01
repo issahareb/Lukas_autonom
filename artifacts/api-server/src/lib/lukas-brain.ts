@@ -38,7 +38,7 @@ import { AgentLoop } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { completionMessages, stoppedAnswer, withoutPseudoCalls } from "./final-history";
+import { readPlanningHint, completionMessages, stoppedAnswer, withoutPseudoCalls } from "./final-history";
 
 /*
  * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only
@@ -165,7 +165,7 @@ export async function runLukasTurn(opts: {
   let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
   opts.signal?.throwIfAborted();
   const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-    { role: "system", content: systemPrompt },
+    { role: "system", content: opts.systemPromptOverride != null || !tools.length ? systemPrompt : systemPrompt + readPlanningHint },
     ...opts.history,
   ];
 
@@ -479,6 +479,7 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: loop.roundCount,
         })),
+        terminalEvidence: true,
         messages: completionMessages(convo),
       });
       opts.onModelUsed?.(last.route.provider+":"+last.route.model);
