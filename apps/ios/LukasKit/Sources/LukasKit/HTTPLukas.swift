@@ -306,6 +306,13 @@ public final class HTTPLukas: LukasService {
         _ = try await call("POST", "/anthropic/conversations/\(conversation)/add", body: ["key": key.uuidString.lowercased(), "content": text, "sprache": language])
     }
 
+    public func correct(_ text: String, key: UUID, to conversation: Int, turn: UUID, language: String) async throws {
+        _ = try await call("POST", "/anthropic/conversations/\(conversation)/add", body: [
+            "key": key.uuidString.lowercased(), "content": text, "sprache": language,
+            "turn": turn.uuidString.lowercased(), "priority": true
+        ])
+    }
+
     public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {
         _ = try await call("POST", "/anthropic/conversations/\(conversation)/messages/\(message)/feedback", body: ["gut": good, "notiz": note])
     }
