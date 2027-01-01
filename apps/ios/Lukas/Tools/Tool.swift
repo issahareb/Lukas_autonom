@@ -95,14 +95,18 @@ struct ToolMenu: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
+    @State private var contentHeight: CGFloat?
+
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            sections.fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                sections
-            }
-            .scrollBounceBehavior(.basedOnSize)
+        // Expose each tool exactly once, including while the menu animates.
+        ScrollView {
+            sections
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if height > 0 { contentHeight = ceil(height) }
+                }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: contentHeight)
         .padding(.horizontal, 14)
         .padding(.vertical, 16)
         .frame(maxWidth: 460)

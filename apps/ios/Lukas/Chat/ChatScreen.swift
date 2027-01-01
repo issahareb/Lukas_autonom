@@ -60,7 +60,7 @@ struct ConversationView: View {
     @Namespace private var room
     @Environment(\.accessibilityReduceMotion) private var still
 
-    var body: some View {
+    private var conversation: some View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
@@ -110,7 +110,7 @@ struct ConversationView: View {
                 reader.scrollTo("match-\(target)", anchor: .center)
                 app.matchedMessage = nil
             }
-            .onChange(of: chat.turn?.question) { _, question in
+            .onChange(of: chat.turn?.question, initial: true) { _, question in
                 if question != nil {
                     follows = true
                     withAnimation { reader.scrollTo("end", anchor: .bottom) }
@@ -125,12 +125,23 @@ struct ConversationView: View {
                 if !Task.isCancelled { follows = false }
             }
         }
-        // The conversation behind the start screen must not react to a drag on the header.
-        .scrollDisabled(isEmpty)
-        .overlay {
-            ZStack { if isEmpty { EmptyChat(chat: chat, isWriting: isWriting).transition(.scale(scale: 0.92).combined(with: .opacity)) } }
-                .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
+    }
+
+    var body: some View {
+        // The start page owns its layout and accessibility tree. A second scroll
+        // view behind it would reserve the navigation and composer insets twice.
+        ZStack {
+            if isEmpty {
+                VStack(spacing: 0) {
+                    if app.isDemo { DemoNote().padding(.horizontal, 18).padding(.top, 10) }
+                    EmptyChat(chat: chat, isWriting: isWriting)
+                }
+                .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
+            } else {
+                conversation
+            }
         }
+        .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -187,7 +198,7 @@ struct ConversationView: View {
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
-    private var isEmpty: Bool { chat.messages.isEmpty && !chat.isBusy && !chat.isLoading && chat.problem == nil }
+    private var isEmpty: Bool { chat.messages.isEmpty && isCalm && !chat.isLoading && !chat.isCatchingUp }
 
     private struct Watched: Identifiable { let url: URL; var id: URL { url } }
 
@@ -303,11 +314,8 @@ private struct EmptyChat: View {
 
     var body: some View {
         GeometryReader { space in
-            // The overlay can extend behind the floating composer and the tab bar.
-            let safe = space.safeAreaInsets
-            let height = max(0, space.size.height - safe.top - safe.bottom)
-            let top: CGFloat = chat.service.isDemo ? 64 : 12
-            let room = max(0, height - top)
+            let top: CGFloat = 12
+            let room = max(0, space.size.height - top)
             let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
             let face = portraitSize(room: room, compact: compact)
 
@@ -345,7 +353,7 @@ private struct EmptyChat: View {
                 if !isWriting { suggestions }
             }
             .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
-            .padding(.top, safe.top + top)
+            .padding(.top, top)
         }
         .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
         .foregroundStyle(.ink)

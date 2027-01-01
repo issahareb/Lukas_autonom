@@ -466,7 +466,9 @@ final class DemoTests: XCTestCase {
         enterDemo()
         find(app.buttons["tab-tools"]).tap()
         let skills = find(app.buttons["tool-skills"])
-        XCTAssertTrue(skills.isHittableAtRest)
+        let until = Date.now.addingTimeInterval(15)
+        while !skills.isHittableAtRest, Date.now < until { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(skills.isHittableAtRest, "Skills must be tappable without scrolling")
         XCTAssertEqual(skills.label, "Skills")
         XCTAssertTrue(app.buttons["tool-knowledge"].exists)
         XCTAssertTrue(app.buttons["tool-inbox"].exists)
