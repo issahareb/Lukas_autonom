@@ -139,6 +139,16 @@ try {
   for (const path of ["/lukas/prompt-suggestions", "/lukas/plugin-use"]) {
     const failed = await get(path); assert.equal(failed.status, 503); assert.ok(!JSON.stringify(failed.body).includes("lukas_goals"));
   }
+  // Throttle reads before a failed database is consulted again.
+  let blocked;
+  for (let i=0; i<=90; i++) {
+    const response=await get("/lukas/prompt-suggestions");
+    if (response.status===429) { blocked=response; break; }
+    assert.equal(response.status,503);
+  }
+  assert.equal(blocked?.status,429);
+  assert.equal((await get("/lukas/plugin-use")).status,429);
+  assert.equal(requests.length,3);
   console.log("PASS prompt suggestions: unfinished work, usable connections, kept GitHub answers, readable names.");
 } finally {
   globalThis.fetch = realFetch;

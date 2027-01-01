@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { db, mcpServers, pool } from "@workspace/db";
 import { desc } from "drizzle-orm";
 import { logger } from "../lib/logger";
@@ -9,8 +10,14 @@ import { promptSuggestions } from "../lib/prompt-suggestions";
 
 // Mounted behind lukasAuth. Reads only.
 const router = Router();
+// This is a single-owner Personal instance. A shared key covers all of its
+// authenticated devices, even through a proxy. Mail has its own smaller budget.
+const feedLimit = rateLimit({ windowMs: 60_000, limit: 90, keyGenerator: () => "owner",
+  standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many feed requests" } });
+const mailLimit = rateLimit({ windowMs: 60_000, limit: 12, keyGenerator: () => "owner",
+  standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many mail requests" } });
 
-router.get("/lukas/prompt-suggestions", async (_req, res) => {
+router.get("/lukas/prompt-suggestions", feedLimit, async (_req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const feed = await promptSuggestions(pool, () => db.select().from(mcpServers).orderBy(desc(mcpServers.id)));
@@ -25,7 +32,7 @@ router.get("/lukas/prompt-suggestions", async (_req, res) => {
 
 // Personal only, behind lukasAuth. A separate request keeps the rest of
 // the home feed independent of slow or unavailable mail providers.
-router.get("/lukas/home/unread-mail", async (_req, res) => {
+router.get("/lukas/home/unread-mail", mailLimit, async (_req, res) => {
   res.set("Cache-Control", "private, no-store");
   if (!process.env.LUKAS_API_TOKEN?.trim()) return void res.sendStatus(401);
   try {
@@ -39,7 +46,7 @@ router.get("/lukas/home/unread-mail", async (_req, res) => {
   }
 });
 
-router.get("/lukas/plugin-use", async (_req, res) => {
+router.get("/lukas/plugin-use", feedLimit, async (_req, res) => {
   res.set("Cache-Control", "no-store");
   try { res.json(await pluginUse(pool, () => db.select().from(mcpServers))); }
   catch (err) { logger.warn({ err }, "Plugin use not readable"); res.status(503).json({ error: "Plugin use unavailable" }); }
