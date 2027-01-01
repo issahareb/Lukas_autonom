@@ -147,6 +147,7 @@ try {
     assert.equal(response.status,503);
   }
   assert.equal(blocked?.status,429);
+  assert.deepEqual(blocked.body,{code:"FEED_RATE",error:"Too many requests. Try again shortly."});
   assert.equal((await get("/lukas/plugin-use")).status,429);
   assert.equal(requests.length,3);
   console.log("PASS prompt suggestions: unfinished work, usable connections, kept GitHub answers, readable names.");

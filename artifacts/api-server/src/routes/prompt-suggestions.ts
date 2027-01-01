@@ -13,9 +13,9 @@ const router = Router();
 // This is a single-owner Personal instance. A shared key covers all of its
 // authenticated devices, even through a proxy. Mail has its own smaller budget.
 const feedLimit = rateLimit({ windowMs: 60_000, limit: 90, keyGenerator: () => "owner",
-  standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many feed requests" } });
+  standardHeaders: "draft-7", legacyHeaders: false, message: { code: "FEED_RATE", error: "Too many requests. Try again shortly." } });
 const mailLimit = rateLimit({ windowMs: 60_000, limit: 12, keyGenerator: () => "owner",
-  standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Too many mail requests" } });
+  standardHeaders: "draft-7", legacyHeaders: false, message: { code: "MAIL_RATE", error: "Too many requests. Try again shortly." } });
 
 router.get("/lukas/prompt-suggestions", feedLimit, async (_req, res) => {
   res.set("Cache-Control", "no-store");
