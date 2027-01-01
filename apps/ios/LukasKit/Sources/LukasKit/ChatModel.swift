@@ -63,6 +63,7 @@ public final class ChatModel {
     @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
+    public private(set) var replySuggestion: ReplySuggestion?
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -291,6 +292,7 @@ public final class ChatModel {
         live = start
         turn = start
         let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
+        replySuggestion = nil
         turnKey = message.turn
         work = Task { [weak self] in
             await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
@@ -423,11 +425,15 @@ public final class ChatModel {
             let sides = await sides(id)
             await writing.finish()
             guard conversationId == id, key == turnKey else { return }
+            let preview = live?.replyPreview
             finishTurn()
             take(detail)
             take(sides)
             if let saved, let last = messages.last, last.role == .assistant, last.id > saved,
                !last.content.isEmpty, !stopRequested {
+                if let preview, preview.matches(last), preview.conversationID == id {
+                    replySuggestion = preview
+                }
                 onFlow?(.answerSaved)
                 confirmedAnswers += 1
             }

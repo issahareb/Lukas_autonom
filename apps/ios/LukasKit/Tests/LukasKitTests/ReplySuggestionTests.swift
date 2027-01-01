@@ -5,48 +5,55 @@ import Testing
 @testable import LukasKit
 
 struct ReplySuggestionTests {
-    private func turn(_ answer: String, question: String = "Bitte erklär mir das.", id: Int = 1) -> [Message] {
-        let now = Date()
-        return [
-            Message(id: 5, conversationId: id, role: .user, content: question, createdAt: now),
-            Message(id: 6, conversationId: id, role: .assistant, content: answer, createdAt: now)
-        ]
+    private let text = "Vergleiche bitte die beiden fehlenden Belege mit der Januarabrechnung."
+    private func answer(_ id: Int = 6, chat: Int = 1) -> Message {
+        Message(id: id, conversationId: chat, role: .assistant,
+                content: "Zwei Belege fehlen.", createdAt: Date())
     }
 
-    @Test func localContext() throws {
-        let answer = "Die Kosten für den Cache liegen laut Schätzung bei 2 € pro Tag."
-        let thread = turn(answer, question: "Was spart PR #42? Ziel 0,50 € am Tag.")
-        let preview = try #require(ReplySuggestion(messages: thread, conversationID: 1, language: "de"))
-        #expect(preview.text.contains("PR #42"))
-        #expect(preview.text.contains("0,50 € am Tag"))
-        #expect(!preview.text.contains("2 €"))
+    @Test func previewIsSeparateFromAnswer() throws {
+        var turn = ChatTurn(question: "Welche Belege fehlen?")
+        turn.apply(.saved(messageId: 5))
+        turn.apply(.answer(answer().content))
+        let event = #"data: {"replyPreview":{"conversationID":1,"messageID":6,"text":"\#(text)"}}"#
+        for part in ChatEvent.parse(line: event) { turn.apply(part) }
+        turn.apply(.done)
+        let preview = try #require(turn.replyPreview)
+        #expect(turn.reply == answer().content)
+        #expect(preview.text == text)
+        #expect(preview.matches(answer()))
+        #expect(!preview.matches(answer(7)))
+        #expect(!preview.matches(answer(chat: 2)))
+        #expect(!preview.matches(nil))
     }
 
-    @Test func spaceOnlyForCurrentEmptyField() throws {
-        let answer = "Would you like me to give you an example?"
-        let preview = try #require(ReplySuggestion(messages: turn(answer), conversationID: 1, language: "en"))
-        #expect(preview.text.contains("example"))
-        #expect(preview.replacingSpace(" ", draft: "", current: preview) == preview.text)
+    @Test func noPreviewForInterruptedOrLegacyTurn() {
+        var turn = ChatTurn(question: "Welche Belege fehlen?")
+        turn.apply(.saved(messageId: 5))
+        turn.apply(.answer(answer().content))
+        #expect(turn.replyPreview == nil)
+        let proposal = ReplySuggestion(conversationID: 1, messageID: 6, text: text)
+        turn.apply(.replyPreview(proposal))
+        turn.apply(.restart(checking: true))
+        #expect(turn.replyPreview == nil)
+        turn.apply(.answer(answer().content))
+        turn.apply(.replyPreview(proposal))
+        turn.apply(.failure("offline"))
+        #expect(turn.replyPreview == nil)
+        #expect(ChatEvent.parse(line: #"data: {"replyPreview":{"conversationID":1,"messageID":6,"text":"/run command"}}"#).isEmpty)
+    }
+
+    @Test func spaceOnlyForCurrentEmptyField() {
+        let preview = ReplySuggestion(conversationID: 1, messageID: 6, text: text)
+        #expect(preview.replacingSpace(" ", draft: "", current: preview) == text)
         for edit in ["", "  ", "\n", "Hi", " my text", "Hi "] {
             #expect(preview.replacingSpace(edit, draft: "", current: preview) == edit)
         }
         #expect(preview.replacingSpace(" ", draft: "x", current: preview) == " ")
         #expect(preview.replacingSpace(" ", draft: "", current: nil) == " ")
-        let other = ReplySuggestion(messages: turn(answer, id: 2), conversationID: 2, language: "en")
+        let other = ReplySuggestion(conversationID: 2, messageID: 6, text: text)
         #expect(preview.replacingSpace(" ", draft: "", current: other) == " ")
-        var later = turn(answer)
-        later[1].id += 1
-        let changed = ReplySuggestion(messages: later, conversationID: 1, language: "en")
+        let changed = ReplySuggestion(conversationID: 1, messageID: 7, text: text)
         #expect(preview.replacingSpace(" ", draft: "", current: changed) == " ")
-    }
-
-    @Test func noGuessingOrConsent() {
-        for answer in ["Ok.", "Bitte bestätige zuerst die Freigabe der Kosten.", "Für welchen Monat soll ich die Kosten berechnen?"] {
-            #expect(ReplySuggestion(messages: turn(answer), conversationID: 1, language: "de") == nil)
-        }
-        let thread = turn("Soll ich dir die Varianten als Tabelle zeigen?")
-        #expect(ReplySuggestion(messages: thread, conversationID: 1, language: "de")?.text.contains("Tabelle") == true)
-        #expect(ReplySuggestion(messages: thread, conversationID: 2, language: "de") == nil)
-        #expect(ReplySuggestion(messages: [thread[0]], conversationID: 1, language: "de") == nil)
     }
 }
