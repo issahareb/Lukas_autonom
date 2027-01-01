@@ -142,6 +142,19 @@ The optional cloud console requires `LUKAS_CLOUD_IDE=on` **and** both computer v
 token limited to the empty computer environment. Keep it out of the app, GitHub, logs and chat. If Apple
 DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a sign-in method first.
 
+#### Computers for invited accounts and temporary access
+
+Redeeming a Pro or Max invitation or receiving a verified temporary upgrade
+makes the account eligible for its own disk. The account ID comes from the
+session. Reopening the workspace uses the same disk even after a plan change.
+Expiry or revocation blocks new commands. The retention and deletion rules
+above still apply.
+
+The [operator computer budget](COMMUNITY.md#operator-computer-budget) covers
+these accounts even before the first subscription. The IDE can run a program
+without a model call. Chat, search and other paid services still need their
+own available budget.
+
 #### Railway service settings
 
 Configure the hosted service directly in [Railway service settings](https://docs.railway.com/deployments/monorepo#deploying-a-shared-monorepo)
@@ -339,6 +352,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
 | `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
+| `LUKAS_CLOUD_TEST_COMPUTER_MICROS` | no | Shared monthly limit for invited and temporary computers in micro-USD. Default and maximum 5,000,000. Zero disables new sponsored work. |
 | `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
 | `BRAVE_SEARCH_API_KEY` | no | Web search with Brave. Without it DuckDuckGo searches, and for paid plans OpenAI or Claude, see [Web search](../../docs/web-search.md) |
 
