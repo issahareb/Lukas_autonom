@@ -18,7 +18,7 @@ type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: numbe
 type Evidence = Partial<HoldReceipt> & { search?: { count: number; feeMicros: number; estimatedMicros: number }; version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
 type RequestFrame = { model: string; effort: string | null };
 export type MeasuredAttempt = {
-  attemptId: string; phase: string; model: string; status: "ok" | "error";
+  unbilled?: boolean; attemptId: string; phase: string; model: string; status: "ok" | "error";
   input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null;
   costUsd: number | null; reportedModel: string | null; requestId?: string; responseId?: string;
   durationMs: number; frame?: RequestFrame;
@@ -162,7 +162,10 @@ export async function measureModelCall<T>(input: { route: { model: string; provi
       const amount = c.nachweis?.search && !(typeof reported === "number" && reported > 0)
         ? c.nachweis.search.estimatedMicros / 1e6 : reported;
       try {
+        const http=c.httpStatus ?? (failure as {status?:number}|undefined)?.status;
         observe({
+          ...(status!=="ok" && !c.usage && (neverSent(failure) || [400,401,403,404,429].includes(http??0))
+            ? {unbilled:true} : {}),
           attemptId, phase, model: row.provider + ":" + row.model, status: status === "ok" ? "ok" : "error",
           input: row.eingabe, output: row.ausgabe, cacheRead: row.cacheLesen, cacheWrite: row.cacheSchreiben,
           costUsd: typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : null,

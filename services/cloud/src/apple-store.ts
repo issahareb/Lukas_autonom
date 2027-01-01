@@ -10,6 +10,7 @@ import { X509Certificate } from "node:crypto";
 import { compactVerify, decodeProtectedHeader } from "jose";
 import type pg from "pg";
 import type { Config } from "./config";
+import { paidPeriod } from "./pool-policy";
 import { inTransaction } from "./db";
 import { PRODUCTS } from "./plans";
 
@@ -81,6 +82,7 @@ export class AppleStore {
     const revoked = Number(transaction.revocationDate) || null;
     await inTransaction(this.pool, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,1))", [original]);
+      await client.query("SELECT pg_advisory_xact_lock(726513912)");
       const { rows: [before] } = await client.query<{ account_id: string | null; signed_at: Date }>("SELECT account_id, signed_at FROM purchases WHERE original_id=$1", [original]);
       // The app writes the account into the purchase. It decides for a message that comes before the app does.
       const named = String(transaction.appAccountToken ?? "").toLowerCase();
@@ -94,15 +96,28 @@ export class AppleStore {
       }
       // A signed restore preserves the original transaction date. A missing price,
       // sandbox receipt or free trial cannot activate a referral.
+      const current = paidPeriod(transaction);
       const first = Number(transaction.originalPurchaseDate);
       const paid = transaction.environment === "Production" && Number(transaction.price)>0 &&
         Number.isSafeInteger(first) && first>0 && first<=Number(transaction.signedDate) ? new Date(first) : null;
       await client.query(
-        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at,first_paid_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at,first_paid_at,paid_from,paid_until,paid_transaction) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          ON CONFLICT (original_id) DO UPDATE SET account_id=excluded.account_id, product=excluded.product, plan=excluded.plan, expires_at=excluded.expires_at,
-           revoked_at=excluded.revoked_at, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
+           environment=excluded.environment,
+           paid_from=excluded.paid_from,paid_until=excluded.paid_until,paid_transaction=excluded.paid_transaction,
+           revoked_at=CASE WHEN purchases.signed_at=excluded.signed_at THEN coalesce(excluded.revoked_at,purchases.revoked_at)
+                           ELSE excluded.revoked_at END, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
         [original, owner, transaction.productId, plan, transaction.environment, new Date(ends), revoked && new Date(revoked),
-          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid]);
+          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid, current?.from??null,current?.until??null,current?.transaction??null]);
+      if(current && paid){
+        await client.query(`INSERT INTO pool_service(original_id,transaction_id,starts_at,ends_at)
+          VALUES($1,$2,$3,$4) ON CONFLICT(original_id,transaction_id)
+          DO UPDATE SET starts_at=excluded.starts_at,ends_at=excluded.ends_at`,
+          [original,current.transaction,current.from,current.until]);
+      }else if(transaction.transactionId){
+        await client.query("DELETE FROM pool_service WHERE original_id=$1 AND transaction_id=$2",
+          [original,String(transaction.transactionId)]);
+      }
     });
   }
 

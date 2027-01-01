@@ -31,6 +31,7 @@ import { ANSWER_FIGURES } from "../../../artifacts/api-server/src/lib/answer-fig
 import { allowed } from "./permission";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
+import { pooling } from "./portfolio";
 import { inTransaction } from "./db";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
@@ -319,7 +320,7 @@ export class Chats {
         const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
-        const result = await this.measured(turn, held!, messages, () => callLukasModel({
+        const result = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
           route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
@@ -396,7 +397,7 @@ export class Chats {
         const last = round >= ERRAND.rounds, held = await this.reserve(turn, way, messages, HELPER_TOOLS, ERRAND.report);
         if (!held) return;
         let written = 0;
-        const result = await this.measured(turn, held, messages, () => callLukasModel({
+        const result = await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt,
           route: way.route, messages, ...(turn.own ? { providerKey: turn.own.key } : {}), ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
           onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
         }), () => written);
@@ -541,7 +542,7 @@ export class Chats {
     if (!held) return;
     const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
-      return (await this.measured(turn, held, messages, () => callLukasModel({
+      return (await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt,
         route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !video && !!route.backup, ...(video ? { videoReview: "frames" as const } : {}),
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
@@ -577,7 +578,47 @@ export class Chats {
   }
 
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
-  private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
+  private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: (beforeAttempt?: (route:ModelRoute,input:number,output:number)=>Promise<void>) => Promise<T>, streamed: () => number): Promise<T> {
+    if(!turn.own && pooling()?.enforce){
+      const reservations:Hold[]=[];
+      const observed:MeasuredAttempt[]=[];
+      let initial=true;
+      const admit=async(route:ModelRoute,input:number,output:number)=>{
+        const model=route.provider+":"+route.model;
+        const {rate}=rateFor(route.base?OWN_SERVER:route);
+        const price=upperBound(input,output,rate);
+        if(price===null || !Number.isSafeInteger(price) || price<=0) throw new Spent();
+        if(initial){
+          initial=false;
+          if(held.model===model && (!held.capped || held.micros>=price)){
+            reservations.push(held);
+            return;
+          }
+          // The originally selected route was skipped or its envelope changed.
+          await held.settle(0);
+        }
+        const reservation=await hold(this.pool,turn.account,this.config.grants,this.config.freeDailyUsd,{
+          model,pot:turn.videoId?"instant":this.potOf(route),micros:price,
+          free:!!route.base,videoId:turn.videoId,background:turn.background});
+        if(!reservation) throw new Spent();
+        reservations.push(reservation);
+      };
+      try { return await withAttemptObserver(attempt=>observed.push(attempt),()=>call(admit)); }
+      finally {
+        if(initial) await held.settle(0);
+        for(const [index,h] of reservations.entries()){
+          const a=observed[index];
+          if(!a || a.model!==h.model) continue; // Ambiguous outcome: keep the full hold.
+          if(a.unbilled && !a.costUsd){ await h.settle(0); continue; }
+          const item=this.price(a,messages,turn.controller.signal.aborted,streamed());
+          if(!item) continue;
+          if(item.estimated && item.paid) item.micros=Math.max(h.micros,item.micros);
+          await h.replace([{...item,background:turn.background,
+            ...(turn.videoId?{videoId:turn.videoId,pot:"instant" as const}:{})}]);
+          turn.micros+=item.micros;
+        }
+      }
+    }
     const attempts: MeasuredAttempt[] = [];
     try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
     finally {
@@ -606,7 +647,7 @@ export class Chats {
       // Stopped or broken off half-way, or answered without numbers: the provider bills it but does not tell
       // how much. An estimate is fairer than nothing, or "stop" shortly before the end would be free of charge
       // for ever. A call that was refused before the first word cost nothing.
-      if (!aborted && attempt.status !== "ok" && !streamed) return;
+      if (!aborted && attempt.status !== "ok" && !streamed && !attempt.costUsd) return;
       tokens = { fresh: estimateTokens(messages), read: 0, write: 0, output: Math.ceil(streamed / 3) };
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);

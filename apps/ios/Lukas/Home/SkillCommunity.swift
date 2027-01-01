@@ -188,22 +188,37 @@ struct CommunityDesk: View {
             if let over = p.overSpendableEUR, over > 0, p.mode == "enforce" {
                 LabeledContent(t("Above budget","Über Budget"), value: over.formatted(.currency(code:"EUR"))).foregroundStyle(.red)
             }
+            if let n = p.expectedExits, n > 0 { LabeledContent(t("Ending this month","Auslaufende Abos im Monat"), value: String(n)) }
+            if let value = p.riskEUR, value > 0 { LabeledContent(t("Additional exposure","Zusatzrisiko"), value: value.formatted(.currency(code:"EUR"))) }
+            if let value = p.overTargetEUR, value > 0 { LabeledContent(t("Above €8 target","Über dem 8-€-Ziel"), value: value.formatted(.currency(code:"EUR"))).foregroundStyle(.red) }
             if let n = p.customers { LabeledContent(t("Paying accounts", "Zahlende Konten"), value: String(n)) }
             if let avg = p.average { LabeledContent(t("Average incl. holds", "Schnitt inkl. Reservierungen"), value: avg.formatted(.currency(code: "EUR"))) }
             if let held = p.held { LabeledContent(t("Reserved", "Reserviert"), value: held.formatted(.currency(code: "EUR"))) }
             if let left = p.left { LabeledContent(t("Available", "Verfügbar"), value: left.formatted(.currency(code: "EUR"))) }
         }
+        if stats.pool.mode != "off" {
+            Section(t("Reconciliation","Kostenabgleich")) {
+                let p = stats.pool
+                if let value = p.bookedEUR { LabeledContent(t("Booked","Gebucht"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.estimatedEUR { LabeledContent(t("Estimated","Geschätzt"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.priorOpenEUR { LabeledContent(t("Open from prior months","Offen aus Vormonaten"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.bookedPerPaidMonthEUR { LabeledContent(t("Booked per paid month to date","Gebucht je bisherigem Kundenmonat"), value: value.formatted(.currency(code:"EUR"))) }
+                if let n = p.conflicts { LabeledContent(t("Conflicting receipts","Widersprüchliche Belege"), value: String(n)) }
+                if let n = p.meterGaps { LabeledContent(t("Missing readings","Fehlende Messungen"), value: String(n)) }
+            }
+        }
         if let costs = stats.costs {
             Section(t("Metered costs · UTC month", "Erfasste Kosten · UTC-Monat")) {
                 if costs.isEmpty { Text(t("No paid entries yet.", "Noch keine kostenpflichtigen Einträge.")) }
                 ForEach(costs) { line in PoolCostRow(line: line) }
-                Text(t("USD ledger. Each charge belongs to one category. Infrastructure billed separately is excluded.",
-                       "USD-Abrechnung. Jede Buchung zählt einmal. Separat berechnete Infrastruktur ist ausgenommen.")).font(.caption)
+                Text(t("USD ledger. Each charge belongs to one category. External costs appear only after reconciliation.",
+                       "USD-Abrechnung. Jede Buchung zählt einmal. Externe Kosten erscheinen erst nach dem Abgleich.")).font(.caption)
             }
         }
     }
     private func modeTitle(_ p: LukasCloud.Outcomes.Pool) -> String {
         if p.waitingForBuyer == true { return t("Waiting for first subscriber", "Wartet auf erstes Abo") }
+        if p.automatic == true && p.activated == false && p.mode == "enforce" { return t("Ready for first paid request","Bereit für erste kostenpflichtige Anfrage") }
         switch p.mode {
         case "enforce": return p.automatic == true ? t("Active · automatic", "Aktiv · automatisch") : t("Active", "Aktiv")
         case "shadow": return t("Observe only", "Nur beobachten")
@@ -234,6 +249,10 @@ private struct PoolCostRow: View {
     let line: LukasCloud.Outcomes.Cost
     private var name: String {
         switch line.activity {
+        case "computer": return t("Computer","Rechner")
+        case "fees": return t("Provider fees","Anbietergebühren")
+        case "infrastructure": return t("Infrastructure","Infrastruktur")
+        case "ai": return t("AI models","KI-Modelle")
         case "video": return t("Live camera and screen", "Livekamera und Bildschirm")
         case "edit": return t("Image editing", "Bildbearbeitung")
         case "background": return t("Background tasks", "Hintergrundaufgaben")
