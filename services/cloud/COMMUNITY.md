@@ -22,7 +22,17 @@ The dashboard covers still-existing accounts registered during the most recent 9
 - Pending reservations count. In enforce mode a crash keeps the full hold until actual reconciliation. Metered settlement must report real spend even above a hold. External invoicing, provider retries, late computer shutdown charges, exchange-rate movements, month boundaries, refunds and disappearing subscribers can still move actual average costs above target. Reconcile invoices and capacity before turning this on. This is a gate on new reservations, not a financial guarantee.
 - Return to off on every worker to disable pooling without deleting billing or history. Keep pending migrations and any production rollout separate from code review.
 
+### Launch with a mixed TestFlight and production population
+
+1. Keep the existing per-account gates while staging. Set the same approved USD-per-EUR rate and `LUKAS_POOL_MODE=shadow` on all workers. Confirm invoices, coverage of metered charges, pending holds and first paid dates before enabling allocation. No active mode accepts an absent or invalid rate.
+2. After reconciliation, configure `LUKAS_POOL_MODE=auto` with that rate on all workers together. Do not mix worker policies. Before the first active Production buyer the mode observes only and individual budgets remain binding. This is a pre-launch allowance, with no cross-account bonus and no claim that test expenses can be covered by zero buyers. Test expenses in the same UTC month still consume budget when allocation starts.
+3. The first paid reservation attempt with a qualifying subscription latches enforcement in PostgreSQL under the existing cross-worker lock. Once latched, losing all buyers blocks paid reservations even after restart or month rollover. The budget itself resets each UTC month. The existing explicit `enforce` mode always blocks with zero buyers. To suspend allocation intentionally, use `shadow` or `off` across all workers. Do not delete the activation record. Reconcile outstanding holds before reverting.
+4. The owner panel shows mode, qualifying count, buffer, available funds and overrun. The usage table works independently of exchange rate configuration. It groups metered USD amounts by activity and quota, once per ledger entry. Estimates are identified by the ledger flag. Unsettled reservations have priority over estimates. The totals are accounting signals, not invoices. Token counters are shown as recorded. They cannot establish actual savings or success rates. Reads never trigger pool activation or model calls.
+
 ## Local verification
+
+The standalone `auto-pool.test.mjs` uses a disposable PostgreSQL database and synthetic purchases. Run it alongside the existing Cloud suite when verification is authorized.
+
 
 From the repository root, install the locked dependencies and point `ADMIN_DATABASE_URL` at a disposable PostgreSQL instance with permission to create test databases. Leave the pool settings unset. The suite supplies local provider responses and signs synthetic receipts using a temporary test CA.
 

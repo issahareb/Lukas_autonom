@@ -114,10 +114,10 @@ export async function planOf(db: Db, account: string, grants: ReadonlyMap<string
  * Day, week and month start with the first question. `begin` opens them, and only `hold` does that, under
  * the lock of the account. Reading alone never starts one.
  */
-export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false): Promise<Standing> {
+export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false, lockedReservation = false): Promise<Standing> {
   const found = await planOf(db, account, grants);
   const bonus = await rewardCount(db,account) * 0.05;
-  const shared = pooling()?.enforce ? await portfolio(db,account) : undefined;
+  const shared = pooling()?.enforce ? await portfolio(db,account,lockedReservation) : undefined;
   const month = found.plan.month;
   const state = month
     ? await monthly(db,account,found,{...month,
@@ -125,7 +125,7 @@ export async function standing(db: Db, account: string, grants: ReadonlyMap<stri
         micros:month.micros + Math.floor(month.instant*bonus) + (shared?.extra ?? 0),
         instant:month.instant + Math.floor(month.instant*bonus)},begin)
     : await windowed(db,account,found,begin,bonus);
-  if (shared) state.left.paidRoom=shared.room;
+  if (shared?.enforce) state.left.paidRoom=shared.room;
   return state;
 }
 
@@ -247,9 +247,12 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
     const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     if (!person || person.stopped) throw new Halted("Stopped");
     // Take after the account lock and before any free-account lock, in every worker.
-    const capped = !item.free && pooling()?.enforce === true;
-    if (capped) await client.query("SELECT pg_advisory_xact_lock(726513912)");
-    const { plan, left, saving, quota } = await standing(client, account, grants, true);
+    const policy = pooling();
+    const guarded = !item.free && policy?.enforce === true;
+    if (guarded) await client.query("SELECT pg_advisory_xact_lock(726513912)");
+    const { plan, left, saving, quota } = await standing(client, account, grants, true, guarded);
+    // Only auto before the first production buyer may use ordinary limits.
+    const capped = guarded && (!policy?.auto || left.paidRoom !== undefined);
     // A concurrent chat may have exhausted the month since the video preflight.
     if (item.videoId && saving) return;
     if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");

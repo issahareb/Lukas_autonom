@@ -144,6 +144,12 @@ CREATE TABLE IF NOT EXISTS cards (
   allowed boolean, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS cards_conversation ON cards(conversation_id);
 CREATE INDEX IF NOT EXISTS charges_quota ON charges(quota_id);
+-- No account data. Never reopen the pre-launch window after the last buyer leaves.
+CREATE TABLE IF NOT EXISTS pool_activation (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  activated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS charges_paid_month ON charges(at) WHERE paid;
 CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
 CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
 CREATE TABLE IF NOT EXISTS purchases (

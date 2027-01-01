@@ -214,10 +214,14 @@ public final class LukasCloud: Sendable {
     public struct Fact: Decodable, Equatable, Identifiable, Sendable { public var id: Int; public var text: String; public var createdAt: Date }
 
     private let line: ServerLine
+    public let workspace: WorkspaceAPI
+    private let costOverview = ConcurrentRead<Outcomes>()
     public var address: ServerAddress { line.address }
 
     public init(address: ServerAddress, token: String? = nil, language: String) {
-        line = ServerLine(address: address, code: token, language: language)
+        let connection = ServerLine(address: address, code: token, language: language)
+        line = connection
+        workspace = WorkspaceAPI(line: connection)
     }
 
     // MARK: Without an account
@@ -518,12 +522,21 @@ extension LukasCloud {
     public struct Outcomes: Decodable, Sendable {
         public struct Pool: Decodable, Sendable {
             public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
+            public let waitingForBuyer: Bool?, automatic: Bool?
+            public let targetEUR: Double?, spendableEUR: Double?, bufferEUR: Double?, overSpendableEUR: Double?, rateUSDPerEUR: Double?
         }
         public struct Cohort: Decodable, Sendable {
             public let accounts: Int, n1: Int, d1: Int, n7: Int, d7: Int, n30: Int, d30: Int
             public let eligible: Int, converted: Int
         }
+        public struct Cost: Decodable, Sendable, Identifiable {
+            public let activity: String, bucket: String
+            public let booked: Double, estimated: Double, pending: Double
+            public let fresh: Double, cached: Double, output: Double
+            public var id: String { activity + "/" + bucket }
+        }
         public let cohort: Cohort, pool: Pool
+        public let costs: [Cost]?
     }
     private var community: String { "/cloud/learned/" }
     public func referrals() async throws -> Referral { try await line.get(community + "recommend") }
@@ -546,7 +559,10 @@ extension LukasCloud {
     public func review(_ id: UUID, action: String) async throws {
         _ = try await line.call("POST", community + "owner/review/" + id.uuidString, body: ["action":action])
     }
-    public func outcomes() async throws -> Outcomes { try await line.get(community + "owner/outcomes") }
+    public func outcomes() async throws -> Outcomes {
+        let path = community + "owner/outcomes"
+        return try await costOverview.read { [line] in try await line.get(path) }
+    }
 }
 
 extension LukasCloud {
@@ -652,6 +668,3 @@ extension LukasCloud {
     }
 }
 
-extension LukasCloud {
-    public var workspace: WorkspaceAPI { WorkspaceAPI(line: line) }
-}

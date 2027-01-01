@@ -2,26 +2,70 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 
+/// Shares only requests that overlap on one authenticated client. No result cache.
+/// A cancelled waiter cannot cancel a different view's request.
+actor ConcurrentRead<Value: Sendable> {
+    private var running: (id: UUID, task: Task<Value, Error>)?
+    private var revision = UUID()
+
+    func invalidate() {
+        revision = UUID()
+        running = nil
+    }
+
+    func read(_ fetch: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let started = revision
+        if running == nil {
+            running = (UUID(), Task { try await fetch() })
+        }
+        guard let request = running else { throw CancellationError() }
+        defer {
+            if running?.id == request.id { running = nil }
+        }
+        let value = try await request.task.value
+        try Task.checkCancellation()
+        guard started == revision else { throw CancellationError() }
+        return value
+    }
+}
+
 public struct WorkspaceAPI: Sendable {
+    private let overview = ConcurrentRead<DeskStart>()
+    init(line: ServerLine) { self.line = line }
     let line: ServerLine
     static let path = "/cloud/workspace"
     public func read() async throws -> DeskState { try await line.get(Self.path) }
-    public func start() async throws -> DeskStart { try await line.get(Self.path + "/start") }
+    public func start() async throws -> DeskStart {
+        try await overview.read { [line] in try await line.get(Self.path + "/start") }
+    }
+
+    private func post(_ suffix: String, _ fields: [String: Any]) async throws -> Data {
+        await overview.invalidate()
+        do {
+            let data = try await line.call("POST", Self.path + suffix, body: fields)
+            await overview.invalidate()
+            return data
+        } catch {
+            await overview.invalidate()
+            throw error
+        }
+    }
     public func photo(_ id: UUID) async throws -> Data {
         try await line.call("GET", Self.path + "/photo/" + id.uuidString, limit: 3_000_000)
     }
     public enum Group: String, Sendable { case project, market, library, options }
     public func update(_ group: Group, payload: Data) async throws {
         guard let fields = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else { throw LukasError.notLukas }
-        _ = try await line.call("POST", Self.path + "/" + group.rawValue, body: fields)
+        _ = try await post("/" + group.rawValue, fields)
     }
     public func record(_ trial: String, _ event: String) async throws -> Bool {
         struct Reply: Decodable { let logged: Bool }
-        let data = try await line.call("POST", Self.path + "/event", body: ["trial":trial,"event":event])
+        let data = try await post("/event", ["trial":trial,"event":event])
         return try ServerLine.decoded(Reply.self, data).logged
     }
     public func receipt(_ signed: String) async throws {
-        _ = try await line.call("POST", Self.path + "/market", body: ["action":"receipt","signed":signed])
+        _ = try await post("/market", ["action":"receipt","signed":signed])
     }
 }
 public struct DeskTrial: Decodable, Sendable {

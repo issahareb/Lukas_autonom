@@ -11,9 +11,9 @@ export function pooling() {
   const mode = process.env.LUKAS_POOL_MODE ?? "off";
   if (mode === "off") return;
   const rate = Number(process.env.LUKAS_POOL_USD_PER_EUR);
-  if (!["shadow","enforce"].includes(mode) || !Number.isFinite(rate) || rate < 0.1 || rate > 10)
+  if (!["shadow","enforce","auto"].includes(mode) || !Number.isFinite(rate) || rate < 0.1 || rate > 10)
     throw Error("Set LUKAS_POOL_MODE and LUKAS_POOL_USD_PER_EUR on every worker");
-  return { rate, enforce: mode === "enforce" };
+  return { rate, auto: mode === "auto", enforce: mode === "enforce" || mode === "auto" };
 }
 
 export async function rewardCount(db: Db, account: string) {
@@ -25,10 +25,10 @@ export async function rewardCount(db: Db, account: string) {
 // No carry over to another UTC month. Count customers once across their devices,
 // upgrades and renewals. All metered paid spend, including guests and open holds,
 // comes out of the same budget. Never add a referral to the denominator.
-export async function portfolio(db: Db, account: string) {
+export async function portfolio(db: Db, account: string, lockedReservation = false) {
   const config = pooling();
   if (!config) return;
-  const {rows:[row]} = await db.query<{customers:number;spend:number;held:number;own:number;member:boolean;progress:number}>(`
+  const {rows:[row]} = await db.query<{customers:number;spend:number;held:number;own:number;member:boolean;progress:number;activated:boolean}>(`
     WITH period AS (SELECT date_trunc('month',now() AT TIME ZONE 'UTC') AS start),
     buyers AS (SELECT DISTINCT account_id FROM purchases WHERE account_id IS NOT NULL AND environment='Production'
       AND expires_at>now() AND revoked_at IS NULL AND first_paid_at<=now()),
@@ -38,10 +38,17 @@ export async function portfolio(db: Db, account: string) {
       FROM charges,period WHERE paid AND at >= (period.start AT TIME ZONE 'UTC')
         AND at < ((period.start+interval '1 month') AT TIME ZONE 'UTC'))
     SELECT totals.*, (SELECT count(*)::int FROM buyers) customers,
+      EXISTS(SELECT 1 FROM pool_activation) activated,
       EXISTS(SELECT 1 FROM buyers WHERE account_id=$1) member,
       (extract(epoch from ((now() AT TIME ZONE 'UTC')-period.start))/
        extract(epoch from (period.start+interval '1 month'-period.start)))::float8 progress
     FROM totals,period`,[account]);
+  // Only a paid reservation under the global transaction lock may switch modes.
+  // Reports and preflight reads never write. This latch survives UTC rollovers.
+  const enforce = config.enforce && (!config.auto || row.activated || row.customers > 0);
+  if (config.auto && lockedReservation && !row.activated && row.customers > 0) {
+    await db.query("INSERT INTO pool_activation DEFAULT VALUES ON CONFLICT DO NOTHING");
+  }
   const unit=Math.floor(targetEUR*1_000_000*config.rate);
   // Ten percent is held back for metering lag, retries and final machine charges.
   const ceiling=Math.floor(unit*row.customers*spendFraction);
@@ -68,15 +75,38 @@ export async function portfolio(db: Db, account: string) {
       room=Math.min(room,Math.max(0,base+Math.floor(base*row.progress*1.5)+extra-row.own));
     }
   }
-  return {...row, ...config, room, extra, remaining, ceiling};
+  return {...row, ...config, enforce, room, extra, remaining, ceiling};
 }
 
 export async function budgetSummary(db:Db,account:string) {
   const p=await portfolio(db,account);
   if (!p) return {mode:"off"};
-  return {mode:p.enforce?"enforce":"shadow", customers:p.customers,
+  return {mode:p.enforce?"enforce":"shadow", customers:p.customers, automatic:p.auto,
+    waitingForBuyer:p.auto && !p.enforce, bufferEUR:p.customers*targetEUR*(1-spendFraction),
     targetEUR, spendableEUR:p.ceiling/1e6/p.rate, rateUSDPerEUR:p.rate,
     overSpendableEUR:Math.max(0,p.spend-p.ceiling)/1e6/p.rate,
     average:p.customers ? p.spend/1e6/p.rate/p.customers : null,
     held:p.held/1e6/p.rate, left:p.remaining/1e6/p.rate};
+}
+
+// Owner only. One row per activity and allowance. No identifiers, prompts or raw
+// model names. Held, estimated and final charges are mutually exclusive amounts.
+export async function costBreakdown(db: Db) {
+  const { rows } = await db.query(`
+    SELECT CASE WHEN video_id IS NOT NULL THEN 'video'
+                WHEN model='openai:gpt-image-2.6-flare' THEN 'edit'
+                WHEN background THEN 'background'
+                WHEN pot='search' THEN 'search' ELSE 'other' END AS activity,
+           CASE WHEN pot IN ('strong','instant','search','reserve') THEN pot ELSE 'other' END AS bucket,
+           coalesce(sum(micros) FILTER (WHERE NOT held AND NOT estimated),0)::float8 / 1000000 AS booked,
+           coalesce(sum(micros) FILTER (WHERE NOT held AND estimated),0)::float8 / 1000000 AS estimated,
+           coalesce(sum(micros) FILTER (WHERE held),0)::float8 / 1000000 AS pending,
+           coalesce(sum(input) FILTER (WHERE NOT held),0)::float8 AS fresh,
+           coalesce(sum(cached) FILTER (WHERE NOT held),0)::float8 AS cached,
+           coalesce(sum(output) FILTER (WHERE NOT held),0)::float8 AS output
+    FROM charges WHERE paid
+      AND at >= (date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+      AND at < ((date_trunc('month',now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC')
+    GROUP BY 1,2 ORDER BY 1,2`);
+  return rows;
 }
