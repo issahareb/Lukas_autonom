@@ -62,7 +62,13 @@ export async function sponsoredResearch(t, { m, pool, config, signIn, pro }) {
         async () => { throw Error("No cash hold"); },undefined,{ providers:i===1, zone:"Europe/Berlin", admitSearch });
       const look = helper => helper.run("web_search",{ query:"Wetter Essen",kind:"news",age:"day" },signal);
       const pair = await Promise.all([look(box),look(box.helper())]);
-      assert.ok(pair.every(r => r.ok && r.micros === 0 && r.text.includes(page)));
+      for (const result of pair) {
+        assert.equal(result.ok,true);
+        assert.equal(result.micros,0);
+        const sources = result.text.split("\n").map(line => line.trim())
+          .filter(line => /^https?:\/\//.test(line));
+        assert.deepEqual(sources,[page],"both readers see the exact, complete source URL once");
+      }
       const fees = await pool.query("SELECT micros::int,paid FROM charges WHERE account_id=$1 AND pot='search'",[account.id]);
       assert.deepEqual(fees.rows,[{micros:0,paid:false}]);
     }
