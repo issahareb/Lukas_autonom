@@ -432,6 +432,13 @@ public final class LukasCloud: Sendable {
     }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
+    /// Read-only, including before the account's first run.
+    public func computerStatus() async throws -> String {
+        struct Reply: Decodable, Sendable { let state: String }
+        let reply: Reply = try await line.get("/cloud/computer/status")
+        return reply.state
+    }
+
     public struct Execution: Decodable, Sendable {
         public let output: String
         public let code: Int?

@@ -93,6 +93,7 @@ enum Tool: String, CaseIterable, Identifiable {
 struct ToolMenu: View {
     @Environment(AppState.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showsComputer = false
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
     var body: some View {
@@ -116,17 +117,22 @@ struct ToolMenu: View {
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
         .presentationBackground(.regularMaterial)
+        .sheet(isPresented: $showsComputer) {
+            WorkbenchView(book: app.workbench, fromTools: true)
+                .presentationDetents([.large])
+        }
     }
 
     private var detents: Set<PresentationDetent> {
         if typeSize.isAccessibilitySize { return [.large] }
-        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 224 : 280) : 548
+        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 308 : 364) : 632
         return [.height(height), .large]
     }
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 16) {
             if app.isHosted {
+                workplace
                 // Same eligibility as AccountSections. Never load a server page for a cloud user.
                 if app.account?.isLoose == false {
                     group([.skills, .memory, .lukas, .settings])
@@ -135,10 +141,42 @@ struct ToolMenu: View {
                 }
             } else {
                 group([.skills, .inbox, .knowledge, .phone], title: t("Quick access", "Schnellzugriff"))
+                workplace
                 group([.studio, .code, .agents, .plugins], title: t("Create", "Erstellen"))
                 group([.numbers, .wallet, .lukas, .settings], title: t("Manage", "Verwalten"))
             }
         }
+    }
+
+    // A native sheet keeps the current chat in place. Never use the operator's
+    // /development web page or choose an account from a client-supplied ID.
+    private var workplace: some View {
+        Button { showsComputer = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: app.isHosted ? "desktopcomputer" : "laptopcomputer")
+                    .font(.title3).foregroundStyle(.glowText).frame(width: 26)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(app.isHosted ? t("My computer", "Mein Rechner") : t("Workspace", "Arbeitsplatz"))
+                        .font(.headline).foregroundStyle(.ink)
+                    Text(workplaceDetail).font(.footnote).foregroundStyle(.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.muted)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+            .background(Color.card.opacity(0.65), in: .rect(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tool-computer")
+    }
+
+    private var workplaceDetail: String {
+        guard app.isHosted else { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
+        guard let account = app.account else { return t("Check access", "Zugang prüfen") }
+        if account.guest != nil || account.isFree { return t("Local editor · Linux with Pro or Max", "Lokaler Editor · Linux mit Pro oder Max") }
+        return t("Linux · Files, editor and console", "Linux · Dateien, Editor und Konsole")
     }
 
     private func group(_ tools: [Tool], title: String? = nil, singleColumn: Bool = false) -> some View {

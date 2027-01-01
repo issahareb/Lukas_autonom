@@ -4022,8 +4022,16 @@ test("IDE files stay on the account disk, reject paths and never overwrite", asy
   const file = (user, kind, name, source = "") => user.ask("POST", "/cloud/computer/run", { requestID: randomUUID(), kind, name, source });
   config.ide = true;
   try {
+    const status = "/cloud/computer/status";
+    const starts = rail.started;
+    assert.deepEqual((await who.get(status)).data, {state:"not_created"});
+    assert.equal(await computerOf(who), undefined);
+    assert.equal(rail.started, starts);
     assert.equal((await file(who, "save", "../cross.txt", "test")).status, 400);
     assert.equal((await file(who, "save", "Note.txt", "Grüße")).data.code, 0);
+    assert.deepEqual((await who.get(status)).data, {state:"running"});
+    assert.deepEqual((await other.get(status+"?account="+who.id)).data, {state:"not_created"});
+    assert.equal(await computerOf(other), undefined);
     const duplicate = await file(who, "save", "Note.txt", "oops");
     assert.equal(duplicate.status, 200);
     assert.notEqual(duplicate.data.code, 0);
@@ -4031,10 +4039,17 @@ test("IDE files stay on the account disk, reject paths and never overwrite", asy
     assert.equal(separate.status, 200);
     assert.notEqual(separate.data.code, 0);
     assert.equal(separate.data.output, "");
+    assert.notEqual((await computerOf(who)).machine, (await computerOf(other)).machine);
+    assert.notEqual((await computerOf(who)).name, (await computerOf(other)).name);
+    assert.equal((await file(other, "save", "Note.txt", "Separate")).data.code, 0);
     await idle(who); await computers.tick();
+    const pausedAt = rail.started;
+    assert.deepEqual((await who.get(status)).data, {state:"stopped"});
+    assert.equal(rail.started, pausedAt);
     const restored = await file(who, "read", "Note.txt");
     assert.equal(restored.status, 200);
     assert.equal(restored.data.output, "Grüße");
+    assert.equal((await file(other, "read", "Note.txt")).data.output, "Separate");
   } finally {
     delete config.ide;
     await computers.wipe(who.id);
