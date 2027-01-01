@@ -349,6 +349,33 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(line.sent.map(\.hasWaited) == [false, true, true], "a yes from before the question counts for nothing")
     }
 
+    @Test func automaticCorrectionLeavesTheNextTaskInTheQueue() async throws {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0.05), language: "en")
+        chat.draft = "revenue"
+        chat.send()
+        await until("first turn") { chat.turn?.isSaved == true }
+        chat.draft = "Danach eine Tabelle"
+        chat.wait()
+        chat.draft = "Korrektur: nur Dezember"
+        chat.wait()
+        await until("correction joined") { chat.joined.first?.text == "Korrektur: nur Dezember" }
+        #expect(chat.waiting.map(\.text) == ["Danach eine Tabelle"])
+        chat.draft = "Stopp!"
+        chat.wait()
+        await until("stopped") { !chat.isBusy }
+        #expect(chat.waiting.map(\.state) == [.held])
+    }
+
+    @Test func followUpIntent() {
+        for text in ["Stopp!", "bitte abbrechen", "Please stop.", "Hör auf"] { #expect(FollowUp(text) == .stop) }
+        for text in ["Nicht senden!", "Korrektur: 9 Uhr", "70 statt 90", "Don't publish", "Only December"] {
+            #expect(FollowUp(text) == .correct)
+        }
+        for text in ["Danach eine E-Mail", "Wichtig: neuer Auftrag", "Ja", "/goal Stop", "Was heißt Stopp?"] {
+            #expect(FollowUp(text) == .queue)
+        }
+    }
+
     @Test func aWaitingMessageJoinsTheRunningAnswer() async throws {
         let chat = ChatModel(service: DemoLukas(language: "en", pace: 0.03), language: "en")
         chat.draft = "revenue"

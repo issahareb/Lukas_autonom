@@ -59,6 +59,7 @@ public final class ChatModel {
     @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
     /// Asked right before a message goes out. false: it stays in the field.
     @ObservationIgnored public var mayAsk: () -> Bool = { true }
+    @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
     @ObservationIgnored private var live: ChatTurn?
@@ -91,8 +92,37 @@ public final class ChatModel {
     public func wait() {
         guard canWait else { return }
         let newest = max(messages.map(\.id).max() ?? 0, live?.savedMessageId ?? 0, joined.last?.id ?? 0)
-        waiting.append(WaitingMessage(draft.trimmingCharacters(in: .whitespacesAndNewlines), after: newest))
+        var item = WaitingMessage(draft.trimmingCharacters(in: .whitespacesAndNewlines), after: newest)
         draft = ""
+        switch FollowUp(item.text) {
+        case .stop: stop()
+        case .queue: waiting.append(item)
+        case .correct:
+            item.target = turnKey
+            // If delivery is already too late, corrections still precede unrelated jobs.
+            let place = waiting.firstIndex { $0.state == .waiting && FollowUp($0.text) == .queue } ?? waiting.endIndex
+            waiting.insert(item, at: place)
+            if live?.isSaved == true { deliverCorrections() }
+        }
+    }
+
+    private func deliverCorrections() {
+        guard let id = conversationId, let key = turnKey, !stopRequested else { return }
+        for item in waiting where item.state == .waiting && item.target == key {
+            mark(item.id, .adding)
+            let previous = corrections
+            corrections = Task { [weak self, service, language] in
+                await previous?.value
+                guard let self, self.turnKey == key, self.conversationId == id, !self.stopRequested,
+                      self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+                do { try await service.correct(item.text, key: item.id, to: id, turn: key, language: language) }
+                catch {
+                    guard self.turnKey == key, !self.stopRequested,
+                          self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+                    self.mark(item.id, .waiting)
+                }
+            }
+        }
     }
 
     private func mark(_ id: UUID, _ state: WaitingMessage.State) {
@@ -102,7 +132,7 @@ public final class ChatModel {
     /// Right into the running answer. Without one it goes out as a message now.
     public func sendNow(_ item: WaitingMessage) {
         guard isBusy, let id = conversationId else { return begin(item, byItself: false) }
-        guard item.canJoin else { return }
+        guard item.canJoin, item.state != .adding, item.state != .sending else { return }
         mark(item.id, .adding)
         Task { [weak self, service, language] in
             // Too late or no connection: it goes out by itself after this answer.
@@ -269,6 +299,12 @@ public final class ChatModel {
         var broken: LukasError?
         do {
             let id = try await conversation(about: notice)
+            guard turnKey == message.turn else { return }
+            if stopRequested {
+                giveBack()
+                finishTurn()
+                return
+            }
             for try await event in service.send(message, to: id) { apply(event) }
         } catch is CancellationError {
         } catch { broken = Self.reason(error) }
@@ -327,6 +363,9 @@ public final class ChatModel {
         switch event {
         case .saved:
             waiting.removeAll { $0.state == .sending }
+            if stopRequested, let id = conversationId, let key = turnKey {
+                Task { try? await service.stop(conversation: id, turn: key) }
+            } else { deliverCorrections() }
             paint()
         case .joined(let key, let id):
             if let item = waiting.first(where: { $0.id.uuidString.lowercased() == key }) {
@@ -362,6 +401,7 @@ public final class ChatModel {
         live = nil
         turn = nil
         turnKey = nil
+        corrections = nil
         joined = []
         writing.clear()
     }
@@ -389,12 +429,13 @@ public final class ChatModel {
     }
 
     public func stop() {
-        guard let id = conversationId, isBusy else { return }
+        guard isBusy else { return }
         stopRequested = true
         onFlow?(.stopRequested)
         let key = turnKey, service = service
         // After a stop nothing goes out by itself any more. What was handed over is looked up once more.
         waiting = waiting.map { var item = $0; if item.state != .sending { item.state = item.state == .adding ? .sending : .held }; return item }
+        guard let id = conversationId else { return }
         // Lukas answers a stop with a last sentence. The open line stays, so that it arrives.
         Task { try? await service.stop(conversation: id, turn: key) }
     }

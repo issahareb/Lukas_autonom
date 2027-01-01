@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { followUp } from "@workspace/lukas-core/agent/follow-up";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dropWaiting, forgetWaiting, holdWaiting, markWaiting, settle, takeBack, wait, waitingFor, type Waiting } from "./message-queue";
 
@@ -17,6 +18,21 @@ describe("waiting messages", () => {
     expect(sessionStorage.getItem("lukas_waiting_1")).toBeNull();
     expect(waitingFor(2)).toHaveLength(1);
     expect(waitingFor(null)).toEqual([]);
+  });
+
+  it("keeps corrections ordered ahead of separate jobs on late delivery", () => {
+    for (const text of ["Stopp!", "bitte abbrechen", "Please stop.", "Hör auf"]) expect(followUp(text)).toBe("stop");
+    for (const text of ["Nicht senden!", "Korrektur: 9 Uhr", "70 statt 90", "Don't publish", "Only December"])
+      expect(followUp(text)).toBe("correct");
+    for (const text of ["Danach eine E-Mail", "Wichtig: neuer Auftrag", "Ja", "/goal Stop", "Was heißt Stopp?"])
+      expect(followUp(text)).toBe("queue");
+    wait(1, "Job A", 3);
+    const first = wait(1, "Only December", 3, true);
+    markWaiting(1, first.key, "adding");
+    wait(1, "Job B", 3);
+    wait(1, "Korrektur: November", 3, true);
+    takeBack(1, first.key);
+    expect(waitingFor(1).map(row => row.text)).toEqual(["Only December", "Korrektur: November", "Job A", "Job B"]);
   });
 
   it("ignore a damaged store", () => {

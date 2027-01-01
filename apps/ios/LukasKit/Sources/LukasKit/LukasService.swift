@@ -32,6 +32,7 @@ public protocol LukasService: AnyObject, Sendable {
     func stop(conversation: Int, turn: UUID?) async throws
     /// For the answer that is being written. Refused when it is too late; then the message goes out as the next one.
     func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws
+    func correct(_ text: String, key: UUID, to conversation: Int, turn: UUID, language: String) async throws
     func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws
 
     func frontierCard(in conversation: Int) async throws -> FrontierCard?
@@ -88,6 +89,9 @@ extension LukasService {
     public func wear(accent hex: UInt32) async throws {}
     public func comfort() async throws -> LukasStatus.Feeling? { nil }
     public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws { throw LukasError.server(status: 409, message: nil) }
+    public func correct(_ text: String, key: UUID, to conversation: Int, turn: UUID, language: String) async throws {
+        try await add(text, key: key, to: conversation, language: language)
+    }
     public func see(message: Int, in conversation: Int) async throws {}
     public func opensGoogle() async throws -> Bool { true }
     public func startHints() async throws -> StartHints { .none }

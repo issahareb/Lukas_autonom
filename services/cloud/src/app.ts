@@ -483,7 +483,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { id } = await conversationOf(req, req.params.id), key = String(req.body?.key ?? ""), text = typeof req.body?.content === "string" ? req.body.content.trim() : "";
     const say = texts(languageOf(req.body?.sprache ?? req.headers["accept-language"]));
     if (!/^[0-9a-f-]{36}$/i.test(key) || !text) throw new Declined(400, say.empty);
-    if (!chats.add(who(req), id, { key, text })) throw new Declined(409, say.tooLate);
+    if (!chats.add(who(req), id, { key, text, priority: req.body.priority === true }, req.body.turn)) throw new Declined(409, say.tooLate);
     res.status(202).json({ ok: true });
   });
   app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });

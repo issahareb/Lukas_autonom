@@ -19,6 +19,7 @@ public struct WaitingMessage: Identifiable, Equatable, Sendable {
     public internal(set) var state = State.waiting
     /// The newest message of the conversation when this one was written.
     let after: Int
+    var target: UUID?
 
     init(_ text: String, after: Int) { id = UUID(); self.text = text; self.after = after }
 
@@ -49,5 +50,24 @@ public struct WaitingMessage: Identifiable, Equatable, Sendable {
     subscript(_ conversation: Int) -> [WaitingMessage] {
         get { lists[conversation] ?? [] }
         set { lists[conversation] = newValue.isEmpty ? nil : newValue }
+    }
+}
+
+/// Only classify text typed by the user. An unrelated task stays in the ordinary queue.
+enum FollowUp: Equatable {
+    case stop, correct, queue
+
+    init(_ input: String) {
+        let text = input.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        func matches(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        if matches(#"^(?:bitte |please )?(?:stopp?|halt|abbrechen|brich (?:das |jetzt )?ab|hör auf|hoer auf|cancel|stop now|sofort stoppen|stopp? sofort)(?: bitte| please)?[.! ]*$"#) {
+            self = .stop
+        } else if text.isEmpty || text.hasPrefix("/") || matches(#"^(?:ja|yes|ok|okay|erlaubt|freigabe|genehmigt|approved|approve)\b"#) ||
+            matches(#"^(?:(?:wichtig|dringend|important|urgent)[:,! ]+)?(?:danach|anschließend|anschliessend|als nächstes|neue[rns]? (?:aufgabe|auftrag)|separat|außerdem|ausserdem|zusätzlich|next task|new task|after that|then|also please)\b"#) {
+            self = .queue
+        } else if matches(#"^(?:bitte |please )?(?:stopp?|halt|warte|wait|nein|no|doch nicht|korrektur|nachtrag|änderung|achtung|wichtig|dringend|correction|actually|important|urgent|instead|i meant|ich meinte|ich meine|stattdessen|mach (?:das|es) (?:doch |bitte )?|ändere (?:das|es)|kürzer|shorter|make it|change it|nur|only|ohne|without|nicht|kein(?:e|en|er|es)?|don[’']t|do not|nichts|vergiss nicht|für diese aufgabe|for this task)\b"#) ||
+            matches(#"\b(?:nicht (?:mehr )?(?:senden|schicken|löschen|ausführen|veröffentlichen|kaufen|anrufen|hochladen|deployen|mergen)|auf keinen fall|noch nicht|statt|stattdessen|instead of|(?:do not|don[’']t|never) (?:send|delete|run|publish|buy|call|upload|deploy|merge))\b"#) {
+            self = .correct
+        } else { self = .queue }
     }
 }

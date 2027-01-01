@@ -64,6 +64,7 @@ import { MotionFilm, filmOrigin } from "@/components/motion-film";
 import { DraftFiles, MessageFiles, fileKind, isFilesOnly, type ChatFile } from "@/components/chat-files";
 import { FrontierCard, frontierQuestion, type FrontierQuestion } from "@/components/frontier-card";
 import { NoticeQuote } from "@/components/notice-question";
+import { followUp } from "@workspace/lukas-core/agent/follow-up";
 import { WaitingMessages } from "@/components/waiting-messages";
 import { dropWaiting, holdWaiting, markWaiting, sendWaiting, takeBack, useWaiting, wait, waitingFor, type Waiting } from "@/lib/message-queue";
 import { planPreference } from "@/lib/plan-session";
@@ -202,6 +203,7 @@ export default function Chat() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const expectedReply = useRef<{ chat: number; user: number } | null>(null);
+  const delivery = useRef(new Map<string, Promise<void>>());
   const turnKey = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -946,8 +948,32 @@ export default function Chat() {
     }
     if (working && activeId && !uploading && !pending.length) {
       if (!input.trim()) return;
-      wait(activeId, input, Math.max(expectedReply.current?.user ?? 0, allMessages.at(-1)?.id ?? 0));
+      const route = followUp(input);
+      if (route === "stop") {
+        setInput("");
+        handleCancel();
+        return;
+      }
+      const item = wait(activeId, input, Math.max(expectedReply.current?.user ?? 0, allMessages.at(-1)?.id ?? 0), route === "correct");
       setInput("");
+      const target = streaming && turnSaved ? turnKey.current : undefined;
+      if (route === "correct" && target) {
+        markWaiting(activeId, item.key, "adding");
+        // Preserve arrival order even if the second POST would finish first. The
+        // live stream, not the HTTP 202, confirms that the correction was saved.
+        const chains = delivery.current;
+        const sent = (chains.get(target) ?? Promise.resolve()).then(async () => {
+          if (!waitingFor(activeId).some(row => row.key === item.key && row.state === "adding")) return;
+          if (turnKey.current !== target) return takeBack(activeId, item.key);
+          const accepted = await fetch(`${BASE}/api/anthropic/conversations/${activeId}/add`, {
+            method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({ key: item.key, content: item.text, sprache: activeLanguage(), priority: true, turn: target }),
+          });
+          if (!accepted.ok) takeBack(activeId, item.key);
+        }).catch(() => takeBack(activeId, item.key));
+        chains.set(target, sent);
+        void sent.finally(() => { if (chains.get(target) === sent) chains.delete(target); });
+      }
       return;
     }
     if (exportLocked || streaming || uploading || sendLock.current || plan.busy || (!input.trim() && !pending.length)) return;

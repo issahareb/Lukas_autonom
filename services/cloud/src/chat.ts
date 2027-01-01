@@ -55,10 +55,11 @@ type Turn = {
   background?: boolean;
   /** Said by the person while he works. Missing: nothing more is taken into this turn. */
   added?: Added[];
+  seenAdditions?: Set<string>;
   /** The person pays the provider themselves (keys.ts). */
   own?: OwnKey;
 };
-export type Added = { key: string; text: string };
+export type Added = { key: string; text: string; priority?: boolean };
 export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -115,11 +116,16 @@ export class Chats {
    * A message for the turn that is running. He reads it after his next step, and the line then says so. What
    * comes too late stays with the app, which sends it as the next question.
    */
-  add(account: string, conversation: number, { key, text }: Added): boolean {
+  add(account: string, conversation: number, { key, text, priority }: Added, target?: string): boolean {
     const turn = this.turns.get(conversation);
     if (turn?.account !== account || !turn.added || turn.controller.signal.aborted || !text || text.length > MAX_ADDED_TEXT) return false;
-    if (turn.added.some((one) => one.key === key)) return true;
-    return turn.added.length < MAX_ADDED && turn.added.push({ key, text }) > 0;
+    if (priority && (!target || target !== turn.id)) return false;
+    const seen = turn.seenAdditions ??= new Set<string>();
+    if (seen.has(key)) return true;
+    if (turn.added.length >= MAX_ADDED) return false;
+    seen.add(key);
+    turn.added.push({ key, text, priority });
+    return true;
   }
   /** Before the service ends: give running answers a moment, then keep what is there. */
   async close(patience: number): Promise<void> {
@@ -285,6 +291,7 @@ export class Chats {
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };
+    const correctionPending = () => turn.added?.some(item => item.priority) ?? false;
     const hear = async () => {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
         const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
@@ -296,7 +303,7 @@ export class Chats {
     };
     const errand = (context: Messages) => this.errand(turn, { route: own ? ownRoute(own, "small") : this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
     try {
-      if (hard && way.pot === "strong") {
+      if (hard && way.pot === "strong" && !correctionPending()) {
         const started = Date.now();
         send({ tool: "ask_helpers", input: "" });
         const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
@@ -336,6 +343,13 @@ export class Chats {
         turn.model = result.route.model;
         send({ modell: result.route.model, eigenerServer: !!result.route.base });
         keepThought();
+        // Account for the completed call above, but never start an obsolete action.
+        // On the last allowed round the client keeps unacknowledged messages.
+        if (correctionPending() && !last) {
+          send({ neustart: true });
+          draft = "";
+          continue;
+        }
         if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
@@ -345,7 +359,10 @@ export class Chats {
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
           if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
           let outcome: ToolResult;
-          if (call.name === "ask_helpers") {
+          if (signal.aborted) throw new Halted();
+          if (correctionPending()) {
+            outcome = { ok: false, text: "Skipped before execution due to a new instruction." };
+          } else if (call.name === "ask_helpers") {
             const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
             const back = reports.filter((report) => report !== undefined);
             // When they do not answer, he looks things up himself from the next round on.

@@ -11,6 +11,7 @@ export type Waiting = {
   text: string;
   /** The newest message of the conversation when this one was written. */
   after: number;
+  priority?: boolean;
   /** waiting: goes out by itself. held: only after a click. adding: handed to the running turn. sending: on its way as a message of its own. */
   state: "waiting" | "held" | "adding" | "sending";
 };
@@ -38,8 +39,14 @@ function change(chat: number, edit: (list: Waiting[]) => Waiting[]) {
   try { if (next.length) sessionStorage.setItem(place(chat), JSON.stringify(next)); else sessionStorage.removeItem(place(chat)); } catch { /* Then it lasts as long as this page. */ }
   listeners.forEach(tell => tell());
 }
-export const wait = (chat: number, text: string, after: number) =>
-  change(chat, list => [...list, { key: crypto.randomUUID(), text: text.trim(), after, state: "waiting" }]);
+export function wait(chat: number, text: string, after: number, priority = false): Waiting {
+  const item: Waiting = { key: crypto.randomUUID(), text: text.trim(), after, state: "waiting", ...(priority ? { priority } : {}) };
+  change(chat, list => {
+    const place = priority ? list.findIndex(entry => entry.state === "waiting" && !entry.priority) : -1;
+    return place < 0 ? [...list, item] : [...list.slice(0, place), item, ...list.slice(place)];
+  });
+  return item;
+}
 export const dropWaiting = (chat: number, key: string) => change(chat, list => list.filter(item => item.key !== key));
 export const markWaiting = (chat: number, key: string, state: Waiting["state"]) => change(chat, list => list.map(item => item.key === key ? { ...item, state } : item));
 /** Not handed over after all. By now it may already be on its way as a message of its own. */

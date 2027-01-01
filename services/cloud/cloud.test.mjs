@@ -4635,3 +4635,27 @@ test("re-index existing rows independently of the encoder and without changing t
   const rows = (await a.get("/cloud/facts?space=document")).data;
   assert.deepEqual(rows.map(x => [x.id,x.text,x.goalRefs]), [[-31,text,[10]]]);
 });
+
+test("priority correction supersedes unstarted effects and can only reach the intended turn once", async () => {
+  const a = await pro("urgent-correction@example.com"), chat = await a.chat();
+  const turn = randomUUID(), key = randomUUID();
+  const steer = target => a.ask("POST", `/anthropic/conversations/${chat}/add`,
+    { turn: target, key, content: "Korrektur: nichts speichern", priority: true });
+  provider.script = [
+    say("Gleich.", { hold: true, ...call("save_memory", { fact: "Wrong date" }) }),
+    say("Nichts gespeichert.", { hold: true }),
+  ];
+  const pending = a.talk(chat, "Merke dir einen Termin", { turn });
+  await until(() => provider.hold, "first answer");
+  assert.equal((await steer(randomUUID())).status, 409);
+  assert.equal((await steer(turn)).status, 202);
+  const go = provider.hold; provider.hold = undefined; go();
+  await until(() => provider.hold, "revised answer");
+  assert.equal((await steer(turn)).status, 202);
+  const finish = provider.hold; provider.hold = undefined; finish();
+  const { events, answer } = await pending;
+  assert.equal(answer, "Nichts gespeichert.");
+  assert.equal(events.filter(e => e.hinzugefuegt?.key === key).length, 1);
+  assert.deepEqual((await a.get("/cloud/facts")).data, []);
+  assert.equal((await steer(turn)).status, 409);
+});
