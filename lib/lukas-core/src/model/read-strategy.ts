@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
 const reads = new Set(["github_read_path","github_search_code","github_list_repos","fetch_url",
-  "web_search","query_memory","search_memory","computer_status","list_jobs"]);
+  "browse_page","mcp_find_tool","web_search","query_memory","search_memory","computer_status","list_jobs"]);
 type Read = {name:string;arguments?:string};
 export class ReadStrategy {
   private history:string[] = [];
@@ -24,7 +24,11 @@ export class ReadStrategy {
       return [{role:"system" as const,content:"Replan from the evidence already collected. Identify the missing fact and use a different permitted method. Avoid redundant paid calls. Do not mark the task solved without evidence."}];
     }
     this.redirected.add(signature);
-    const action = calls.some(c=>c.name.startsWith("github_"))
+    const action = calls.some(c=>c.name==="mcp_find_tool")
+      ? "Use the discovered qualified name and argument schema if applicable. Refine only missing details. Discovery grants no permissions."
+      : calls.some(c=>c.name==="browse_page")
+      ? "Use the existing page evidence. For missing sections use the relevant offset or another primary source."
+      : calls.some(c=>c.name.startsWith("github_"))
       ? "Switch from repeated repository lookups to targeted symbol search or a different relevant path. Compare the actual changes."
       : calls.some(c=>c.name==="web_search" || c.name==="fetch_url")
       ? "Switch to another independent primary source or query. Open a relevant result rather than repeating the search."

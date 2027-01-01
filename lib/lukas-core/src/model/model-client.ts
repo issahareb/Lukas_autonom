@@ -5,6 +5,7 @@ import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
 import { filterCall } from "../prompt-filter";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { traceTurn } from "./turn-replay.ts";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
@@ -121,6 +122,7 @@ type CallInput = {
   terminalEvidence?: boolean;
   /** Completed reads preceding a model transition in this particular turn. */
   handoffReads?: ReadonlySet<string>;
+  handoffForRoute?: (candidate: ModelRoute) => ReadonlySet<string> | undefined;
   /**
    * Let the provider search the web for this request. Replaces `tools`, OpenAI and Anthropic routes
    * only. Every search costs a fee on top of the tokens; it is booked with the call.
@@ -1261,20 +1263,6 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Idle tools shorten old results the same way as the round before, or the beginning would differ.
   const canRetrieve = (idleTools ?? input.tools)?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const inputTextChars = messageTextChars(input.messages);
-  // Providers with a cache get old results shortened in batches, or no round would find the one before it.
-  const batch = ["openai", "anthropic"].includes(input.route.provider) ? COMPACTION_BATCH : 0;
-  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch, input.handoffReads);
-  const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
-  const waiting = !batch ? 0
-    : Math.max(0, compactedTextChars - messageTextChars(compactToolResults(input.messages, canRetrieve, input.kontext)));
-  const matched = fitContextWithStats(compacted, input.kontext?.faktor, waiting);
-  const messages = matched.messages;
-  const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
-  const clean = messages.map((m: any) =>
-    typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
-      ? { ...m, content: withoutSeparator(m.content) } : m,
-  );
-  const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
   if (input.webSearch && (!["openai", "anthropic"].includes(input.route.provider) || input.onDelta || input.tools?.length || input.attemptLimit)) throw new Error("Web search needs an OpenAI or Anthropic route without other tools");
   const routes = input.webSearch || input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
@@ -1295,6 +1283,22 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     if (!input.providerKey && !route.base && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     // An own server gets one try. Whatever goes wrong there, the next model answers.
     const oneTry = !!route.base && index < routes.length - 1;
+    // A provider fallback is also a cold handoff. Build its own view
+    // from the original history before reserving this attempt.
+    // Providers with a cache get old results shortened in batches, or no round would find the one before it.
+    const batch = ["openai", "anthropic"].includes(route.provider) ? COMPACTION_BATCH : 0;
+    const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch, input.handoffForRoute?.(route) ?? input.handoffReads);
+    const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
+    const waiting = !batch ? 0
+      : Math.max(0, compactedTextChars - messageTextChars(compactToolResults(input.messages, canRetrieve, input.kontext)));
+    const matched = fitContextWithStats(compacted, input.kontext?.faktor, waiting);
+    const messages = matched.messages;
+    const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
+    const clean = messages.map((m: any) =>
+      typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
+        ? { ...m, content: withoutSeparator(m.content) } : m,
+    );
+    const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
     if (oneTry && route.context && estimateTokens({ messages, tools: input.tools }) * 0.6 + 1_000 > route.context) continue;
     const local = route.provider === "local" ?
       {model:route.model,base,key:route.base ? fastServerKey(route.base) : localApiKey() ?? input.providerKey} : undefined;
@@ -1345,12 +1349,14 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         await p.beforeAttempt(p.route, estimateTokens({messages:p.messages,tools:declared}),outputLimit(p),attemptId);
       }
       // Only counters enter the context telemetry, never the customer key or text.
-      return measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
+      const reply = await measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
         hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));
+      traceTurn("reply",{attemptId,content:reply.content,calls:reply.toolCalls,finishReason:reply.finishReason});
+      return reply;
     };
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);

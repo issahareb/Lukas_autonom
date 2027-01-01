@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { discoverTogether } from "./read-cache";
 import type { ToolContext } from "./lukas-tools";
 import { recordToolSearch } from "./usage-job";
 import { workspaceFeedback } from "./workspace-tools";
@@ -19,7 +20,8 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
 
   switch (name) {
     case "mcp_find_tool": {
-      const result = await mcpFindTool(typeof input.query === "string" ? input.query : "");
+      const query = typeof input.query === "string" ? input.query : "";
+      const result = await discoverTogether(query, ctx.signal, () => mcpFindTool(query));
       recordToolSearch(result.startsWith("{"));
       return result;
     }

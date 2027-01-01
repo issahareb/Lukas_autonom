@@ -14,6 +14,8 @@ export class TurnEfficiency {
   reset() {
     this.strategy.reset();
     this.progress=0;
+    this.lookups=0;
+    this.priorRound=0;
     this.seen.clear();
     this.handoff.clear();
     this.earlier.clear();
@@ -28,6 +30,7 @@ export class TurnEfficiency {
   private latest: string[] = [];
   private readonly handoff = new Set<string>();
   private progress = 0;
+  private lookups = 0;
   private suggested = false;
   private priorRound = 0;
 
@@ -51,11 +54,19 @@ export class TurnEfficiency {
     for (const id of this.latest) this.earlier.add(id);
     this.latest = [];
     const redirect = this.strategy.observe(calls,answers,failed);
+    // Mixed batches may contain receipts and mutations. Only individual
+    // successful public reads qualify. Never compact an interactive session.
+    if (calls.length === answers.length && calls.length === failed.length) {
+      this.latest = calls.filter((c,i) => isReusableRead(c.name) &&
+        !failed[i] && !unusableRead(answers[i]) && answers[i].trim().length >= 80).map(c => c.id);
+      if (calls.some(c => c.name === "mcp_find_tool") && ++this.lookups === 2 && !redirect.length) {
+        redirect.push({ role:"system", content:"Nutze bereits gefundene passende Tools mit ihrem vollständigen Namen und Schema. Suche gezielt nach fehlenden Funktionen. Prüfe bei Änderungen erneut. Berechtigungen bleiben erforderlich." });
+      }
+    }
     const useful = calls.length > 0 && calls.length === answers.length && calls.length === failed.length &&
       calls.every((c,i) => isReusableRead(c.name) && c.name !== "browse_page" &&
         !failed[i] && !unusableRead(answers[i]) && answers[i].trim().length >= 80);
     if (!useful || redirect.length) { this.progress = 0; return redirect; }
-    this.latest = calls.map(c => c.id);
     let novel = false;
     for (const answer of answers) {
       const digest = createHash("sha256").update(answer).digest("hex");

@@ -17,6 +17,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { isFailure } from "../lib/tool-result";
+import { traceTurn, withLocalReplay } from "@workspace/lukas-core/model/turn-replay";
 import { TurnEfficiency } from "../lib/turn-efficiency";
 import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
@@ -226,7 +227,7 @@ async function buildAttachmentParts(
 // The old /anthropic path remains composed of compatibility grounds. Internally, it is
 // provider-dependent. Special model outputs are NOT streamed directly to the UI; only the uniform
 // Lukas output layer is visible.
-router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsageJob("chat", Number(req.params.id), async () => {
+router.post("/anthropic/conversations/:id/messages", async (req, res) => withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
   const turnStartedAt = Date.now();
   /*
    * Signs of life on the line. That's why Lukas did not respond sporadically. On this route, the
@@ -436,6 +437,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         })
       : { userMessage: await saveMessage(db), pendingAttachments: [] };
     const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
+    if (privateTurn && !selected.length) traceTurn("task",{content,job:currentJobId()});
     if (privateTurn) closeAdditions = openForAdditions(convId, typeof turnKey === "string" ? turnKey : undefined);
     // Acknowledge only after the selected files and message have committed together.
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ savedMessageId: userMessage.id })}\n\n`);
@@ -778,7 +780,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         idleTools: receiptChecked ? offeredTools : undefined,
         sharedTools: SHARED_TOOLS,
         messages: convo,
-        handoffReads: receiptChecked || hasVideo ? undefined : efficiency.forRoute(roundsRoute),
+        handoffForRoute: receiptChecked || hasVideo ? undefined : candidate => efficiency.forRoute(candidate),
         onDelta: receiptChecked ? undefined : onDelta,
       }), loop.remainingMs()).catch(error=>{
         if(!receiptChecked)throw error;
@@ -1017,6 +1019,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }, { stopped: stopTools });
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
+      traceTurn("batch",{calls:result.toolCalls,results:toolMessages});
       convo.push(...toolMessages);
       if (replay?.tool === "ruf_an") {
         // Never ask the model to reconstruct, repeat or embellish a confirmed call.
@@ -1190,6 +1193,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       recordDebugEvent("chat", localizedCopy.emptyAnswerTools(`${usedTools.join(", ") || "keine"}`));
     }
 
+    if (fullResponse) traceTurn("final",{answer});
     send({ content: answer });
     thoughtsStore();
     const sourceReport = sources?.review(answer, guided);
@@ -1251,6 +1255,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     closeAdditions?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
-}));
+})));
 
 export default router;

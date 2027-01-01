@@ -114,7 +114,7 @@ type WebRead = { text: string; evidence: WebObservation[] };
 type WebEntry = { generation: number; expires: number; value: Promise<WebRead>; signal?: AbortSignal };
 const webEntries = jobStorage(() => new Map<string,WebEntry>());
 
-export async function readWebOnce(name: "web_search" | "fetch_url", input: Input,
+export async function readWebOnce(name: "web_search" | "fetch_url" | "browse_page", input: Input,
   load: (observe: ObserveWeb) => Promise<string>, observe?: ObserveWeb, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const state = cache(), entries = webEntries();
@@ -146,4 +146,29 @@ export async function readWebOnce(name: "web_search" | "fetch_url", input: Input
   if (state.generation !== entry.generation) throw Error("Source changed during read. Refresh evidence.");
   for (const item of result.evidence) observe?.({...item});
   return result.text;
+}
+
+// Coalesce only overlapping catalog lookups. A settled catalog is never
+// authoritative for a subsequent lookup, much less for executing a tool.
+export async function discoverTogether(query: string, signal: AbortSignal | undefined, load: () => Promise<string>) {
+  signal?.throwIfAborted();
+  const state = cache();
+  if (!state || !(ttl > 0 && Number.isFinite(ttl))) return load();
+  const key = actionFingerprint("mcp_find_tool", {query});
+  const pending = state.pending.get(key);
+  if (pending && pending.signal === signal) return pending.result;
+  if (state.pending.size >= maximum) return load();
+  const generation = state.generation;
+  const ticket = Symbol();
+  const result = Promise.resolve().then(async () => {
+    signal?.throwIfAborted();
+    const text = await load();
+    signal?.throwIfAborted();
+    if (generation !== state.generation) throw Error("Tool catalog changed. Repeat lookup.");
+    return text;
+  }).finally(() => {
+    if (state.pending.get(key)?.ticket === ticket) state.pending.delete(key);
+  });
+  state.pending.set(key, {ticket, signal, result});
+  return result;
 }
