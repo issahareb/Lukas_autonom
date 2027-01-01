@@ -28,7 +28,7 @@ struct ChatScreen: View {
                 }
                 if !isHome {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
+                        Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New chat", "Neuer Chat")) }
                             .accessibilityIdentifier("new-chat-here")
                     }
                 }
@@ -55,6 +55,7 @@ struct ConversationView: View {
     @State private var skillOccupiesChat = false
     @State private var testingSkill = false
     @State private var isWriting = false
+    @State private var addMenu: ComposerMenu = .closed
     @State private var browser: BrowserModel?
     @State private var wheel: Wheel?
     @Namespace private var room
@@ -143,7 +144,10 @@ struct ConversationView: View {
         }
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
+        .floatingBottom(works: chat.isBusy) {
+            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, open: open)
+        }
+        .modifier(ComposerMenuLayer(menu: $addMenu))
         .safeAreaInset(edge: .top, spacing: 0) {
             if let left = app.account?.guest, left > 0 || app.closedGuestEnd || chat.messages.isEmpty, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
@@ -191,7 +195,7 @@ struct ConversationView: View {
     private var isCalm: Bool { !chat.isBusy && chat.problem == nil && chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil }
 
     private var reviewIsQuiet: Bool {
-        isCalm && !skillOccupiesChat && !isWriting && !chat.isLoading && !chat.isUploading &&
+        isCalm && addMenu == .closed && !skillOccupiesChat && !isWriting && !chat.isLoading && !chat.isUploading &&
         chat.draft.isEmpty && chat.waiting.isEmpty && chat.pending.isEmpty &&
         reported == nil && wheel == nil && preview == nil && watched == nil && !previewFailed
     }
