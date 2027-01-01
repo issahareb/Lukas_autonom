@@ -735,7 +735,7 @@ test("the best search is picked per question, and a dearer one only where it is 
     assert.match(found.text, /Bis 18 Uhr[\s\S]*apotheke\.example/);
     hosts.length = 0;
     assert.equal((await service.search("Apotheke Essen", signal, { kind: "places" })).ok, false);
-    assert.ok(!hosts.includes("api.anthropic.com"), "not without being allowed to");
+    assert.deepEqual(hosts.filter(host => host === "api.anthropic.com"), [], "no Anthropic requests without provider permission");
     claude = () => { throw new TypeError("fetch failed"); };
     const lost = await service.search("Apotheke Essen", signal, { kind: "places", providers: true });
     assert.equal(lost.ok, false);
