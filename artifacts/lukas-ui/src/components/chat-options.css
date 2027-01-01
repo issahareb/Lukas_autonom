@@ -41,3 +41,64 @@
 .chat-menue-suche input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 16px; color: var(--hd-ink); outline: none; }
 .chat-menue-suche label:focus-within { outline: 2px solid var(--hd-ink); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .chat-page .chat-plus svg { transition: none; } }
+
+/* Each tap paints outside the label without moving the button or covering adjacent taps. */
+.chat-tiefe button { position: relative; }
+.depth-flare, .depth-trail, .depth-flare::before {
+  position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+}
+.depth-flare {
+  --lap: 580ms;
+  z-index: 1;
+  color: var(--hd-glow-text);
+  animation: depth-fade var(--lap) linear both;
+}
+.depth-flare::before {
+  content: ""; inset: 0;
+  border: 2px solid var(--hd-glow);
+  box-shadow: 0 0 9px var(--hd-glow), inset 0 0 6px var(--hd-glow);
+  animation: depth-wave var(--lap) ease-out both;
+}
+.depth-flare[data-level="xhigh"] { --lap: 820ms; }
+.depth-flare[data-level="xhigh"]::before { animation: none; opacity: .5; }
+.depth-trail {
+  inset: -1px; overflow: hidden; padding: 3px;
+  -webkit-mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.depth-trail::before {
+  content: ""; position: absolute; width: 110%; aspect-ratio: 1; left: 50%; top: 50%;
+  background: repeating-conic-gradient(transparent 0deg 65deg, var(--hd-glow) 126deg, currentColor 164deg, white 179deg, transparent 180deg);
+  animation: depth-lap var(--lap) cubic-bezier(.27,.1,.24,1) both;
+}
+.depth-flare[data-level="max"] { --lap: 1050ms; }
+.depth-flare[data-level="max"]::before { animation-delay: 150ms; animation-duration: 720ms; }
+.depth-flare[data-level="max"] .depth-trail::before {
+  background: repeating-conic-gradient(currentColor 0deg, var(--hd-glow) 50deg, white 75deg, var(--hd-glow) 95deg, currentColor 120deg);
+}
+.depth-flare i {
+  position: absolute; top: 0; left: 20%; width: 10px; height: 12px;
+  background: radial-gradient(white, var(--hd-glow) 25%, currentColor 65%);
+  clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 63%, 50% 100%, 38% 63%, 0 50%, 38% 36%);
+  animation: depth-star 680ms ease-out 160ms both;
+}
+.depth-flare i:nth-of-type(2) { left: 50%; animation-delay: 250ms; }
+.depth-flare i:nth-of-type(3) { left: 80%; animation-delay: 205ms; }
+.depth-flare i:nth-of-type(4) { left: 100%; top: 50%; --dx: 11px; --dy: 0px; }
+.depth-flare i:nth-of-type(5) { left: 80%; top: 100%; --dy: 10px; }
+.depth-flare i:nth-of-type(6) { left: 50%; top: 100%; --dy: 12px; animation-delay: 235ms; }
+.depth-flare i:nth-of-type(7) { top: 100%; --dy: 9px; animation-delay: 200ms; }
+.depth-flare i:nth-of-type(8) { left: 0; top: 50%; --dx: -11px; --dy: 0px; }
+@keyframes depth-fade { 0%, 100% { opacity: 0; } 10%, 76% { opacity: 1; } }
+@keyframes depth-wave { from { transform: scale(.96); } to { transform: scale(1.16, 1.38); opacity: 0; } }
+@keyframes depth-lap { from { transform: translate(-50%, -50%) rotate(-60deg); } to { transform: translate(-50%, -50%) rotate(300deg); } }
+@keyframes depth-star {
+  0% { transform: translate(-50%, -50%) scale(0); }
+  40% { transform: translate(calc(-50% + var(--dx, 0px) * .6), calc(-50% + var(--dy, -12px) * .6)) scale(1.25); }
+  100% { transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -12px))) scale(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-tiefe button { transition: none; }
+  .depth-flare { display: none; }
+}

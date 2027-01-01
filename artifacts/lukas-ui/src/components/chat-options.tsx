@@ -93,6 +93,29 @@ export function takePlanDraft(){
   handoff=undefined;
   return item && Date.now()<item.expires ? item.draft : "";
 }
+// Keep the button mounted for keyboard focus. Only a deliberate tap starts a new effect.
+function DepthButton({ depth, label, selected, pick }: {
+  depth: ChatChoice["denktiefe"]; label: string; selected: boolean; pick: () => void;
+}) {
+  const [tap, setTap] = useState(0);
+  const animated = depth === "high" || depth === "xhigh" || depth === "max";
+  return (
+    <button type="button" role="radio" aria-checked={selected} onClick={() => {
+      if (animated && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setTap(n => n + 1);
+      pick();
+    }}>
+      {label}
+      {selected && tap > 0 && (
+        <span key={tap} aria-hidden="true" className="depth-flare" data-level={depth}
+          onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === "depth-fade") setTap(0); }}>
+          {depth !== "high" && <span className="depth-trail" />}
+          {depth === "max" && Array.from({ length: 8 }, (_, i) => <i key={i} />)}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
   planDraft?:string;
   choice: ChatChoice; onChange: (choice: ChatChoice) => void; used: UsedModel | null; disabled?: boolean;
@@ -160,7 +183,8 @@ export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
           {depths.length === 0 ? <p className="chat-menue-text">{t("This model has no adjustable thinking depth.")}</p> : (
             <div role="radiogroup" aria-label={t("Thinking depth")} className="chat-tiefe">
               {(["auto", ...depths] as const).map(depth => (
-                <button key={depth} type="button" role="radio" aria-checked={choice.denktiefe === depth} onClick={() => onChange({ ...choice, denktiefe: depth })}>{depthText(depth).name}</button>
+                <DepthButton key={depth} depth={depth} label={depthText(depth).name}
+                  selected={choice.denktiefe === depth} pick={() => onChange({ ...choice, denktiefe: depth })} />
               ))}
             </div>
           )}
