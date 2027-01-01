@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Express, Request } from "express";
 import { inTransaction, type Db } from "./db";
+import { videoCosts } from "./video-costs";
 import { budgetSummary, rewardCount } from "./portfolio";
 
 const uuid = (x:unknown): x is string =>
@@ -143,6 +144,9 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
   });
   app.get(path+"/owner/outcomes",async(req,res)=>{
     res.json({cohort:await outcomes(pool),pool:await budgetSummary(pool,who(req))});
+  });
+  app.get(path+"/owner/video-costs",async(req,res)=>{
+    res.json(await videoCosts(pool,who(req)));
   });
   app.get(path+"/owner/queue",async(_req,res)=>{
     const {rows}=await pool.query(`SELECT s.token,s.shared_title title,s.shared_items steps,

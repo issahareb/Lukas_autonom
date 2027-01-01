@@ -18,6 +18,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { exportJWK, exportPKCS8, generateKeyPair, createLocalJWKSet, CompactSign, importPKCS8, SignJWT } from "jose";
 import pg from "pg";
+import { WebSocket } from "ws";
 import { bundle, service } from "./build.mjs";
 import "./railway.test.mjs";
 
@@ -166,8 +167,8 @@ before(async () => {
   await client.connect();
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
-  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "workspace/maintenance", "workspace/settlement"].map((file) => `export * from "./src/${file}";`).join("\n")
+  await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -259,13 +260,13 @@ const HARD = "Programmiere mir eine komplette Web-App in TypeScript mit Login, D
 // --- Start and sign-in ------------------------------------------------------------------------------------
 test("a complete configuration is read as it is meant", () => {
   const least = m.readConfig({ DATABASE_URL: "postgres://x", LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE });
-  assert.deepEqual(least, { store: false, port: 8080, databaseUrl: "postgres://x", app: APP, google: { client: GOOGLE }, sandbox: true, freeModels: ["openai:gpt-6-luna"], premiumModels: ["anthropic:claude-opus-5-6", "openai:gpt-6.3-astra"],
+  assert.deepEqual(least, { store: false, port: 8080, databaseUrl: "postgres://x", app: APP, google: { client: GOOGLE }, sandbox: true, videoModel: "openai:gpt-6-luna", freeModels: ["openai:gpt-6-luna"], premiumModels: ["anthropic:claude-opus-5-6", "openai:gpt-6.3-astra"],
     freeDailyUsd: 0.5, grants: new Map(), owners: new Set(), invitations: { together: 100_000_000 }, jobs: false });
   assert.deepEqual(m.readConfig({ DATABASE_URL: "postgres://x", LUKAS_CLOUD_APP: APP, PORT: "99", LUKAS_CLOUD_APPLE_TEAM: "T", LUKAS_CLOUD_APPLE_KEY_ID: "K", LUKAS_CLOUD_APPLE_KEY: "a\\nb", LUKAS_CLOUD_SMTP_URL: "smtp://x", LUKAS_CLOUD_MAIL_FROM: "a@b.de",
     LUKAS_CLOUD_GUEST_QUESTIONS: "100", LUKAS_CLOUD_DEVICECHECK_URL: "https://check.example/", LUKAS_CLOUD_SANDBOX: "off", LUKAS_CLOUD_FREE_DAILY_USD: "0", LUKAS_CLOUD_GRANTS: " A@b.de = pro ,, c@d.de=max", LUKAS_CLOUD_OWNERS: "A@b.de, c@d.de",
     LUKAS_CLOUD_INVITE_USD: "20", LUKAS_CLOUD_INVITES_USD: "60.5", LUKAS_CLOUD_JOBS: "on", BRAVE_SEARCH_API_KEY: "B", LUKAS_CLOUD_COMPUTER_TOKEN: "R", LUKAS_CLOUD_COMPUTER_ENVIRONMENT: "E", LUKAS_CLOUD_PREMIUM_MODEL: "openai:x" }), {
     store: false, port: 99, databaseUrl: "postgres://x", app: APP, apple: { team: "T", keyId: "K", key: "a\nb" }, guests: { questions: 100, address: "https://check.example" }, mail: { smtp: "smtp://x", from: "a@b.de" }, sandbox: false,
-    freeModels: ["openai:gpt-6-luna"], premiumModels: ["openai:x"], freeDailyUsd: 0, grants: new Map([["a@b.de", "pro"], ["c@d.de", "max"]]), owners: new Set(["a@b.de", "c@d.de"]), invitations: { each: 20_000_000, together: 60_500_000 }, jobs: true, braveKey: "B",
+    videoModel: "openai:gpt-6-luna", freeModels: ["openai:gpt-6-luna"], premiumModels: ["openai:x"], freeDailyUsd: 0, grants: new Map([["a@b.de", "pro"], ["c@d.de", "max"]]), owners: new Set(["a@b.de", "c@d.de"]), invitations: { each: 20_000_000, together: 60_500_000 }, jobs: true, braveKey: "B",
     computers: { token: "R", environment: "E", region: "europe-west4-drams3a" } });
 });
 
@@ -3469,6 +3470,7 @@ test("portfolio: a cross-worker hold cannot spend the same room twice or bypass 
     assert.equal(last.micros,200000);
     assert.equal(last.limited,true);
     assert.equal(await take({closing:true,micros:1}),undefined);
+    assert.equal(await take({videoId:randomUUID(),micros:1,most:2500,least:1}),undefined);
     assert.ok(await take({free:true,micros:1}));
     // Two separate account locks cannot serialize these holds. Only the portfolio
     // lock protects the 1.7M remaining after 5.5M of actual paid usage.
@@ -4403,4 +4405,119 @@ test("workspace trials and background learning require separate, reversible cons
     assert.equal(calls,0);
     await agree("background",false);
   } finally {delete process.env.LUKAS_DESK_TRIAL;delete process.env.LUKAS_DESK_LEARNING;}
+});
+
+test("live video pins one worker, keeps two pictures, meters one turn and blocks replay", async t => {
+  const who = await pro("video284@example.org"), other = await signIn("video-other284@example.org");
+  const owner = await signIn("chef@example.com");
+  const hosts = await Promise.all([listen((_req,res)=>res.end()),listen((_req,res)=>res.end())]);
+  const stop = hosts.map(h => m.attachVideo(h.server,pool,config,chats));
+  t.after(async () => {
+    await Promise.all(stop.map(end=>end()));
+    await Promise.all(hosts.map(h=>h.close()));
+  });
+  function connect(user, replica = 0) {
+    const ws = new WebSocket(`ws://127.0.0.1:${hosts[replica].port}/api/cloud/video`, {
+      headers: {authorization:"Bearer "+user.token,"x-lukas-source":"screen"}
+    });
+    const events = [];
+    ws.on("message", data=>events.push(JSON.parse(data.toString())));
+    ws.on("error", ()=>{});
+    const closed = new Promise(resolve=>ws.once("close",()=>resolve(true)));
+    const next = () => until(()=>events.shift(),"video reply");
+    return {ws,closed,next,events};
+  }
+  const first = connect(who);
+  assert.deepEqual(await first.next(),{ready:true});
+  const duplicate = connect(who,1);
+  await duplicate.closed;
+  assert.deepEqual(duplicate.events,[]);
+  const second = connect(other,1);
+  assert.deepEqual(await second.next(),{ready:true});
+  const jpeg = n => Buffer.concat([Buffer.from([255,216,255,192,0,11,8,0,8,0,8,1,1,17,0]),Buffer.alloc(64,n),Buffer.from([255,217])]);
+  const calls = provider.calls.length;
+  for (const i of [1,2,3]) {
+    first.ws.send(jpeg(i));
+    assert.deepEqual(await first.next(),{frame:i});
+  }
+  assert.equal(provider.calls.length,calls);
+  provider.script.push(say("Ein Test."));
+  const ask = JSON.stringify({turn:1,question:"Was steht da?",detail:true});
+  first.ws.send(ask);
+  assert.deepEqual(await first.next(),{turn:1,answer:"Ein Test."});
+  assert.equal(provider.calls.length,calls+1);
+  const request = provider.calls.at(-1);
+  const images = request.input.flatMap(x=>Array.isArray(x.content)?x.content:[]).filter(x=>x.type==="input_image");
+  assert.deepEqual(images.map(im=>[im.detail,im.image_url]),[["high","data:image/jpeg;base64,"+jpeg(3).toString("base64")]]);
+  assert.equal(request.store,false);
+  assert.ok(request.max_output_tokens<=420);
+  first.ws.send(ask);
+  await first.closed;
+  const usage = await until(async()=> (await pool.query(
+    "SELECT * FROM video_usage WHERE account_id=$1 AND ended_at IS NOT NULL",[who.id])).rows[0],"session settlement");
+  assert.equal(usage.questions,1);
+  assert.equal(Number(usage.frames),3);
+  assert.equal(Number(usage.jpeg_bytes),3*jpeg(1).length);
+  const charges = await pool.query("SELECT * FROM charges WHERE video_id=$1",[usage.id]);
+  assert.equal(charges.rowCount,1);
+  assert.equal(charges.rows[0].account_id,who.id);
+  assert.equal(charges.rows[0].pot,"instant");
+  assert.equal(charges.rows[0].held,false);
+  assert.equal(charges.rows[0].estimated,false);
+  assert.ok(Number(charges.rows[0].micros)>0);
+  assert.equal((await who.get(learnPath+"/owner/video-costs")).status,403);
+  const report = await owner.get(learnPath+"/owner/video-costs");
+  assert.equal(report.status,200);
+  assert.equal(report.data.targetEUR,8);
+  assert.equal(report.data.spendablePerBuyerEUR,7.2);
+  assert.deepEqual(report.data.utcMonth,{mode:"off"});
+  assert.ok(report.data.sources.some(x=>x.source==="screen" && x.metered_usd_per_hour>0));
+  assert.ok(!JSON.stringify(report.data).includes(who.id));
+  second.ws.send(jpeg(4));
+  await second.next();
+  await pool.query("DELETE FROM sessions WHERE account_id=$1",[other.id]);
+  second.ws.send(ask);
+  await second.closed;
+  assert.equal(provider.calls.length,calls+1);
+});
+
+test("video caps follow an account across reconnects and block inference", async t => {
+  const who = await pro("video284-limits@example.org");
+  const host = await listen((_req,res)=>res.end());
+  const end = m.attachVideo(host.server,pool,config,chats);
+  t.after(async()=>{ await end(); await host.close(); });
+  const calls = provider.calls.length;
+  const connect = () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${host.port}/api/cloud/video`,{
+      headers:{authorization:"Bearer "+who.token,"x-lukas-source":"camera"}
+    });
+    const replies = [];
+    ws.on("error",()=>{});
+    ws.on("message",value=>replies.push(JSON.parse(value.toString())));
+    const done = new Promise(resolve=>ws.once("close",resolve));
+    return {ws,replies,done};
+  };
+  await pool.query(`INSERT INTO video_limits(account_id,stream,expires_at,frames,asks)
+    VALUES($1,$2,now()-interval '1 second',150,10)`,[who.id,randomUUID()]);
+  const blocked = connect();
+  await blocked.done;
+  assert.equal(blocked.replies.length,0);
+  await pool.query("UPDATE video_limits SET frames=0 WHERE account_id=$1",[who.id]);
+  const full = connect();
+  await until(()=>full.replies[0]?.ready,"ready");
+  full.ws.send(Buffer.concat([Buffer.from([255,216,255,192,0,11,8,0,8,0,8,1,1,17,0]),Buffer.alloc(40),Buffer.from([255,217])]));
+  await until(()=>full.replies[1]?.frame,"frame");
+  full.ws.send(JSON.stringify({turn:1,question:"Test",detail:false}));
+  await full.done;
+  assert.equal(provider.calls.length,calls);
+  assert.equal((await pool.query("SELECT asks FROM video_limits WHERE account_id=$1",[who.id])).rows[0].asks,10);
+});
+
+test("video model follows operator configuration, rejects unknown routes and honors personal keys",()=>{
+  const env = {DATABASE_URL:"postgres://x",LUKAS_CLOUD_APP:APP,LUKAS_CLOUD_GOOGLE_CLIENT:GOOGLE,ANTHROPIC_API_KEY:"fake"};
+  assert.equal(m.readConfig(env).videoModel,"anthropic:claude-haiku-5-5");
+  assert.equal(m.readConfig({...env,LUKAS_CLOUD_VIDEO_MODEL:"openai:gpt-6-luna"}).videoModel,"openai:gpt-6-luna");
+  const disabled = new m.Chats(pool,{...config,videoModel:"unreviewed:model"},{},jobs);
+  assert.equal(disabled.videoTarget(),undefined);
+  assert.equal(disabled.videoTarget("anthropic").spec,"anthropic:claude-haiku-5-5");
 });

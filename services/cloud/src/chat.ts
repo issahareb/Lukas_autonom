@@ -15,6 +15,7 @@ import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
+import { onlyTextModel } from "@workspace/lukas-core/model/media";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
@@ -43,7 +44,9 @@ import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
 export type Step = { tool: string; input: string; result: string; ok: boolean; ms: number };
+export type VideoInput = { id: string; spec: string; personal: boolean; detail: boolean; frames: readonly string[] };
 type Turn = {
+  videoId?: string;
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
   model?: string; output: number; micros: number; finished: Promise<void>;
   /** Nobody waits for it, and it does not take a place from a question. */
@@ -466,7 +469,15 @@ export class Chats {
     return first ? { ...first, backup: [...others, usual] } : usual;
   }
 
-  /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
+  /** Pin a known vision model before accepting a frame. Recheck before each paid turn. */
+  videoTarget(provider?: keyof typeof OWN) {
+    const spec = provider ? provider + ":" + OWN[provider].small : this.config.videoModel;
+    if (spec !== "openai:gpt-6-luna" && spec !== "anthropic:claude-haiku-5-5") return;
+    const route = chosenRoute(spec, "fast");
+    if (onlyTextModel(route) || (!provider && !canTakeOver(route, "chat"))) return;
+    return { spec, route, personal: !!provider };
+  }
+
   private nextIsolated = Number.MIN_SAFE_INTEGER;
   /** Register a non-chat image operation so emergency stop and shutdown cancel it too. */
   async imageOperation<T>(account: string, signal: AbortSignal, job: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -493,7 +504,7 @@ export class Chats {
   }
 
   /** No account memory, tools, skill learning, or conversation writes. Keep stop and spending controls. */
-  async isolated(account: string, task: string, material: string, signal: AbortSignal, frames?: readonly string[]) {
+  async isolated(account: string, task: string, material: string, signal: AbortSignal, video?: VideoInput) {
     const place = this.nextIsolated++;
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -505,7 +516,7 @@ export class Chats {
     this.turns.set(place, turn);
     try {
       if (!(await this.pool.query("SELECT 1 FROM accounts WHERE id=$1 AND stopped_at IS NULL AND guest_left IS NULL", [account])).rowCount) return;
-      return await this.aside(account, task, material, turn, frames);
+      return await this.aside(account, task, material, turn, video);
     } finally {
       signal.removeEventListener("abort", cancel);
       this.turns.delete(place);
@@ -513,22 +524,25 @@ export class Chats {
     }
   }
 
-  async aside(account: string, task: string, material: string, isolated?: Turn, frames?: readonly string[]): Promise<string | undefined> {
+  async aside(account: string, task: string, material: string, isolated?: Turn, video?: VideoInput): Promise<string | undefined> {
     if (!await allowed(this.pool, this.config, account)) return;
     const own = await this.keys?.of(account), state = await standing(this.pool, account, this.config.grants, !own);
     if (!own && (state.goesOnAt || state.saving)) return;
-    const route = own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
+    const target = video && this.videoTarget(own?.provider);
+    if (video && (!target || target.spec !== video.spec || target.personal !== video.personal || !video.frames.length)) return;
+    const frames = video?.frames;
+    const route = target?.route ?? (own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd)));
     if (isolated && (isolated.controller.signal.aborted || this.running(account).filter(t => !t.background).length > state.plan.turns)) return;
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: frames?.length
-      ? [{ type: "text", text: material }, ...frames.map(url => ({ type: "image_url" as const, image_url: { url, detail: "low" as const } }))]
+      ? [{ type: "text", text: material }, ...frames.map(url => ({ type: "image_url" as const, image_url: { url, detail: video?.detail ? "high" as const : "low" as const } }))]
       : material }], controller = isolated?.controller ?? new AbortController();
-    const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
+    const turn: Turn = { id: randomUUID(), account, videoId: video?.id, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], frames?.length ? 420 : 2_000);
     if (!held) return;
     const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
       return (await this.measured(turn, held, messages, () => callLukasModel({
-        route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !frames?.length && !!route.backup,
+        route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !video && !!route.backup, ...(video ? { videoReview: "frames" as const } : {}),
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
   }
@@ -556,7 +570,7 @@ export class Chats {
     // The selection uses a smaller output than the normal minimum.
     const reserveFull = turn.conversation === 0 && !tools.length && messages[0]?.content === choose;
     if (reserveFull) longest = Math.min(80, longest);
-    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: reserveFull ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, videoId: turn.videoId, micros: reserveFull || turn.videoId ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
     if (!held) return;
     const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
     return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };
@@ -567,7 +581,17 @@ export class Chats {
     const attempts: MeasuredAttempt[] = [];
     try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
     finally {
-      const items = attempts.flatMap((attempt) => this.price(attempt, messages, turn.controller.signal.aborted, streamed()) ?? []).map((item) => ({ ...item, background: turn.background }));
+      const items = attempts.flatMap((attempt) => this.price(attempt, messages, turn.controller.signal.aborted, streamed()) ?? []).map((item) => ({ ...item, background: turn.background,
+        ...(turn.videoId ? { videoId: turn.videoId, pot: "instant" as const } : {}) }));
+      // Unknown cost after an interrupted video request must not release its full
+      // reservation as if the provider had definitely refused it.
+      if (turn.videoId && !turn.own && attempts.length && !items.length && turn.controller.signal.aborted) {
+        items.push({ model: attempts[0]!.model, micros: held.micros, estimated: true, videoId: turn.videoId,
+          paid: true, pot: "instant", input: 0, cached: 0, output: 0, background: turn.background });
+      }
+      if (turn.videoId && !turn.own) {
+        for (const item of items) if (item.estimated) item.micros = Math.max(item.micros, held.micros);
+      }
       await held.replace(items);
       turn.micros += items.reduce((sum, item) => sum + item.micros, 0);
     }
@@ -587,7 +611,7 @@ export class Chats {
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);
     if (micros === null) return;
-    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output! };
+    return { model: attempt.model, estimated: !attempt.costUsd && (attempt.input === null || attempt.output === null), micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output! };
   }
 
   /**

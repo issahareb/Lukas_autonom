@@ -4,6 +4,9 @@ import type { Db } from "./db";
 
 // One currency throughout the ledger (micro USD). Require an explicit, conservative
 // USD per EUR rate from the operator. No guessed exchange rate or remote lookups.
+export const targetEUR = 8;
+export const spendFraction = 0.90;
+
 export function pooling() {
   const mode = process.env.LUKAS_POOL_MODE ?? "off";
   if (mode === "off") return;
@@ -39,11 +42,11 @@ export async function portfolio(db: Db, account: string) {
       (extract(epoch from ((now() AT TIME ZONE 'UTC')-period.start))/
        extract(epoch from (period.start+interval '1 month'-period.start)))::float8 progress
     FROM totals,period`,[account]);
-  const unit=Math.floor(8_000_000*config.rate);
+  const unit=Math.floor(targetEUR*1_000_000*config.rate);
   // Ten percent is held back for metering lag, retries and final machine charges.
-  const ceiling=Math.floor(unit*row.customers*0.90);
+  const ceiling=Math.floor(unit*row.customers*spendFraction);
   const remaining=Math.max(0,ceiling-row.spend);
-  const base=Math.floor(unit*0.90);
+  const base=Math.floor(unit*spendFraction);
   // Release unused funds gradually. Protect a declining share for each OTHER
   // subscriber, calculated on their actual spend, not their subscription tier.
   let room=remaining, extra=0;
@@ -72,6 +75,8 @@ export async function budgetSummary(db:Db,account:string) {
   const p=await portfolio(db,account);
   if (!p) return {mode:"off"};
   return {mode:p.enforce?"enforce":"shadow", customers:p.customers,
+    targetEUR, spendableEUR:p.ceiling/1e6/p.rate, rateUSDPerEUR:p.rate,
+    overSpendableEUR:Math.max(0,p.spend-p.ceiling)/1e6/p.rate,
     average:p.customers ? p.spend/1e6/p.rate/p.customers : null,
     held:p.held/1e6/p.rate, left:p.remaining/1e6/p.rate};
 }

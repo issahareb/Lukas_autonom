@@ -196,12 +196,12 @@ async function monthly(db: Db, account: string, { plan, until, purchase, share }
 }
 type Quota = { id: string; before_id: string | null; warned: number; share: number; starts_at: Date; ends_at: Date; now: Date };
 
-export type Charge = { model: string; micros: number; pot: Pot; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
+export type Charge = { videoId?: string; estimated?: boolean; model: string; micros: number; pot: Pot; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 /** `quota`: the month it belongs to. Without it, the one that runs now. */
 export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string): Promise<void> {
-  await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>now())))`,
-    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null]);
+  await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id,video_id,estimated)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>now())),$12,$13)`,
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated]);
 }
 
 /** Each warning reaches the person once, also when two questions cross the line together. */
@@ -217,6 +217,7 @@ const ASIDE = 5;
 /** So many small helpers of one answer work at the same time (chat.ts). */
 export const HELPERS = 3;
 export type Wanted = {
+  videoId?: string;
   requiresComputer?: boolean;
   model: string; pot: Exclude<Pot, "reserve">; background?: boolean;
   /** What it is expected to cost, and what it can cost at most. Without `most` the price is fixed. */
@@ -249,6 +250,8 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
     const capped = !item.free && pooling()?.enforce === true;
     if (capped) await client.query("SELECT pg_advisory_xact_lock(726513912)");
     const { plan, left, saving, quota } = await standing(client, account, grants, true);
+    // A concurrent chat may have exhausted the month since the video preflight.
+    if (item.videoId && saving) return;
     if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
     const pot: Pot = saving && item.pot === "instant" ? "reserve" : item.pot;
     let room = item.background ? Math.min(left[item.pot], left.background) : left[pot];
@@ -264,8 +267,8 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
       : item.closing ? expected : item.most && short ? Math.floor(Math.min(most, room)) : expected;
     if (capped && (!Number.isSafeInteger(micros) || micros<=0 || micros>maximum || micros<(item.least ?? 0))) return;
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
-    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9) RETURNING id",
-      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros)]);
+    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10) RETURNING id",
+      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null]);
     return {
       micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
       settle: async (real) => { await (real > 0 ? pool.query("UPDATE charges SET micros=$2, held=false WHERE id=$1", [id, Math.ceil(real)]) : pool.query("DELETE FROM charges WHERE id=$1", [id])); },

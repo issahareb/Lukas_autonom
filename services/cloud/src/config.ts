@@ -31,6 +31,8 @@ export type Config = {
   sandbox: boolean;
   /** The model of the Free plan and who takes over if it does not answer. */
   freeModels: string[];
+  /** A single reviewed vision model. Never switch providers during a stream. */
+  videoModel?: string;
   /** What all free accounts together may cost per day. */
   freeDailyUsd: number;
   /** Accounts with a plan that nobody pays for: address to plan. */
@@ -125,6 +127,8 @@ export function readConfig(env: Env = process.env): Config {
     ...(mail ? { mail: { [resend ? "resend" : "smtp"]: mail[0], from: mail[1] } } : {}),
     ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
+    videoModel: text("LUKAS_CLOUD_VIDEO_MODEL") ?? text("LUKAS_CLOUD_FREE_MODEL")?.split(",")[0]?.trim()
+      ?? (text("ANTHROPIC_API_KEY") && !text("AI_INTEGRATIONS_OPENAI_API_KEY") ? "anthropic:claude-haiku-5-5" : "openai:gpt-6-luna"),
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",

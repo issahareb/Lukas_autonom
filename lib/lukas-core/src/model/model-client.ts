@@ -742,7 +742,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     if (later) rememberRefusal(input, "later");
     if (level) rememberRefusal(input, "effort");
     logger.warn({ model: request.model, field: marks ? "boundaries" : later ? "later tools" : "later effort" }, "Newer cache field refused, continuing without it");
-    if (input.attemptLimit) throw err;
+    if (input.attemptLimit || input.videoReview) throw err;
     // Sent once more in the plainest form, so that a second refusal cannot follow.
     return send(withoutLaterEffort(withoutLaterTools(marks ? withoutCacheBoundaries(request) : request)));
   });

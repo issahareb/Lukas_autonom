@@ -19,7 +19,6 @@ import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-con
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
-import { videoRoutes } from "./video";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
 import { runInWorkspace } from "./workbench";
@@ -194,7 +193,6 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json({ plan: plan.name, title: plan.title, until: until?.toISOString() ?? null });
   });
   editRoutes(app, pool, config, chats, keys, who, limit(6, MINUTE, "image-edit"));
-  videoRoutes(app, pool, config, chats, who, limit(150, MINUTE, "video"), limit(10, MINUTE, "video-question"));
   deskRoutes(app, pool, chats, who, limit(75, MINUTE, "desk"), limit(5, 15 * MINUTE, "chat-unlock"));
   learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
   workspaceRoutes(app, pool, who, account => invites.isOwner(account), limit(100, MINUTE, "workspace"), config.app, store);
