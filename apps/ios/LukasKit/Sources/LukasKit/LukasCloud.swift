@@ -482,12 +482,21 @@ extension LukasCloud {
     public struct Outcomes: Decodable, Sendable {
         public struct Pool: Decodable, Sendable {
             public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
+            public let waitingForBuyer: Bool?, automatic: Bool?
+            public let targetEUR: Double?, spendableEUR: Double?, bufferEUR: Double?, overSpendableEUR: Double?, rateUSDPerEUR: Double?
         }
         public struct Cohort: Decodable, Sendable {
             public let accounts: Int, n1: Int, d1: Int, n7: Int, d7: Int, n30: Int, d30: Int
             public let eligible: Int, converted: Int
         }
+        public struct Cost: Decodable, Sendable, Identifiable {
+            public let activity: String, bucket: String
+            public let booked: Double, estimated: Double, pending: Double
+            public let fresh: Double, cached: Double, output: Double
+            public var id: String { activity + "/" + bucket }
+        }
         public let cohort: Cohort, pool: Pool
+        public let costs: [Cost]?
     }
     private var community: String { "/cloud/learned/" }
     public func referrals() async throws -> Referral { try await line.get(community + "recommend") }

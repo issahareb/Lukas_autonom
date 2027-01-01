@@ -171,11 +171,44 @@ struct CommunityDesk: View {
         }
         Section(t("Shared monthly budget", "Gemeinsames Monatsbudget")) {
             let p = stats.pool
-            LabeledContent(t("Mode", "Modus"), value: p.mode)
+            LabeledContent(t("Mode", "Modus"), value: modeTitle(p))
+            if p.mode == "off" {
+                Text(t("Check the server mode and the approved USD per EUR rate. Individual limits still apply.",
+                       "Servermodus und freigegebenen USD-Kurs pro Euro prüfen. Einzelgrenzen gelten weiter.")).font(.caption)
+            } else if p.waitingForBuyer == true {
+                Text(t("Individual limits apply until the first paid reservation with a verified paying account in production.",
+                       "Einzelgrenzen gelten bis zur ersten kostenpflichtigen Reservierung bei vorhandenem zahlendem Produktionskonto.")).font(.caption)
+            } else if p.mode == "enforce", p.customers == 0 {
+                Text(t("No active subscribers. New paid reservations are blocked.", "Keine aktiven Abos. Neue kostenpflichtige Reservierungen sind gesperrt.")).foregroundStyle(.red)
+            }
+            if let rate = p.rateUSDPerEUR { LabeledContent("USD / EUR", value: rate.formatted()) }
+            if let target = p.targetEUR { LabeledContent(t("Target per subscriber","Ziel je Abo"), value: target.formatted(.currency(code:"EUR"))) }
+            if let total = p.spendableEUR { LabeledContent(t("Total spendable","Nutzbares Budget"), value: total.formatted(.currency(code:"EUR"))) }
+            if let buffer = p.bufferEUR { LabeledContent(t("Safety buffer","Sicherheitspuffer"), value: buffer.formatted(.currency(code:"EUR"))) }
+            if let over = p.overSpendableEUR, over > 0, p.mode == "enforce" {
+                LabeledContent(t("Above budget","Über Budget"), value: over.formatted(.currency(code:"EUR"))).foregroundStyle(.red)
+            }
             if let n = p.customers { LabeledContent(t("Paying accounts", "Zahlende Konten"), value: String(n)) }
             if let avg = p.average { LabeledContent(t("Average incl. holds", "Schnitt inkl. Reservierungen"), value: avg.formatted(.currency(code: "EUR"))) }
             if let held = p.held { LabeledContent(t("Reserved", "Reserviert"), value: held.formatted(.currency(code: "EUR"))) }
             if let left = p.left { LabeledContent(t("Available", "Verfügbar"), value: left.formatted(.currency(code: "EUR"))) }
+        }
+        if let costs = stats.costs {
+            Section(t("Metered costs · UTC month", "Erfasste Kosten · UTC-Monat")) {
+                if costs.isEmpty { Text(t("No paid entries yet.", "Noch keine kostenpflichtigen Einträge.")) }
+                ForEach(costs) { line in PoolCostRow(line: line) }
+                Text(t("USD ledger. Each charge belongs to one category. Infrastructure billed separately is excluded.",
+                       "USD-Abrechnung. Jede Buchung zählt einmal. Separat berechnete Infrastruktur ist ausgenommen.")).font(.caption)
+            }
+        }
+    }
+    private func modeTitle(_ p: LukasCloud.Outcomes.Pool) -> String {
+        if p.waitingForBuyer == true { return t("Waiting for first subscriber", "Wartet auf erstes Abo") }
+        switch p.mode {
+        case "enforce": return p.automatic == true ? t("Active · automatic", "Aktiv · automatisch") : t("Active", "Aktiv")
+        case "shadow": return t("Observe only", "Nur beobachten")
+        case "off": return t("Off", "Aus")
+        default: return p.mode
         }
     }
     private func ratio(_ a: Int, _ b: Int) -> String {
@@ -193,6 +226,45 @@ struct CommunityDesk: View {
             defer { busy = false }
             do { try await cloud.review(item.token, action: action); await load() }
             catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
+
+private struct PoolCostRow: View {
+    let line: LukasCloud.Outcomes.Cost
+    private var name: String {
+        switch line.activity {
+        case "video": return t("Live camera and screen", "Livekamera und Bildschirm")
+        case "edit": return t("Image editing", "Bildbearbeitung")
+        case "background": return t("Background tasks", "Hintergrundaufgaben")
+        case "search": return t("Search", "Suche")
+        default: return t("Other usage", "Sonstige Nutzung")
+        }
+    }
+    private var bucket: String {
+        switch line.bucket {
+        case "instant": return "Instant"
+        case "strong": return t("Advanced", "Leistungsstark")
+        case "search": return t("Search", "Suche")
+        case "reserve": return "Reserve"
+        default: return t("Other", "Sonstiges")
+        }
+    }
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(2...6)))
+    }
+    var body: some View {
+        DisclosureGroup {
+            LabeledContent(t("Booked", "Gebucht"), value: money(line.booked))
+            LabeledContent(t("Estimated", "Geschätzt"), value: money(line.estimated))
+            LabeledContent(t("Reserved", "Reserviert"), value: money(line.pending))
+            if line.fresh + line.cached + line.output > 0 {
+                LabeledContent(t("New input tokens", "Neue Eingabetokens"), value: line.fresh.formatted())
+                LabeledContent(t("Cached input tokens", "Eingabetokens aus Cache"), value: line.cached.formatted())
+                LabeledContent(t("Output tokens", "Ausgabetokens"), value: line.output.formatted())
+            }
+        } label: {
+            LabeledContent(name + " · " + bucket, value: money(line.booked + line.estimated + line.pending))
         }
     }
 }
