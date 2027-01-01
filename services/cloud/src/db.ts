@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import pg from "pg";
+import { memorySchema } from "./memory-schema";
 import { communitySchema } from "./community-schema";
 import { pooling } from "./portfolio";
 
@@ -90,9 +91,10 @@ CREATE TABLE IF NOT EXISTS learning_drafts (
   proof uuid UNIQUE NOT NULL, fingerprint text NOT NULL, draft jsonb, expires_at timestamptz NOT NULL,
   PRIMARY KEY(account_id,message));
 CREATE TABLE IF NOT EXISTS facts (
-  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  id bigserial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
+${memorySchema}
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);

@@ -15,6 +15,7 @@ import { Jobs } from "./jobs";
 import { Keys } from "./keys";
 import { railwayMachines } from "./machines";
 import { codeMail, letterMail } from "./mail";
+import { startIndexing } from "./memory-encoder";
 import { News } from "./news";
 import { applePush, Push } from "./push";
 import { outside } from "./tools";
@@ -22,6 +23,7 @@ import { outside } from "./tools";
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
+const stopIndexing = startIndexing(pool);
 const web = outside(config.braveKey), jobs = new Jobs(pool), computers = config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
 const keys = new Keys(pool, config.secret), chats = new Chats(pool, config, web, jobs, computers, keys);
 const news = new News(pool, config.news, config.mail && letterMail(config.mail));
@@ -46,6 +48,7 @@ const end = async () => {
   if (ending) return;
   ending = true;
   timers.forEach(clearInterval);
+  stopIndexing();
   listening.close();
   // Running answers get their moment, also when a new version takes over.
   await Promise.all([chats.close(20_000), jobs.close()]);

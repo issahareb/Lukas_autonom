@@ -39,6 +39,12 @@ function preferences(text: string) {
   return recognized;
 }
 
+export function styleKeys(text: string): string[] {
+  return text.length > 140 ? [] : [...new Set(preferences(text).map(([key]) => key))];
+}
+
+export const styleDimensions = [...new Set(choices.map(([key]) => key))];
+
 /** Only the calling account's facts, sorted oldest first. Recompute on each turn so that
  * forgetting or correcting a preference takes effect without a second profile or a cache. */
 export function conversationStyle(facts: readonly { text: string }[], language: Language): string {

@@ -34,7 +34,8 @@ import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
 import { Push } from "./push";
 import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts, type Language } from "./texts";
-import { MAX_FACTS, remember, type Outside } from "./tools";
+import type { Outside } from "./tools";
+import { remember } from "./memory";
 
 type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; push?: Push; pulse?: number };
 type Signed = Request & { account: string; token: string };
@@ -192,7 +193,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json({ facts });
   });
   // The words of the other AI are only taken apart here. What is kept, the person decides.
-  app.post("/api/cloud/meet/memories", limit(30, 10 * MINUTE, "memories"), (req, res) => { res.json({ facts: factsFrom(String(req.body?.text ?? ""), MAX_FACTS) }); });
+  // Bound one preview request only. An account can import any number of batches.
+  const previewSize = 10_000;
+  app.post("/api/cloud/meet/memories", limit(30, 10 * MINUTE, "memories"), (req, res) => { res.json({ facts: factsFrom(String(req.body?.text ?? ""), previewSize) }); });
   // Whoever moves in with years of projects sends them in parts. Nothing is kept twice, so a part can be sent again.
   app.post("/api/cloud/facts", limit(120, 10 * MINUTE, "facts"), async (req, res) => {
     const facts = (Array.isArray(req.body?.facts) ? req.body.facts : []).filter((fact: unknown) => typeof fact === "string").slice(0, 500).flatMap((fact: string) => factsFrom("- " + fact.replace(/\s+/g, " "), 5));
@@ -245,9 +248,23 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.post("/api/cloud/news-mails/:id/send", async (req, res) => { if (!await news.release(positiveId(req.params.id) ?? 0)) throw new Declined(409, say(req).newsTest); res.status(202).end(); });
 
-  app.get("/api/cloud/facts", async (req, res) => { res.json((await pool.query("SELECT id, text, created_at AS \"createdAt\" FROM facts WHERE account_id=$1 ORDER BY id DESC", [who(req)])).rows); });
+  const factId = (value: unknown) => {
+    const n = typeof value === "string" ? Number(value) : NaN;
+    return Number.isSafeInteger(n) && n > 0 && String(n) === value ? n : undefined;
+  };
+  app.get("/api/cloud/facts", async (req, res) => {
+    // Older clients expect the full array. New clients page by stable id even during inserts/deletions.
+    const page = req.query.limit !== undefined || req.query.before !== undefined;
+    const before = req.query.before === undefined ? null : factId(req.query.before);
+    const size = req.query.limit === undefined ? 100 : positiveId(req.query.limit);
+    if (!size || (req.query.before !== undefined && !before)) throw new Declined(400, say(req).refused.invalid);
+    const rows = await pool.query(`SELECT id::float8 AS id,text,created_at AS "createdAt" FROM facts
+      WHERE account_id=$1 AND ($2::bigint IS NULL OR id<$2) ORDER BY facts.id DESC LIMIT $3`,
+      [who(req), before, page ? Math.min(size, 200) : null]);
+    res.json(rows.rows);
+  });
   app.delete("/api/cloud/facts/:id", async (req, res) => {
-    if (!(await pool.query("DELETE FROM facts WHERE id=$1 AND account_id=$2", [positiveId(req.params.id) ?? 0, who(req)])).rowCount) throw missing(req);
+    if (!(await pool.query("DELETE FROM facts WHERE id=$1 AND account_id=$2", [factId(req.params.id) ?? 0, who(req)])).rowCount) throw missing(req);
     res.status(204).end();
   });
   // Jobs are planned in the conversation. Here they are seen and ended.
@@ -282,7 +299,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- The same addresses as the personal Lukas --------------------------------------------------
   app.get("/api/lukas/status", async (req, res) => {
     const { rows: [row] } = await pool.query<{ facts: number; last: Date | null }>(
-      `SELECT (SELECT count(*)::int FROM facts WHERE account_id=$1) AS facts,
+      `SELECT (SELECT count(*)::float8 FROM facts WHERE account_id=$1) AS facts,
          (SELECT max(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.account_id=$1) AS last`, [who(req)]);
     res.json({ mood: "curious", energy: "high", obsession: "", note: "", lastActive: row.last?.toISOString() ?? null, activeGoalsCount: 0, memoriesCount: row.facts });
   });
