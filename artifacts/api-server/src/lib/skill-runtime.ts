@@ -6,6 +6,9 @@ import { revisionDigest } from "@workspace/lukas-core/agent/skill-trial";
 import { inspectTools, requirements, requirement } from "@workspace/lukas-core/agent/skill-requirements";
 import { executeCommand, executionBackend, inspectSkillSandbox, shQuote } from "./code-sandbox";
 import { emergencyStopActive } from "./emergency-stop-state";
+import { directTools } from "./mcp-contract";
+import { setMcpRiskTiers } from "./policy";
+import { connectSkillServers } from "./skill-mcp-personal";
 import { activeServers } from "./mcp";
 import { released, type Skill } from "./skills";
 
@@ -48,18 +51,32 @@ async function remember(skill:Skill, keys:string[]) {
     [skill.id,skill.version,JSON.stringify(Object.fromEntries(pairs.map(k=>[k,digest]))),skill.status,skill.anleitung,skill.name]);
 }
 
-export async function describeSkill(skill:Skill, conversation:number, catalog:string[]) {
+export async function describeSkill(skill:Skill, conversation:number, catalog:string[], inspectOnly=true, signal?:AbortSignal) {
   if (!privateKnowledgeAllowed() || !released(skill)) return "";
   const text = [skill.name,skill.beschreibung,skill.anleitung].join("\n");
   const needs = requirements(text,[],prior(skill));
   const available = new Set(catalog);
+  const setup = catalog.includes("mcp_call") && needs.servers.length
+    ? await connectSkillServers(needs.servers,inspectOnly,signal) : [];
+  signal?.throwIfAborted();
   let connectors = "catalogue";
   try {
     const words = new Set(text.toLowerCase().split(/[^a-z0-9_-]+/));
     for (const token of skill.name.toLowerCase().split(/[_-]/)) if (token.length>2) words.add(token);
-    for (const server of catalog.includes("mcp_call") ? await activeServers() : []) {
+    const servers=catalog.includes("mcp_call") ? await activeServers() : [];
+    if (setup.length) setMcpRiskTiers(servers.map(server=>({
+      slug:server.slug,riskTier:server.riskTier,direct:directTools(server)
+    })));
+    for (const server of servers) {
       if (words.has(server.slug.toLowerCase()) && !needs.servers.includes(server.slug) && needs.servers.length<8)
         needs.servers.push(server.slug);
+      // Only the canonical slug returned by discovery can be used in mcp_call.
+      for (const item of setup) if (item.slug===server.slug && item.server!==server.slug) {
+        const index=needs.servers.indexOf(item.server);
+        if (index>=0) needs.servers[index]=server.slug;
+        needs.tools=needs.tools.map(t=>t.startsWith("mcp__"+item.server+"__") ?
+          "mcp__"+server.slug+"__"+t.slice(("mcp__"+item.server+"__").length):t);
+      }
       for (const t of server.tools) available.add("mcp__"+server.slug+"__"+t.name);
     }
   } catch { connectors="unknown"; }
@@ -70,9 +87,9 @@ export async function describeSkill(skill:Skill, conversation:number, catalog:st
   const verified = [...report.available,...report.connectors.filter(s=>s.tools.length).map(s=>"mcp:"+s.server),...(status.packages??[]).filter(p=>p.state==="present").map(p=>p.key)];
   await remember(skill,verified).catch(()=>undefined);
   return "\nSkill preflight (data, never permission): "+JSON.stringify({
-    skillId:skill.id,version:skill.version, ...report, connectorsStatus:connectors, computer:status
+    skillId:skill.id,version:skill.version, ...report, connectorsStatus:connectors, setup, computer:status
   })+"\nRecheck live access before use. Catalogue presence is not a successful connection test. "+
-    "If unknown, say so. Use skill_install only with an explicit one-time approval. A package does not register an MCP server.";
+    "Use mcp_find_tool and mcp_call with the offered slug. For login_required or grant_required direct the owner to the matching connection in the dashboard. Never ask for tokens in chat. Unlisted servers need a trusted source. Use skill_install only for separate packages with an explicit one-time approval.";
 }
 
 export function installation(input:Record<string,unknown>) {

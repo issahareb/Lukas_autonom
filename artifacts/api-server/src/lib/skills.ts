@@ -55,7 +55,7 @@ export async function skillPromptText(): Promise<string> {
   } catch { return ""; }
 }
 
-export async function readSkill(name: unknown, runtime?: { conversation:number; catalog:string[] }): Promise<string> {
+export async function readSkill(name: unknown, runtime?: { conversation:number; catalog:string[]; inspectOnly:boolean; signal?:AbortSignal }): Promise<string> {
   if (!privateKnowledgeAllowed()) return localizedCopy.skillReadThereAreNoActiveSkills;
   if (String(name ?? "").trim() === "?") {
     const result = await pool.query<Skill>(`SELECT * FROM lukas_skills WHERE ${visible} ORDER BY name LIMIT 200`);
@@ -70,7 +70,7 @@ export async function readSkill(name: unknown, runtime?: { conversation:number; 
   if (!rows[0] || !released(rows[0])) return localizedCopy.skillReadNoActiveSkillSkillLesen(`${n}`);
   const probe = rows[0].status === "probe" ? localizedCopy.probeSkillReadSampleCheckEveryStepSkill : "";
   const capability = runtime && privateKnowledgeAllowed()
-    ? await (await import("./skill-runtime")).describeSkill(rows[0],runtime.conversation,runtime.catalog)
+    ? await (await import("./skill-runtime")).describeSkill(rows[0],runtime.conversation,runtime.catalog,runtime.inspectOnly,runtime.signal)
     : "";
   return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}${capability}`;
 }

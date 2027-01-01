@@ -10,6 +10,7 @@ import { needsObservation, checkObservation, observationTool } from "./workspace
 import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { providerSearch } from "./provider-search";
+import { inspectWithoutSetup } from "@workspace/lukas-core/agent/skill-mcp";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { commandAvailable, inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
@@ -240,7 +241,9 @@ export async function executeLukasTool(
   if (name==="skill_lesen" && ctx.ownerDashboard && ctx.conversationId && ctx.conversationId>0) {
     const { readSkill } = await import("./skills");
     const catalog = withPolicyHint(LUKAS_TOOLS).flatMap(t=>t.type==="function" && commandAvailable(t.function.name) ? [t.function.name] : []);
-    return readSkill(input.name,{conversation:ctx.conversationId,catalog});
+    const request=ctx.rawUserMessage?.trim();
+    return readSkill(input.name,{conversation:ctx.conversationId,catalog,signal:ctx.signal,
+      inspectOnly:!request || isCheckFollowup(request) || inspectWithoutSetup(request) || !!currentPlan()});
   }
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (needsActionLedger(name)) {
