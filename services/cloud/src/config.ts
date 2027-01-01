@@ -108,6 +108,10 @@ export function readConfig(env: Env = process.env): Config {
   const list = (name: string, fallback = "") => (text(name) ?? fallback).split(",").map((part) => part.trim()).filter(Boolean);
   const owners = new Set(list("LUKAS_CLOUD_OWNERS").map((address) => address.toLowerCase()));
   if ([...owners].some((address) => !address.includes("@"))) throw Error("LUKAS_CLOUD_OWNERS must be a list of e-mail addresses");
+  // The same reviewed small-model default for video, Free, saving and side tasks.
+  // Never override the explicit operator list or add a premium fallback.
+  const small = text("ANTHROPIC_API_KEY") && !text("AI_INTEGRATIONS_OPENAI_API_KEY")
+    ? "anthropic:claude-haiku-5-5" : "openai:gpt-6-luna";
   const store = text("LUKAS_CLOUD_STORE") === "1";
   if (text("LUKAS_CLOUD_STORE") && !store) throw Error("Expected LUKAS_CLOUD_STORE=1 or unset");
   if (store && owners.size) throw Error("Store builds cannot redeem private invitations");
@@ -128,8 +132,8 @@ export function readConfig(env: Env = process.env): Config {
     ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     videoModel: text("LUKAS_CLOUD_VIDEO_MODEL") ?? text("LUKAS_CLOUD_FREE_MODEL")?.split(",")[0]?.trim()
-      ?? (text("ANTHROPIC_API_KEY") && !text("AI_INTEGRATIONS_OPENAI_API_KEY") ? "anthropic:claude-haiku-5-5" : "openai:gpt-6-luna"),
-    freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
+      ?? small,
+    freeModels: list("LUKAS_CLOUD_FREE_MODEL", small),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),

@@ -29,6 +29,7 @@ public final class ChatModel {
     public private(set) var isLoading = false
     public private(set) var isUploading = false
     public private(set) var ratings: [Int: Bool] = [:]
+    @ObservationIgnored private var failedSavedID: Int?
     public var problem: Problem?
     public var draft = ""
     public private(set) var pending: [ChatFile] = []
@@ -196,6 +197,13 @@ public final class ChatModel {
             let detail = try await service.conversation(id)
             guard conversationId == id, turn == nil else { return }
             take(detail)
+            // A successful GET acknowledges storage, not a successful answer.
+            if let failedSavedID, case .failed = problem, messages.last?.role == .user,
+               messages.last?.id == failedSavedID {
+                await loadSides(id)
+                return
+            }
+            failedSavedID = nil
             problem = nil
             await loadSides(id)
             if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
@@ -274,6 +282,7 @@ public final class ChatModel {
     private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
+        failedSavedID = nil
         problem = nil
         stopRequested = false
         onFlow?(.started)
@@ -315,6 +324,7 @@ public final class ChatModel {
         if let failure = result.failure {
             onFlow?(.failed)
             finishTurn()
+            failedSavedID = result.savedMessageId
             problem = .failed(failure)
             if !result.isSaved { giveBack() } else { await load() }
         } else if result.isDone {

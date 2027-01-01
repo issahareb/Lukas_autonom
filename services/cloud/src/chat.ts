@@ -68,6 +68,7 @@ type Turn = {
 export type Added = { key: string; text: string; priority?: boolean };
 export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
+class NoFreeRoute extends Error {}
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 /** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
@@ -196,7 +197,8 @@ export class Chats {
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
           // Its error can repeat what the person wrote.
           if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
-          logger.error({ err: String(error) }, "Cloud turn failed");
+          // No prompt, provider body or document content in logs.
+          logger.error({ reason: error instanceof NoFreeRoute ? "no_free_route" : "answer_failed" }, "Cloud turn failed");
           send({ error: say.noModel });
         }).finally(release) };
     } catch (error) {
@@ -583,7 +585,7 @@ export class Chats {
     // The daily amount is used up: only what costs nothing per question may answer.
     const paid = potEmpty ? [] : this.config.freeModels.map((spec) => chosenRoute(spec, "fast")).filter((route) => canTakeOver(route, "chat"));
     const [first, ...backup] = needsModel ? [...paid, ...own] : [...own, ...paid];
-    if (!first) throw Error("No model for the free plan");
+    if (!first) throw new NoFreeRoute("No model for the free plan");
     return { ...first, ...(backup.length ? { backup } : {}) };
   }
 
