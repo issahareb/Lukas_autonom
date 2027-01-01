@@ -8,6 +8,7 @@ import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, observationTool } from "./workspace-evidence";
 import { workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { isCheckFollowup } from "@workspace/lukas-core/agent/follow-up";
+import { inspectWithoutSetup } from "@workspace/lukas-core/agent/skill-mcp";
 import { commandAvailable, inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -199,9 +200,11 @@ export async function executeLukasTool(
     const { readSkill } = await import("./skills");
     const catalog = withPolicyHint(LUKAS_TOOLS).flatMap(t=>t.type==="function" && commandAvailable(t.function.name) ? [t.function.name] : []);
     const conversation = ctx.conversationId;
+    const request = ctx.rawUserMessage?.trim();
+    const inspectOnly = !request || isCheckFollowup(request) || inspectWithoutSetup(request) || !!currentPlan();
     return readSkill(input.name, async skill => {
       const { describeSkill } = await import("./skill-runtime");
-      return describeSkill(skill, conversation, catalog);
+      return describeSkill(skill, conversation, catalog, inspectOnly, ctx.signal);
     });
   }
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).

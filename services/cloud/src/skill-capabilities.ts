@@ -26,10 +26,14 @@ export function capabilityReport(selection: Selection, names: string[], state: s
 
 // A step is emitted by the dispatcher. Do not bind from assistant text, tool
 // output, speculative calls, credentials, command arguments or an old revision.
-export async function bindVerified(db:Db, account:string, message:number, selection:Selection, steps:Step[], names:string[]) {
+export async function bindVerified(db:Db, account:string, message:number, selection:Selection, steps:Step[], names:string[], observed:ReadonlySet<string>=new Set()) {
   const keys = new Set<string>();
+  for (const key of observed) {
+    if (key.startsWith("mcp:") && selection.needs.servers.includes(key.slice(4))) keys.add(key);
+    if (key.startsWith("mcp__") && names.includes(key)) keys.add(key);
+  }
   for (const step of steps) {
-    if (!step.ok || !names.includes(step.tool) || ["computer_status","ask_helpers","skill_dependencies"].includes(step.tool)) continue;
+    if (!step.ok || !names.includes(step.tool) || ["computer_status","ask_helpers","skill_dependencies","skill_mcp_connect","skill_mcp_call"].includes(step.tool)) continue;
     if (step.tool!=="computer_install") { keys.add(step.tool); continue; }
     try {
       const data = JSON.parse(step.input);

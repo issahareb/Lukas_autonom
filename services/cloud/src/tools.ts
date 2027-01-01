@@ -21,6 +21,8 @@ import { SECRET } from "./memory-input";
 import { remember, searchMemory, type RecallBudget } from "./memory";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
+import { type Local, unchanged } from "@workspace/lukas-core/agent/skill-mcp";
+import { exchange, provision, type Invocation } from "./skill-stdio";
 import { inventory, inventoryCommand } from "@workspace/lukas-core/agent/skill-requirements";
 import { Halted, type Hold } from "./plans";
 import { clock, type Language } from "./texts";
@@ -56,6 +58,9 @@ export const JOB_TOOLS: Tool[] = [
   tool("delete_job", "Delete a planned job that the person no longer wants.", { id: { type: "integer" } }),
 ];
 
+export const SKILL_MCP = tool("skill_mcp_call","Use a connected read tool from the skill report. arguments_json must encode an object matching its schema. Never include credentials.",{
+  server:{type:"string"},name:{type:"string"},arguments_json:{type:"string"}
+});
 export const SKILL_DEPENDENCIES = tool("skill_dependencies","Check package metadata on a running computer without installing or starting anything. Use pip:name, apt:name, bin:name or npm:name.",{
   keys:{type:"array",items:{type:"string"},maxItems:15,minItems:1}
 });
@@ -215,6 +220,36 @@ export class Toolbox {
   }
   private above?: () => void;
   /** From here on, foreign text is in front of a model of this answer. */
+  externalSkillData() { this.stranger(); }
+
+  // Local MCP work goes through the account's existing meter. Only the server
+  // definition from trusted configuration can construct a provisioning command.
+  async skillProcess(recipe:Local, signal:AbortSignal, permitted:()=>Promise<boolean>, call?:Invocation) {
+    const desk=this.desk;
+    if (!desk || this.alone || !this.take) throw Error("No eligible computer");
+    const run=async (command:string,seconds:number,stdin?:Uint8Array) => {
+      signal.throwIfAborted();
+      if (!unchanged(recipe) || !await permitted()) throw Error("Skill unavailable");
+      const held=await this.take!("computer",computerReservation(seconds));
+      if (!held) throw Error("No computer budget");
+      const result=await desk.computers.run(this.account,command,{seconds,signal,stdin,most:128*1024},held.id);
+      if (!held.id) await held.settle(result.micros);
+      if (result.code!==0 || result.late) throw Error("MCP process failed");
+      return result;
+    };
+    const req=exchange(recipe,call);
+    const reply=await run(req.command,15,req.stdin);
+    const first:unknown=JSON.parse(reply.out.toString());
+    // A restart normally only needs a new handshake. Never reinstall on an
+    // arbitrary failure, and never replay a tool call.
+    if (!call && first && typeof first==="object" && "missing" in first && first.missing===true) {
+      const installed=await run(provision(recipe),90);
+      const connected=await run(req.command,15,req.stdin);
+      return {micros:reply.micros+installed.micros+connected.micros,value:JSON.parse(connected.out.toString()) as unknown};
+    }
+    return {micros:reply.micros,value:first};
+  }
+
   private stranger() { this.foreign = true; this.above?.(); }
 
   private learn(text: string, links: string[] = []) {

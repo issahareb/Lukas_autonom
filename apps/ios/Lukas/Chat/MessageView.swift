@@ -347,7 +347,20 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if card.grund == "skill-install" {
+            if card.grund == "skill-transfer" {
+                Label(t("Share this data?", "Diese Daten weitergeben?"), systemImage: "lock.shield")
+                    .font(.headline)
+                Text(t("The address, tool and exact data for this one request are shown below.",
+                       "Hier siehst du die Zieladresse, das Werkzeug und alle Daten dieser einzelnen Anfrage."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
+                    .environment(\.layoutDirection, .leftToRight)
+                VStack(spacing: 9) {
+                    Button(t("Share once", "Einmal weitergeben")) { decide(true, "transfer:" + card.id) }
+                        .buttonStyle(.actionWide)
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }.disabled(isBusy || card.bis <= Date())
+            } else if card.grund == "skill-install" {
                 Label(t("Install software?", "Software installieren?"), systemImage: "shippingbox")
                     .font(.headline)
                 Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)

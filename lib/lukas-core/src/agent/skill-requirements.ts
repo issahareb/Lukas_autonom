@@ -20,15 +20,28 @@ export function requirement(key: string): Requirement | undefined {
 export function requirements(text: string, trace: string[] = [], remembered: string[] = []) {
   const tools = new Set<string>(), packages = new Set<string>(), servers = new Set<string>();
   let incomplete = text.length > 32000;
+  function server(value:string) {
+    if (/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) && !value.includes("__")) servers.add(value.toLowerCase());
+    else incomplete = true;
+  }
   function collect(key: string) {
     if (requirement(key)) packages.add(key);
-    else if (key.startsWith("mcp:") && tool.test(key.slice(4))) servers.add(key.slice(4));
-    else if (tool.test(key.replace(/^tool:/,""))) tools.add(key.replace(/^tool:/,""));
+    else if (key.startsWith("mcp:")) server(key.slice(4));
+    else if (tool.test(key.replace(/^tool:/,""))) {
+      const name = key.replace(/^tool:/,"");
+      const match = /^mcp__(.+?)__(.+)$/.exec(name);
+      if (match) {
+        server(match[1]!);
+        tools.add("mcp__"+match[1]!.toLowerCase()+"__"+match[2]);
+      } else tools.add(name);
+    }
     else incomplete = true;
   }
   for (const key of remembered) collect(key);
   for (const event of trace) if (event.startsWith("✓ ")) collect(event.slice(2));
   for (const line of text.slice(0,32000).split(/\r?\n/)) {
+    const declared = /^\s*(?:[-*]\s+)?mcp(?:[- ]servers?)?\s*:\s*([a-z0-9][a-z0-9_-]*(?:\s*,\s*[a-z0-9][a-z0-9_-]*)*)\s*$/i.exec(line);
+    if (declared) for (const id of declared[1]!.split(/\s*,\s*/)) server(id);
     const list = /^\s*(?:[-*]\s+)?(?:requires|tools|dependencies|benötigt|werkzeuge|abhängigkeiten)\s*:\s*(.*)$/i.exec(line);
     if (list) for (const token of list[1]!.split(/[,\s]+/)) if (token) collect(token);
     for (const m of line.matchAll(/(?:^|[\s("'•\x60])((?:(?:tool|pip|apt|npm|bin|mcp):[^\s,;"')\x60]+)|(?:mcp__|computer_)[a-zA-Z0-9_.-]+|[a-z][a-z0-9]+_[a-z0-9_]+)(?=$|[\s,;()."'\x60])/g))
@@ -41,7 +54,7 @@ export function requirements(text: string, trace: string[] = [], remembered: str
   }
   for (const match of text.slice(0,32000).matchAll(/\b([A-Za-z0-9][A-Za-z0-9_-]{1,60})[- ]MCP(?:[- ]Server)?\b/gi)) {
     if (!/^(?:ein|the|der|a|an|den|mit|via|use|using|für|for|and|und|dem|des)$/i.test(match[1]!))
-      servers.add(match[1]!.toLowerCase());
+      server(match[1]!);
   }
   const cap = (items:Set<string>, max:number) => {
     if (items.size>max) incomplete = true;

@@ -2701,6 +2701,58 @@ test("skill preflight keeps tools scoped and verification never wakes or install
   assert.doesNotMatch(JSON.stringify(provider.calls[0].input),/"available":\["search_memory"\]/);
 });
 
+test("skill transfers require the exact unexpired card, conversation and a single authenticated decision", async () => {
+  const who = await pro("transfer-card@example.com"), other = await pro("other-transfer@example.com");
+  const chat = await who.chat(), route = "/anthropic/conversations/" + chat + "/frontier";
+  const issue = async delay => {
+    const id = randomUUID();
+    await pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [id, chat, {
+      id, grund: "skill-transfer", bisher: "example.invalid", modelle: [], status: "offen",
+      bis: new Date(Date.now() + delay).toISOString(),
+    }]);
+    return id;
+  };
+  const id = await issue(60_000);
+  const agree = { karte: id, erlauben: true, modell: "transfer:" + id };
+  assert.equal((await other.ask("POST", route, agree)).status, 404);
+  for (const modell of [undefined, "install:" + id, "transfer:" + randomUUID()]) {
+    assert.equal((await who.ask("POST", route, { ...agree, modell })).status, 404);
+  }
+  assert.equal((await who.ask("POST", route, agree)).data.karte.status, "erlaubt");
+  assert.equal((await who.ask("POST", route, agree)).status, 404);
+  const expired = await issue(-60_000);
+  assert.equal((await who.ask("POST", route, { karte: expired, erlauben: true, modell: "transfer:" + expired })).status, 404);
+  assert.equal((await who.ask("POST", route, { karte: expired, erlauben: false })).data.karte.status, "abgelehnt");
+});
+
+test("skill processes pass computer reservations to the meter without settling the same work twice", async () => {
+  const recipe = { id: "paper", source: "pip", pkg: "example-mcp==1.0", bin: "example", read: ["search"] };
+  const original = process.env.LUKAS_SKILL_MCP;
+  process.env.LUKAS_SKILL_MCP = JSON.stringify([recipe]);
+  try {
+    for (const reservation of [randomUUID(), undefined]) {
+      const meter = [], settlements = [];
+      const desk = { computers: { run: async (_account, _command, _options, id) => {
+        meter.push(id);
+        return { code: 0, micros: 123, out: Buffer.from('{"tools":[]}') };
+      } } };
+      const box = new m.Toolbox(pool, "account", "", {}, "en", false, undefined, desk, false,
+        async (name, amount) => {
+          assert.equal(name, "computer");
+          assert.ok(amount >= 1000);
+          return { id: reservation, settle: async price => settlements.push(price) };
+        });
+      const result = await box.skillProcess(recipe, AbortSignal.timeout(5000), async () => true);
+      assert.equal(result.micros, 123);
+      assert.deepEqual(meter, [reservation]);
+      assert.deepEqual(settlements, reservation ? [] : [123]);
+    }
+  } finally {
+    if (original === undefined) delete process.env.LUKAS_SKILL_MCP;
+    else process.env.LUKAS_SKILL_MCP = original;
+  }
+});
+
 test("installation denial, expiry and cancellation never provision a machine",async()=>{
   const who=await pro("package-card@example.com"), before=rail.started;
   for (const reason of ["decline","expiry","stop"]) {

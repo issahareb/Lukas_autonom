@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { serverId } from "@workspace/lukas-core/agent/skill-mcp";
 import { requirement, requirements } from "@workspace/lukas-core/agent/skill-requirements";
 import { isCheckFollowup, isTaskContinuation } from "@workspace/lukas-core/model/model-router";
 import { createHash } from "node:crypto";
@@ -123,6 +124,7 @@ export async function evidence(db: Db, account: string, message: number) {
         ok: s.ok,
         settings: settings(s.input),
         ...(s.ok && s.tool==="computer_install" ? {packages:recordedPackages(s.input)} : {}),
+        ...(s.ok && s.tool==="skill_mcp_connect" && serverId(s.input) ? {server:s.input} : {}),
         ...(!s.ok && s.result ? { error: redact(s.result.slice(0, 250)) } : {}),
       })),
   }));
@@ -214,6 +216,8 @@ export async function teach(
   // distillation model omitted them. Never copy them into the public variant.
   const packages = new Set(turns.flatMap(m=>m.actions.flatMap(a=>a.packages??[])));
   for (const key of packages) items.push("Requires: "+key);
+  const servers = new Set(turns.flatMap(m=>m.actions.flatMap(a=>a.server?[a.server]:[])));
+  for (const id of servers) items.push("Requires: mcp:"+id);
   for (const pair of v.repairs) {
     if (!clean(pair?.mistake, 280) || !clean(pair?.fix, 280)) return;
     items.push((de ? "Fehler" : "Mistake") + " · " + pair.mistake + " → " + pair.fix);
