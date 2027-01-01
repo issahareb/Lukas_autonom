@@ -1,0 +1,8 @@
+[Unit]
+Description=Check LUKAS availability for %i
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

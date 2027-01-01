@@ -437,8 +437,25 @@ describe("Real chat site: navigation and input",()=>{
 
     it("join the running answer after a tap and are not sent a second time", async () => {
       const {user, p, answer} = await busy();
-      await user.type(field(), "Nur die von heute{Enter}");
+      await user.type(field(), "Filtere die Ergebnisse von heute{Enter}");
       await user.click(screen.getByRole("button", {name: "Jetzt senden"}));
+      const [{key, content}] = bodies("/add");
+      expect(content).toBe("Filtere die Ergebnisse von heute");
+      expect(within(waitingList()!).getByRole("status")).toHaveTextContent("Lukas liest sie nach diesem Schritt");
+      await act(async () => { p({hinzugefuegt: {key, messageId: 12}}); });
+      expect(waitingList()).toBeNull();
+      expect(screen.getByText("Filtere die Ergebnisse von heute")).toBeVisible();
+      await answer({id: 12, role: "user", content: "Filtere die Ergebnisse von heute", createdAt: new Date().toISOString()});
+      expect(await screen.findByText("Auf GPT.")).toBeVisible();
+      expect(screen.getAllByText("Filtere die Ergebnisse von heute")).toHaveLength(1);
+      expect(bodies("/messages")).toHaveLength(1);
+    });
+
+    it("join the running answer automatically for a correction and are not sent a second time", async () => {
+      const {user, p, answer} = await busy();
+      await user.type(field(), "Nur die von heute{Enter}");
+      await waitFor(() => expect(bodies("/add")).toHaveLength(1));
+      expect(bodies("/add")[0]).toMatchObject({priority: true});
       const [{key, content}] = bodies("/add");
       expect(content).toBe("Nur die von heute");
       expect(within(waitingList()!).getByRole("status")).toHaveTextContent("Lukas liest sie nach diesem Schritt");

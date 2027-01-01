@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks, sensitiveProfile } from "../lib/sensitive-profile";
 import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { routesWalletMessages as localizedCopy } from "../locales/de";
@@ -16,6 +17,7 @@ const change = z.strictObject({ code, eintrag: z.record(z.string(), z.unknown())
 
 const answer = (work: RequestHandler): RequestHandler => async (req, res, next) => {
   res.set("Cache-Control", "no-store");
+  if (sensitiveProfile === "broker" || profileBlocks("wallet")) return void res.status(403).json({ error: localizedCopy.disabled });
   try { await work(req, res, next); }
   catch (err) {
     if (err instanceof WalletError) return void res.status(err.status).json({ error: err.message });
@@ -28,7 +30,7 @@ const idOf = (raw: unknown) => { const id = Number(raw); if (!Number.isSafeInteg
 const read = <T>(schema: z.ZodType<T>, body: unknown): T => { const parsed = schema.safeParse(body); if (!parsed.success) throw new WalletError(localizedCopy.invalid); return parsed.data; };
 
 router.get("/lukas/wallet", answer(async (_req, res) => {
-  res.json({ bereit: vaultReady(), code: await walletCodeSet(), browser: browserServiceConfigured(), eintraege: await listWallet() });
+  res.json({ bereit: vaultReady(), code: await walletCodeSet(), browser: sensitiveProfile === "legacy" && browserServiceConfigured(), eintraege: await listWallet() });
 }));
 router.post("/lukas/wallet", answer(async (req, res) => { res.status(201).json(await saveWallet(req.body)); }));
 router.put("/lukas/wallet/code", answer(async (req, res) => {

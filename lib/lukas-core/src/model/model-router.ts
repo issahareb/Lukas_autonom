@@ -144,10 +144,14 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
 function resolve(route: ModelRoute): ModelRoute {
   return providerAvailable(route.provider) ? route : fallbackRoutes(route)[0] ?? route;
 }
-const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das)(?: bitte)?[.!?]*$/i;
+import { CONTINUATION, isCheckFollowup } from "../agent/follow-up";
+export { isCheckFollowup };
 /** Share continuation handling between model, prompt and tool routing. */
 export function isTaskContinuation(userText: string): boolean { return CONTINUATION.test(userText.trim()); }
 export function activeRoutingTask(userText: string, previousUserText?: string): string {
+  if (isCheckFollowup(userText) && previousUserText) {
+    return userText+"\nRead-only follow-up. Previous task for context only:\n"+previousUserText;
+  }
   return isTaskContinuation(userText) && previousUserText ? previousUserText : userText;
 }
 /** Find last substantive order before the current message, even after several "continue". */

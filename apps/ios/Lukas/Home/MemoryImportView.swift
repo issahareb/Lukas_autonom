@@ -107,8 +107,8 @@ private struct MemoryImportView: View {
         } header: {
             Text(t("Review the reply", "Antwort prüfen"))
         } footer: {
-            Text(t("Bring everything: up to 10,000 entries, several files at once as text, Markdown, JSON or PDF. You choose what Lukas keeps. Until then it stays on this iPhone. Lines with passwords and card numbers are left out.",
-                   "Nimm ruhig alles mit: bis zu 10.000 Einträge, auch mehrere Dateien auf einmal als Text, Markdown, JSON oder PDF. Du wählst aus, was Lukas behält. Bis dahin bleibt es auf diesem iPhone. Zeilen mit Passwörtern oder Kartennummern fallen weg."))
+            Text(t("Import up to 10,000 entries at a time from one or more text, Markdown, JSON or PDF files. You can repeat this as often as you like. You choose what Lukas keeps. Until then it stays on this iPhone. Lines with passwords and card numbers are left out.",
+                   "Du kannst beliebig oft bis zu 10.000 Einträge auf einmal importieren. Wähle eine oder mehrere Text-, Markdown-, JSON- oder PDF-Dateien. Du wählst aus, was Lukas behält. Bis dahin bleibt es auf diesem iPhone. Zeilen mit Passwörtern oder Kartennummern fallen weg."))
         }
     }
 
@@ -133,7 +133,7 @@ private struct MemoryImportView: View {
             }
         }
         if list.isCut {
-            Section { Text(t("There was more in it. These are the first 10,000 entries.", "Es war noch mehr drin. Das sind die ersten 10.000 Einträge.")).foregroundStyle(.muted) }
+            Section { Text(t("This preview shows the first 10,000 entries. Import the rest separately.", "Diese Vorschau zeigt die ersten 10.000 Einträge. Importiere den Rest separat.")).foregroundStyle(.muted) }
         }
         Section(t("Choose what Lukas should remember", "Was soll Lukas behalten?")) {
             ForEach(list.lines.indices, id: \.self) { i in
@@ -243,7 +243,7 @@ private struct MemoryImportView: View {
                 else { saved = try await server.importMemories(list, from: source) { sent = $0 } }
                 let known = list.chosen.count - saved
                 receipt = t("New entries saved by Lukas: \(saved) of \(list.chosen.count).", "Neu bei Lukas gespeichert: \(saved) von \(list.chosen.count).")
-                    + (known > 0 ? t(" He knew the others already or has no room left.", " Den Rest kannte er schon, oder sein Gedächtnis ist voll.") : "")
+                    + (known > 0 ? t(" The remaining entries were duplicates or skipped.", " Die übrigen Einträge waren doppelt oder wurden übersprungen.") : "")
                 draft = nil
             } catch {
                 problem = t("Not everything arrived. Save again: nothing is kept twice.", "Es ist nicht alles angekommen. Speichere einfach noch einmal, doppelt behält Lukas nichts.")

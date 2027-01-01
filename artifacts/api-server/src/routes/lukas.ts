@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "../lib/modules";
+import { contextIndex, isSpace } from "@workspace/lukas-core/agent/context-space";
 import { routesLukasMessages as localizedCopy } from "../locales/de";
 import { routesLukasMessages as english } from "../locales/en";
 import { caseStudiesReport, recordJobReview } from "../lib/usage-case-study";
@@ -7,7 +9,7 @@ import { mergeNotifications } from "../lib/merge-notifications";
 import { NoticeUnavailable } from "../lib/notification-policy";
 import { noticeIsStale } from "../lib/notification-status";
 import { usageReport } from "../lib/usage-report";
-import { Router, type Request } from "express";
+import { Router, type Request, type RequestHandler } from "express";
 import { db, usageReports } from "@workspace/db";
 import {
   memoriesTable,
@@ -17,7 +19,7 @@ import {
   emotionsTable,
   claimsTable,
 } from "@workspace/db";
-import { eq, desc, ilike, and, ne } from "drizzle-orm";
+import { eq, desc, ilike, and, ne, isNull, or, lt, sql } from "drizzle-orm";
 import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { runtimeNow } from "../lib/runtime-settings";
 import { comfort, getCharacter, moodNow } from "../lib/emotion-engine";
@@ -38,6 +40,20 @@ import { logger } from "../lib/logger";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 
 const router = Router();
+for (const [group, paths] of [
+  ["voice", ["/lukas/live-session", "/lukas/realtime-session"]],
+  ["character", ["/lukas/diary", "/lukas/emotions"]],
+  ["inbox", ["/lukas/meldungen"]],
+  ["browser", ["/lukas/zugaenge"]],
+] as const) {
+  if (moduleEnabled(group)) continue;
+  const moduleGuard: RequestHandler = (req, res, next) => {
+    const path = req.path.toLowerCase();
+    if (paths.some(prefix => path === prefix || path.startsWith(prefix + "/"))) res.sendStatus(404);
+    else next();
+  };
+  router.use(moduleGuard);
+}
 
 // ── STATUS ─────────────────────────────────────────────────────────────────
 router.get("/lukas/status", async (req, res) => {
@@ -102,6 +118,7 @@ router.get("/lukas/dashboard", async (req, res) => {
     const recentMemories = await db
       .select()
       .from(memoriesTable)
+      .where(and(eq(memoriesTable.contextSpace, "personal"), isNull(memoriesTable.gueltigBis), isNull(memoriesTable.ersetztDurch)))
       .orderBy(desc(memoriesTable.createdAt))
       .limit(5);
 
@@ -186,9 +203,20 @@ router.get("/lukas/emotions", async (req, res) => {
 // ── MEMORIES ───────────────────────────────────────────────────────────────
 router.get("/lukas/memories", async (req, res) => {
   try {
-    const { category, search, limit = "50", exclude } = req.query as Record<string, string>;
+    const { category, search, limit = "50", exclude, space, before, goal } = req.query as Record<string, string>;
 
     const conditions = [];
+    if ((space !== undefined && space !== "all" && !isSpace(space)) || [before,goal].some(value =>
+        value !== undefined && (typeof value !== "string" || !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647))) {
+      return void res.status(400).json({ error: localizedCopy.contextFilterInvalid });
+    }
+    if (before) conditions.push(lt(memoriesTable.id, Number(before)));
+    if (goal) conditions.push(sql`${memoriesTable.goalRefs} @> ARRAY[${Number(goal)}::int]`);
+    if (space && space !== "all") {
+      conditions.push(isNull(memoriesTable.gueltigBis), isNull(memoriesTable.ersetztDurch));
+      const match = eq(memoriesTable.contextSpace, space);
+      conditions.push(space === "unsorted" ? or(match, isNull(memoriesTable.contextSpace)) : match);
+    }
     if (category) conditions.push(eq(memoriesTable.category, category));
     /*
      * Each chat message is placed as a low-weighted "conversation" reminder to help Lukas retrieve
@@ -203,11 +231,12 @@ router.get("/lukas/memories", async (req, res) => {
       .select()
       .from(memoriesTable)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(memoriesTable.createdAt))
+      .orderBy(space || before || goal ? desc(memoriesTable.id) : desc(memoriesTable.createdAt))
       .limit(parseInt(limit) || 50);
 
     res.json(
       rows.map((m) => ({
+        superseded: !!(m.gueltigBis || m.ersetztDurch),
         ...m,
         createdAt: m.createdAt.toISOString(),
       }))
@@ -220,11 +249,13 @@ router.get("/lukas/memories", async (req, res) => {
 router.post("/lukas/memories", async (req, res) => {
   try {
     const { content, category = "personal", importance = 5, tags = [] } = req.body;
-    if (!content) return void res.status(400).json({ error: "content required" });
+    if (typeof content !== "string" || !content.trim() || typeof category !== "string" ||
+        !Array.isArray(tags) || tags.some(tag => typeof tag !== "string"))
+      return void res.status(400).json({ error: localizedCopy.memoryInvalid });
 
     const [row] = await db
       .insert(memoriesTable)
-      .values({ content, category, importance, tags })
+      .values({ content, category, importance, tags, ...contextIndex(content, category, tags) })
       .returning();
 
     res.status(201).json({ ...row, createdAt: row.createdAt.toISOString() });
@@ -577,6 +608,7 @@ const LiveOffer = z.object({ sdp: z.string().min(1).max(64_000).startsWith("v=0"
 const LiveClose = z.object({ closeToken: z.string().min(32).max(128) });
 
 router.post("/lukas/live-session", async (req, res) => {
+  if (!moduleEnabled("voice")) return void res.sendStatus(404);
   const parsed = LiveOffer.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSdpOffer });
   res.setHeader("Cache-Control", "no-store");

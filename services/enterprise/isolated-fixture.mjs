@@ -54,7 +54,7 @@ export async function isolatedFixture() {
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     try { await exited; } finally { clearTimeout(timer); child = undefined; }
   }
-  async function start({ limit, invite, development = false, demo = false,
+  async function start({ limit, runCaps, invite, development = false, demo = false,
     panelOrigins, deploymentModels = "local:fixture", modelPort, checkMarker } = {}) {
     if (modelPort !== undefined)
       assert(Number.isInteger(modelPort) && modelPort > 0 && modelPort < 65536 && !development);
@@ -77,6 +77,11 @@ export async function isolatedFixture() {
           AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:" + modelPort + "/v1",
         }),
         ...(checkMarker === undefined ? {} : { ENTERPRISE_MODEL_CHECK: checkMarker }),
+        ...(runCaps && {
+          ENTERPRISE_RUNS_PER_USER_DAY: String(runCaps[0]),
+          ENTERPRISE_RUNS_PER_DAY: String(runCaps[1]),
+          ENTERPRISE_PARALLEL_RUNS: String(runCaps[2]),
+        }),
         ...(limit === undefined ? {} : { ENTERPRISE_ACCOUNT_LIMIT: String(limit) }),
         ...(invite === undefined ? {} : { ENTERPRISE_TRIAL_SHA256: invite }),
       }, stdio: "ignore",

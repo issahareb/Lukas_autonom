@@ -58,6 +58,15 @@ struct AccountSections: View {
                 Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.diagnostics.record(.plansAccount); app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
                 if account.met == false, account.aiAllowed != false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+                if account.phoneRequests == true {
+                    NavigationLink { LukasNumberView() } label: {
+                        Label(t("Phone number for Lukas", "Telefonnummer für Lukas"), systemImage: "phone.badge.plus")
+                    }.accessibilityIdentifier("phone-request")
+                }
+                if account.owner == true, account.phoneRequests == true {
+                    NavigationLink(t("Review number requests", "Rufnummernanträge bearbeiten")) { LukasNumberQueue() }
+                        .accessibilityIdentifier("phone-review")
+                }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
@@ -138,7 +147,7 @@ struct AccountSections: View {
             let wasApple = app.account?.signIn.contains("apple") == true
             let forgotten = try await app.deleteAccount(appleCode: code)
             app.farewell = t("Your account has been deleted.", "Dein Konto wurde gelöscht.")
-                + (wasApple && !forgotten ? t(" Apple still lists the sign-in. You remove it in the settings of your iPhone under your name → Sign in with Apple.", " Apple führt die Anmeldung noch. Du entfernst sie in den Einstellungen deines iPhones unter deinem Namen → Mit Apple anmelden.") : "")
+                + (wasApple && !forgotten ? t(" Apple still lists the sign-in. In iPhone Settings, tap your name, then Sign in with Apple to remove it.", " Apple führt die Anmeldung noch. Tippe in den iPhone-Einstellungen auf deinen Namen und dann auf „Mit Apple anmelden“, um sie zu entfernen.") : "")
         }
     }
 
@@ -160,7 +169,7 @@ struct ExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
-private struct LearnedSkills: View {
+struct LearnedSkills: View {
     @Environment(AppState.self) private var app
     @State private var approveAutomatic: LukasCloud.Skill?
     @State private var showApproval = false
@@ -175,6 +184,7 @@ private struct LearnedSkills: View {
     @State private var decision: Review?
     @State private var busy = false
     @State private var problem: String?
+    @State private var marketplaceAccount: UUID?
     private var proven: LukasCloud.Skill? {
         mine.filter { ($0.confirmed ?? 0) > 0 }.max { ($0.confirmed ?? 0) < ($1.confirmed ?? 0) }
     }
@@ -235,7 +245,7 @@ private struct LearnedSkills: View {
                         }
                         steps(item.steps)
                         Text(item.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
-                        if !item.trace.isEmpty { Text(item.trace.joined(separator: " → ")).font(.caption) }
+                        if !item.trace.isEmpty { SkillLines(lines: item.trace, trace: true) }
                         if item.imported {
                             Button(item.automatic == true ? t("Use only on request", "Nur auf Anfrage nutzen") : t("Allow automatic use", "Automatische Nutzung erlauben")) {
                                 if item.automatic == true {
@@ -263,7 +273,7 @@ private struct LearnedSkills: View {
                             Button(t("Share by link", "Per Link freigeben")) { decision = Review(item: item, scope: "link") }
                         }
                         if item.scope != "public" {
-                            Button(t("Publish in gallery", "In der Galerie veröffentlichen")) { decision = Review(item: item, scope: "public") }
+                            Button(t("Submit to the free gallery", "In die kostenlose Galerie einreichen")) { decision = Review(item: item, scope: "public") }
                         }
                         Button(t("Delete", "Löschen"), role: .destructive) { decision = Review(item: item, scope: "delete") }
                     } label: {
@@ -284,7 +294,16 @@ private struct LearnedSkills: View {
                 }
                 if let candidate { copyView(candidate) }
             }
-            Section(t("Skill marketplace", "Skill-Marktplatz")) {
+            if let user = app.account?.id, user == marketplaceAccount {
+                Section {
+                    NavigationLink {
+                        MarketDestination(cloud: cloud, app: app, user: user)
+                    } label: { Label(t("Skill marketplace", "Skill-Marktplatz"),systemImage: "storefront") }
+                    Text(t("Offer a skill for free or as a one-time purchase. Include preview photos.",
+                           "Biete einen Skill kostenlos oder als Einmalkauf an. Ergänze Fotos zur Vorschau.")).font(.footnote)
+                }
+            }
+            Section(t("Free community templates", "Kostenlose Community-Vorlagen")) {
                 TextField(t("Search templates", "Vorlagen durchsuchen"), text: $query)
                     .onSubmit { work { catalog = try await cloud.catalog(search: query) } }
                 Button(t("Search", "Suchen")) { work { catalog = try await cloud.catalog(search: query) } }
@@ -300,6 +319,13 @@ private struct LearnedSkills: View {
             if let problem { Section { Text(problem).foregroundStyle(.red) } }
         }
         .navigationTitle("Skills").disabled(busy)
+        .task(id: app.account?.id) {
+            marketplaceAccount = nil
+            guard let user = app.account?.id, !app.isLocked, app.cloud === cloud,
+                  (try? await cloud.workspace.start()) != nil,
+                  !Task.isCancelled, user == app.account?.id, app.cloud === cloud else { return }
+            marketplaceAccount = user
+        }
         .overlay { if busy { ProgressView() } }
         .task { do { try await refresh() } catch { problem = SignInChoices.explain(error) } }
         .confirmationDialog(t("Allow this template for matching requests?", "Vorlage bei passenden Aufgaben verwenden?"),
@@ -357,7 +383,7 @@ private struct LearnedSkills: View {
         }
     }
     private func steps(_ lines: [String]) -> some View {
-        ForEach(lines.indices, id: \.self) { Text("• " + lines[$0]).font(.subheadline) }
+        SkillLines(lines: lines)
     }
     @ViewBuilder private func copyView(_ card: LukasCloud.SharedSkill) -> some View {
         Text(card.title).font(.headline)
@@ -398,5 +424,154 @@ private struct LearnedSkills: View {
             defer { busy = false }
             do { try await task() } catch { problem = SignInChoices.explain(error) }
         }
+    }
+}
+
+private struct LukasNumberView: View {
+    @Environment(AppState.self) private var app
+    @State private var country = Locale.current.region?.identifier ?? "DE"
+    @State private var area = ""
+    @State private var request: LukasCloud.NumberRequest?
+    @State private var loaded = false
+    @State private var busy = false
+    @State private var confirm = false
+    @State private var problem: String?
+    private var countries: [String] {
+        Locale.Region.isoRegions.map(\.identifier).filter { $0.count == 2 }
+            .sorted { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
+    }
+    private func title(_ code: String) -> String { Locale.current.localizedString(forRegionCode: code) ?? code }
+    var body: some View {
+        Form {
+            if let problem { ProblemNote(text: problem) }
+            if let request {
+                Section(t("Status", "Status")) {
+                    switch request.status {
+                    case .pending:
+                        Label(t("Awaiting review", "Antrag eingegangen"), systemImage: "clock")
+                        Button(t("Withdraw request", "Antrag zurückziehen"), role: .destructive) { confirm = true }
+                            .accessibilityIdentifier("phone-cancel")
+                    case .assigned:
+                        Label(t("Assigned", "Zugewiesen"), systemImage: "phone.fill")
+                        if let number = request.number { Text(number).textSelection(.enabled).font(.headline) }
+                    case .declined: Text(t("Request declined", "Antrag abgelehnt"))
+                    case .cancelled: Text(t("Request withdrawn", "Antrag zurückgezogen"))
+                    }
+                    Text([title(request.country), request.area].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(request.id.uuidString).font(.caption).textSelection(.enabled)
+                }
+            }
+            if loaded && (request?.canApply ?? true) {
+                Section {
+                    Picker(t("Country", "Land"), selection: $country) {
+                        ForEach(countries, id: \.self) { code in Text(title(code)).tag(code) }
+                    }
+                    TextField(t("Preferred area code (optional)", "Wunschvorwahl (optional)"), text: $area)
+                        .keyboardType(.numberPad).accessibilityIdentifier("phone-area")
+                        .onChange(of: area) { _, value in area = String(value.filter { $0.isASCII && $0.isNumber }.prefix(8)) }
+                } footer: {
+                    Text(t("We review availability manually. This request is free and does not order a number. Any charges require your separate approval.",
+                           "Wir prüfen die Verfügbarkeit manuell. Der Antrag ist kostenlos und löst keine Bestellung aus. Möglichen Kosten musst du separat zustimmen."))
+                }
+                Button(t("Request a number", "Rufnummer beantragen")) {
+                    Task { await run { cloud in try await cloud.requestNumber(country: country, area: area) } }
+                }.accessibilityIdentifier("phone-apply")
+            }
+            if busy { ProgressView() }
+            Button(t("Refresh", "Aktualisieren")) { Task { await refresh() } }
+        }
+        .disabled(busy)
+        .navigationTitle(t("Lukas’ number", "Lukas’ Rufnummer"))
+        .task { await refresh() }.refreshable { await refresh() }
+        .confirmationDialog(t("Withdraw this request?", "Antrag zurückziehen?"), isPresented: $confirm) {
+            Button(t("Withdraw", "Zurückziehen"), role: .destructive) {
+                guard let id = request?.id else { return }
+                Task { await run { cloud in
+                    try await cloud.cancelNumberRequest(id)
+                    return try await cloud.numberRequest()
+                } }
+            }
+        }
+    }
+
+    private func refresh() async { await run { try await $0.numberRequest() } }
+    @MainActor private func run(_ action: @MainActor (LukasCloud) async throws -> LukasCloud.NumberRequest?) async {
+        guard !busy, let cloud = app.cloud else { return }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            let item = try await action(cloud)
+            guard app.cloud === cloud else { return }
+            request = item
+            loaded = true
+        } catch { if !(error is CancellationError) { problem = SignInChoices.explain(error) } }
+    }
+}
+
+private struct LukasNumberQueue: View {
+    @Environment(AppState.self) private var app
+    @State private var items: [LukasCloud.NumberRequest] = []
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var numbers: [UUID: String] = [:]
+    @State private var selected: LukasCloud.NumberRequest?
+    @State private var assignment: String?
+    var body: some View {
+        Form {
+            if let problem { ProblemNote(text: problem) }
+            if busy { ProgressView() }
+            if items.isEmpty && !busy && problem == nil { Text(t("No pending requests", "Keine offenen Anträge")) }
+            ForEach(items) { item in requestSection(item) }
+            Button(t("Refresh", "Aktualisieren")) { Task { await update() } }
+        }
+        .navigationTitle(t("Number requests", "Rufnummernanträge"))
+        .disabled(busy)
+        .task { await update() }.refreshable { await update() }
+        .confirmationDialog(assignment.map { t("Confirm ownership, consent and working routing for ", "Inhaberschaft, Zustimmung und funktionierende Weiterleitung bestätigen für ") + $0 } ?? t("Decline request?", "Antrag ablehnen?"),
+                            isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
+                            titleVisibility: .visible, presenting: selected) { item in
+            Button(t("Confirm", "Bestätigen")) {
+                let value = assignment
+                Task { await update(item.id, value) }
+            }
+        }
+    }
+    private func requestSection(_ item: LukasCloud.NumberRequest) -> some View {
+        let id = item.id
+        let input = Binding<String>(
+            get: { numbers[id] ?? "" },
+            set: { numbers[id] = $0 }
+        )
+        let candidate = numbers[id] ?? ""
+        let valid = candidate.wholeMatch(of: /\+[1-9][0-9]{6,14}/) != nil
+        return Section {
+            Text(verbatim: "\(item.country) \(item.area)").font(.headline)
+            Text(id.uuidString).font(.caption).textSelection(.enabled)
+            if let account = item.account {
+                LabeledContent(t("Account", "Konto"), value: account.uuidString).font(.caption)
+            }
+            TextField("+49…", text: input).keyboardType(.phonePad)
+            Button(t("Assign verified number", "Geprüfte Rufnummer zuweisen")) {
+                assignment = candidate
+                selected = item
+            }.disabled(!valid)
+            Button(t("Decline", "Ablehnen"), role: .destructive) {
+                assignment = nil
+                selected = item
+            }
+        }
+    }
+
+    @MainActor private func update(_ id: UUID? = nil, _ verified: String? = nil) async {
+        guard !busy, let cloud = app.cloud else { return }
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            if let id { try await cloud.resolveNumber(id, verifiedNumber: verified); numbers[id] = nil }
+            let rows = try await cloud.pendingNumbers()
+            if app.cloud === cloud { items = rows }
+        } catch { if !(error is CancellationError) { problem = SignInChoices.explain(error) } }
     }
 }

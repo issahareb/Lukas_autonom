@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./modules";
+import { sensitiveProfile } from "./sensitive-profile";
 import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
 import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
@@ -38,7 +40,10 @@ const SANDBOX_NETWORK = "lukas-sandbox";
 const lastUsed = new Map<string, number>();
 
 export function executionBackend(): ExecutionBackend {
+  if (!moduleEnabled("sandbox")) return "disabled";
   const value = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
+  if (sensitiveProfile !== "legacy" &&
+      (sensitiveProfile !== "sandbox" || !["docker", "railway"].includes(value))) return "disabled";
   if (value === "" || value === "docker") return "docker";
   if (value === "railway" || value === "disabled" || value === "ssh" || value === "host") return value;
   if (value === "e2b") {
@@ -244,6 +249,22 @@ function formatResult(
   return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + localizedCopy.formatResultAbbreviated : out;
 }
 
+/** Fixed metadata probe on a pre-existing, conversation-scoped sandbox only.
+ * Never call ensureContainer here: asking about status must not create one. */
+export async function inspectSkillSandbox(conversationId: number, keys: string[]) {
+  if (!Number.isSafeInteger(conversationId) || conversationId<=0 || executionBackend()!=="docker")
+    return {state:"unavailable"};
+  const name = containerName(conversationId);
+  const current = await sshExec(`docker ps --filter label=lukas-sandbox=1 --filter name=^/${name}$ --format '{{.Names}}'`,6000);
+  if (current.code!==0) return {state:"unknown"};
+  if (current.stdout.trim()!==name) return {state:"stopped"};
+  const { inventoryCommand, inventory } = await import("@workspace/lukas-core/agent/skill-requirements");
+  const probe = inventoryCommand(keys,false);
+  if (!probe) return {state:"running"};
+  const result = await sshExec(`docker exec ${name} timeout 6 bash --noprofile --norc -c ${shQuote(probe)}`,9000);
+  return {state:"running", packages:inventory(keys,result.code===0 ? result.stdout : "")};
+}
+
 async function ensureContainer(conversationId: number): Promise<string> {
   const name = containerName(conversationId);
 
@@ -399,6 +420,7 @@ export async function executeCommand(
 // The tool dispatcher handles approval. Check transport permissions again
 // just before contacting the remote host, including on the Docker backend.
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
+  if (sensitiveProfile !== "legacy") throw Error(DISABLED);
   if (executionBackend() === "disabled") throw Error(DISABLED);
   if (directSshBlocked("execute_on_host")) throw new Error(DIRECT_SSH_DENIAL);
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);

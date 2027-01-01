@@ -21,6 +21,11 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
+                if let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
+                    }
+                }
                 if !isHome {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
@@ -55,14 +60,14 @@ struct ConversationView: View {
     @Namespace private var room
     @Environment(\.accessibilityReduceMotion) private var still
 
-    var body: some View {
+    private var conversation: some View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if app.isDemo { DemoNote() }
                     ForEach(chat.messages) { message in
                         // The saved answer takes the place of the written one without a blink.
-                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity)
+                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity).id("match-\(message.id)")
                     }
                     if isCalm, let cloud = app.cloud, app.account?.isLoose == false,
                        let last = chat.messages.last, last.role == .assistant, last.id > 0 {
@@ -97,7 +102,15 @@ struct ConversationView: View {
             }
             .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: chat.turn?.question) { _, question in
+            .task(id: chat.messages.count) {
+                guard let target = app.matchedMessage, chat.messages.contains(where: { $0.id == target }) else { return }
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled, app.chat === chat, app.matchedMessage == target else { return }
+                follows = false
+                reader.scrollTo("match-\(target)", anchor: .center)
+                app.matchedMessage = nil
+            }
+            .onChange(of: chat.turn?.question, initial: true) { _, question in
                 if question != nil {
                     follows = true
                     withAnimation { reader.scrollTo("end", anchor: .bottom) }
@@ -112,10 +125,23 @@ struct ConversationView: View {
                 if !Task.isCancelled { follows = false }
             }
         }
-        .overlay {
-            ZStack { if isEmpty { EmptyChat(chat: chat, isWriting: isWriting).transition(.scale(scale: 0.92).combined(with: .opacity)) } }
-                .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
+    }
+
+    var body: some View {
+        // The start page owns its layout and accessibility tree. A second scroll
+        // view behind it would reserve the navigation and composer insets twice.
+        ZStack {
+            if isEmpty {
+                VStack(spacing: 0) {
+                    if app.isDemo { DemoNote().padding(.horizontal, 18).padding(.top, 10) }
+                    EmptyChat(chat: chat, isWriting: isWriting)
+                }
+                .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
+            } else {
+                conversation
+            }
         }
+        .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -172,7 +198,7 @@ struct ConversationView: View {
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
-    private var isEmpty: Bool { chat.messages.isEmpty && !chat.isBusy && !chat.isLoading && chat.problem == nil }
+    private var isEmpty: Bool { chat.messages.isEmpty && isCalm && !chat.isLoading && !chat.isCatchingUp }
 
     private struct Watched: Identifiable { let url: URL; var id: URL { url } }
 
@@ -237,10 +263,13 @@ struct DemoNote: View {
         HStack(spacing: 10) {
             Text(t("Demo with invented data", "Demo mit erfundenen Daten")).font(.footnote.weight(.medium)).foregroundStyle(.muted)
             Spacer(minLength: 0)
-            Button(AppState.hosted == nil ? t("Connect", "Verbinden") : t("Sign in", "Anmelden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
-                .accessibilityLabel(AppState.hosted == nil ? t("Connect my Lukas", "Meinen Lukas verbinden") : t("Sign in", "Anmelden"))
+            Button { app.isConnecting = true } label: {
+                Text(AppState.hosted == nil ? t("Connect", "Verbinden") : t("Sign in", "Anmelden"))
+                    .font(.footnote.weight(.semibold)).frame(minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityHint(AppState.hosted == nil ? t("Connect your own server", "Eigenen Server verbinden") : t("Sign in to your account", "Mit deinem Konto anmelden"))
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, 14)
         .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }
@@ -284,46 +313,101 @@ private struct EmptyChat: View {
     let chat: ChatModel
     let isWriting: Bool
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var titleHeight: CGFloat = 40
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// When somebody starts to write, the cards step aside. Lukas stays, comes along and watches the keys.
     var body: some View {
         GeometryReader { space in
-            // The note about the demo stands above.
-            let top: CGFloat = chat.service.isDemo ? 64 : 12, free = space.size.height, room = free - top - titleHeight - 34
-            let face = isWriting ? room < 60 ? 0 : min(116, room) : 132, cards = app.startCards
-            ScrollView {
-                VStack(spacing: 0) {
-                    Portrait(expression: isWriting ? .curious : .happy, size: 132).scaleEffect(max(face, 1) / 132).frame(width: face, height: face)
-                        .opacity(face > 0 ? 1 : 0).padding(.bottom, face > 0 ? 18 : 0)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !isWriting { app.portraitFrame = $0 } }
-                    ZStack {
+            let top: CGFloat = 12
+            let room = max(0, space.size.height - top)
+            let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
+            let face = portraitSize(room: room, compact: compact)
+
+            VStack(spacing: 0) {
+                // Keep one live scene while the keyboard changes the available height.
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 14))
+                layout {
+                    homePortrait
+                        .scaleEffect(max(face, 1) / 132)
+                        .frame(width: face, height: face)
+                        .opacity(face > 0 ? 1 : 0)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            if !isWriting, frame.width > 0 { app.portraitFrame = frame }
+                        }
+                    if room > 95 || isWriting {
                         VStack(spacing: 4) {
-                            Text(AppState.greeting()).font(.title3).foregroundStyle(.muted).opacity(isWriting ? 0 : 1).accessibilityHidden(isWriting)
-                            title(t("What can I do for you?", "Was kann ich für dich tun?"), isShown: !isWriting)
-                        }
-                        title(t("I'm listening.", "Ich höre zu."), isShown: isWriting)
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
-                    if !isWriting {
-                        VStack(spacing: 14) {
-                            ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
-                                StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
-                                    insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
-                                    removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+                            if !compact && !isWriting {
+                                Text(AppState.greeting()).font(.title3).foregroundStyle(.muted)
                             }
+                            Text(isWriting ? t("I'm listening.", "Ich höre zu.") : t("What can I do for you?", "Was kann ich für dich tun?"))
+                                .font(compact ? .headline : .title.weight(.heavy))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(compact ? 2 : 3).minimumScaleFactor(0.75)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("start-heading")
                         }
-                        .padding(.top, 26)
+                        .frame(maxHeight: compact ? min(80, room * 0.4) : min(160, room * 0.32))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, top).padding(.bottom, 14)
-                .frame(maxWidth: .infinity, minHeight: free, alignment: isWriting ? .center : .top)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
+
+                if !isWriting {
+                    // Keep the viewport off the composer's safe-area boundary.
+                    // Otherwise iOS extends it under the input and the tab bar.
+                    suggestions
+                        .clipped()
+                        .contentShape(.rect)
+                        .padding(.bottom, 8)
+                }
             }
-            .scrollIndicators(.hidden).scrollDisabled(isWriting).solidTopEdge()
+            .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
+            .padding(.top, top)
         }
         .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
+    }
+
+    private func portraitSize(room: CGFloat, compact: Bool) -> CGFloat {
+        if isWriting { return room < 84 ? 0 : min(116, room * 0.52) }
+        if compact { return min(70, room * 0.34) }
+        return min(132, room * 0.27)
+    }
+
+    // Match the welcome animation's camera and keep the existing contact shadow.
+    // The wider pool of light stays below the face, even when the head moves.
+    private var homePortrait: some View {
+        HeadView(expression: isWriting ? .curious : .happy, plays: true)
+            .padding(132 * 0.14).offset(y: 132 * 0.04)
+            .frame(width: 132, height: 132)
+            .background {
+                EllipticalGradient(stops: [
+                    .init(color: Color.glow.opacity(0.55), location: 0),
+                    .init(color: Color.glow.opacity(0.24), location: 0.43),
+                    .init(color: Color.glow.opacity(0), location: 1)
+                ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                .frame(width: 128, height: 30)
+                .blur(radius: 3).offset(y: 46)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+
+    private var suggestions: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 14) {
+                ForEach(Array(app.startCards.enumerated()), id: \.element.id) { number, card in
+                    StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
+                        insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
+                        removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("start-suggestions")
     }
 
     private func take(_ card: StartCard) {
@@ -386,11 +470,11 @@ private struct LearnFromResult: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(t("Save this workflow as a skill?", "Diesen Ablauf als Skill speichern?")).font(.headline)
                     Text(offer.title).font(.subheadline.bold()).foregroundStyle(.glowText)
-                    ForEach(offer.steps.indices, id: \.self) { Text("• " + offer.steps[$0]).font(.subheadline) }
+                    SkillLines(lines: offer.steps)
                     Text(offer.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
                     if !offer.trace.isEmpty {
                         DisclosureGroup(t("Observed actions", "Beobachtete Schritte")) {
-                            Text(offer.trace.joined(separator: " → ")).font(.caption)
+                            SkillLines(lines: offer.trace, trace: true)
                         }
                     }
                     if offer.previous != nil {

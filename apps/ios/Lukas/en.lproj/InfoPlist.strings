@@ -1,5 +1,6 @@
 "CFBundleDisplayName" = "L.U.K.A.S.";
-"NSCameraUsageDescription" = "The camera takes photos for the chat and scans the code from your dashboard.";
+"NSCameraUsageDescription" = "Use the camera for chat photos, document and dashboard scans, or video when you choose to share it with Lukas.";
 "NSFaceIDUsageDescription" = "Face ID opens the app and confirms approvals about money, access data or deleting.";
 "NSLocalNetworkUsageDescription" = "The app connects to your Lukas when it runs in your home network.";
-"NSMicrophoneUsageDescription" = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";
+"NSMicrophoneUsageDescription" = "Spoken chat messages are transcribed on this iPhone. Separate live calls send audio directly to OpenAI.";
+"NSSpeechRecognitionUsageDescription" = "This iPhone transcribes your speech locally and sends text to your chat.";

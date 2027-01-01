@@ -16,7 +16,7 @@ function setup(preference, languages = ["en-US"]) {
   const { window } = new JSDOM(html, { url: "https://example.test", runScripts: "outside-only" });
   Object.defineProperty(window.navigator, "languages", { value: languages });
   if (preference) window.localStorage.setItem("enterpriseLanguage", preference);
-  const api = window.eval(source + "\n;({ uiText, uiError, uiLocale, roleLabel, enterpriseEnglish, labelSources })");
+  const api = window.eval(source + "\n;({ uiText, uiError, uiLocale, roleLabel, enterpriseEnglish, labelSources, usageLimitText })");
   return { window, ...api };
 }
 
@@ -57,6 +57,17 @@ const check = key => {
   if (key && /\p{L}/u.test(key)) assert.ok(invariant.has(key) || Object.hasOwn(enterpriseEnglish, key), key);
 };
 const german = setup("invalid", ["de-CH"]);
+const caps = {runsPerUserDay:12, totalRunsPerDay:90, maxModelRounds:8};
+const english = setup("en");
+const exhausted = english.usageLimitText(caps, {own:13,total:64});
+assert.match(exhausted, /0 of 12/);
+assert.match(exhausted, /26 of 90/);
+assert.match(exhausted, /You have reached your daily limit/);
+assert.doesNotMatch(exhausted, /undefined|concurrent/);
+const team = german.usageLimitText({...caps,maxParallelRuns:5}, {own:1,total:90});
+assert.match(team, /Bis zu 5 gleichzeitig/);
+assert.match(team, /gemeinsame Tageslimit ist erreicht/);
+english.window.close();
 const shell = german.window.document;
 assert.equal(german.uiLocale, "de-DE");
 for (const area of ["#login", "#workspace"]) {

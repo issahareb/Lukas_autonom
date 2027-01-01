@@ -22,6 +22,10 @@ Free says so when a task is too demanding for it: before the answer, once, in on
 Pro would change. It still answers. How the numbers come about is explained in
 [plans and prices](../../docs/cloud-plans.md).
 
+## Projects, workflows and the skill marketplace
+
+The [German operator guide](WORKSPACE.de.md) covers moderation, sharing, optional learning and net revenue accounting. Paid skill purchases, background model use and pricing experiments default to off. Existing subscriptions remain separate.
+
 ## Getting to know each other
 
 After the first sign-in the app asks a few questions. Only the name is needed. The birthday, whether Lukas
@@ -30,8 +34,43 @@ Lukas reads the website and takes the other answer apart into single sentences, 
 kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
 key or a card number are left out.
 
-Lukas keeps up to 10,000 memories. The model sees the newest and those that fit the question, and looks up
-the others with a tool.
+### Long-term memory
+
+There is no per-account fact count limit. Storage, request sizes and rate limits still apply.
+The phone previews 10,000 entries at a time and sends the reviewed selection in small batches.
+GET /api/cloud/facts?limit=100&before=<last-id> returns older rows (omit before on page one).
+Omitting both parameters preserves the full-array response for older clients. The export still
+includes every saved fact, without the derived search data.
+
+The hosted image runs a CPU encoder locally, using the [quantized multilingual MiniLM model](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/tree/2c4055b12046f11709e9df2c122e59ffbdc2f900)
+([source model](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)).
+Only image construction needs model downloads. No external embedding calls or provider keys are
+involved. Inference costs CPU and RAM. A single worker per replica sleeps between requests and exits
+after three idle minutes. Without the image, on timeout or under load, indexed word and synonym
+search still work. New facts have immediate word search. An advisory lock limits backfill to one
+batch of up to eight facts across replicas at a time, with a pause between batches. During backfill
+older facts may still lack semantic matches and style settings.
+
+Each fact stores a 384-bit sign vector (48 bytes of payload plus PostgreSQL and index overhead).
+The lookup uses Hamming distance in a recent window and 32 indexed bands over the whole account.
+This is approximate retrieval and can miss matches. Word matches, similarity, explicit preferences,
+constraints and recency influence selection. The same row holds the search data, so deletion and
+account transfers also cover derived data. A text change invalidates its vector and style keys.
+Change the signature version and re-index before switching encoder weights or pooling.
+
+The fact text allowance per answer is estimated using the existing token estimator. It shrinks as
+history grows and varies with the request. Upper bounds are 512 in reserve, 1,024 for background work,
+1,536 on Free and 4,096 otherwise. The initial selection gets 62%. Unused space carries over to
+search_memory and is shared by helpers. Instructions, the short style summary, conversation,
+attachments, and repeated model calls are accounted for separately by the regular cost controls.
+
+#### Rollout
+
+The first cloud startup widens the global serial id to bigint and creates indexes.
+Plan for a table rewrite, locks and temporary disk usage on populated databases. No pgvector
+extension or separate service is required. Existing rows and ids are retained, including any old
+duplicates. For rollback keep the widened id and indexes. Reverting the application restores the
+old write limit and full reads. Never truncate an archive to roll back.
 
 ## Own API keys
 
@@ -138,6 +177,36 @@ Run `LUKAS_CLOUD=your.host node apps/ios/scripts/check-computers.mjs` before the
 This reads health and plan information only. Separately verify actual provisioning, stop, account isolation
 and recovery with approved test accounts before rollout. These operations incur Railway usage.
 
+### PDF reports and checked text changes
+
+On accounts with an available computer, the model composes each PDF from the brief.
+The renderer accepts page dimensions and individually positioned text, tables, rectangles
+and ellipses with stable IDs. Draw backgrounds first. Western European text must fit.
+The server stores the plan with the attachment and counts it against account storage.
+For a follow-up, inspect the chosen page with `computer_pdf_inspect` and give
+`computer_pdf_revise` the source, a new filename and only the changed properties,
+for example `[{"id":"venue","anchor":"bottom-left","margin":32,"color":"#105247"}]`.
+Only committed files in the same account and chat qualify. For unchanged attachments,
+refer to the existing file. Inspection reads the plan without fetching the PDF bytes.
+Revisions compare properties before starting the computer, including resolved anchors,
+default styles, table rows and case-insensitive RGB colors. Empty or redundant changes
+produce no new file. Batch related changes in one call. A real revision still renders
+a complete copy and checks all pages. The offline worker compares
+rendered pages at 1,200 pixels and rejects changes outside the original and new boxes
+(with two pixels of tolerance). This checks the affected area, not aesthetic quality.
+The original file remains available. Downloading and re-uploading loses the internal plan.
+
+For an imported PDF with a small correction, give `computer_pdf_edit` the exact filename in this chat, page number
+(starting at 1), original phrase, replacement and a new filename. It works on a copy of the
+stored attachment. It compares word positions on the target page and renders every page
+at 1,200 pixels on the long edge. Differences outside the phrase fail the check. The original
+remains available. PDF creation and editing tools deliver directly and use the normal time and storage budgets.
+
+This path supports up to 150 pages and a single, unique, visible text run in a supported
+WinAnsi font that fits the existing space. Scans, forms, protected files, ambiguous matches
+and changes that need reflow require a different approach. Visual comparison cannot certify
+hidden content, metadata or accessibility. Never use this for secure redaction.
+
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
@@ -155,7 +224,9 @@ an answer is there that somebody closed the app on. It also rings for every Luka
 Apple takes notifications only from whoever holds the key of the app.
 
 - Whoever holds a ticket can ring this one phone, at most 60 times an hour. The service keeps only its digest.
-- The words come from this service: "Something is waiting for your decision." A server cannot send its own.
+- This service supplies all display text. A Personal server can send an allowlisted action kind, request
+  number and opaque fingerprint. The iPhone must fetch the pending request directly from its authenticated
+  server before any decision. The relay cannot approve actions. Legacy notifications open the inbox.
 - It uses the Apple key above, with *Apple Push Notifications service* switched on for it. At the start it asks Apple whether the
   key is good for that. If not, it says so in the log, offers no notifications, and the app keeps looking from time to time.
 - A phone that has not come by for 90 days is forgotten, and at once when Apple says that the app is gone.

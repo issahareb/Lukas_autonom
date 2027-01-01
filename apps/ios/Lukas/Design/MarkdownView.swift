@@ -53,6 +53,8 @@ private struct BlockView: View, Equatable {
         case .quote(let text):
             inline(text, fresh).foregroundStyle(.muted).padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(Color.glow).frame(width: 3) }
+        case .code(let language, let code) where ["math","latex","tex"].contains(language.lowercased()) && code.count <= 500:
+            FormulaCard(source: code)
         case .code(_, let code):
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(14)
@@ -69,7 +71,7 @@ private struct BlockView: View, Equatable {
     @ViewBuilder private func marker(_ item: MarkdownBlock.ListItem) -> some View {
         if let checked = item.checked { Image(systemName: checked ? "checkmark.circle.fill" : "circle").font(.subheadline) }
         else if let number = item.number { Text(number).monospacedDigit() }
-        else { Text("•") }
+        else { Image(systemName: "circle.fill").font(.system(size: 5)).baselineOffset(3).accessibilityHidden(true) }
     }
 
     private func table(_ header: [String], _ rows: [[String]]) -> some View {

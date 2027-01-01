@@ -88,7 +88,7 @@ export default function UsageCaseStudy() {
         {data.aktuell.kosten.discovery.tasks>0 && <p>{t("Tasks with tool discovery · {tasks} reviewed · {compact} of {searches} results compact · estimated cost per solution {cost}",{
           tasks:number.format(data.aktuell.kosten.discovery.tasks),compact:numberValue(data.aktuell.kosten.discovery.compactResults),
           searches:numberValue(data.aktuell.kosten.discovery.searches),cost:price(data.aktuell.kosten.discovery.estimatedUsdPerSolved)})}</p>}
-        <p className="text-xs text-muted-foreground">{t("Previous period → current period. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.")}</p>
+        <p className="text-xs text-muted-foreground">{t("Previous and current periods. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.")}</p>
       </section>}
       {data.aktuell.abdeckung.ohneMesswert>0&&<p className="text-sm text-[color:var(--warn)]">{data.aktuell.abdeckung.ohneMesswert===1?t("One call lacks a complete usage record. Its cost is unknown."):t("{count} calls lack complete usage records. Their costs are unknown.",{count:numberValue(data.aktuell.abdeckung.ohneMesswert)})}</p>}
       {(!data.abgleich.aktuell.passt||!data.abgleich.vorher.passt)&&<p className="text-sm text-[color:var(--warn)]">{t("Daily totals and individual records differ. The export identifies historical or missing records.")}</p>}

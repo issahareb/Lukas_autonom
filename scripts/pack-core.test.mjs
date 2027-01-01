@@ -46,6 +46,11 @@ test("portable Core contains working ESM, types, sources and notices", async (t)
   }
   assert(!existsSync(join(dir, "src/model/model-client.ts")));
   assert(!existsSync(join(dir, "src/usage/job.ts")));
+  const { isCheckFollowup } = await import(
+    pathToFileURL(join(dir, pkg.exports["./agent/follow-up"])).href
+  );
+  assert.equal(isCheckFollowup("Prüf das"), true);
+  assert.equal(isCheckFollowup("Ja"), false);
   const { rrf } = await import(
     pathToFileURL(join(dir, pkg.exports["./agent/rrf"])).href
   );

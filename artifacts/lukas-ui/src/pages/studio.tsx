@@ -289,7 +289,7 @@ function CloudStudio({ openPod, podLabel }: { openPod?: () => void; podLabel?: s
       <div className="studio-links flex min-w-0 flex-1 flex-col">
         <PageHeader
           title="Studio"
-          subtitle={t("Describe your idea → AI drafts a prompt → Higgsfield generates your media")}
+          subtitle={t("Describe your idea. AI drafts a prompt and Higgsfield generates your media.")}
         >
           {/* Steps indicator */}
           <div className="flex items-center gap-2 flex-wrap">

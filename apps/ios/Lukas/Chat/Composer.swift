@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
+import VisionKit
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -19,6 +20,9 @@ struct Composer: View {
     @State private var showsWorkbench = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
+    @State private var spokenChat = false
+    @State private var scansPages = false
+    @State private var scanFailed = false
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
@@ -46,6 +50,7 @@ struct Composer: View {
                 add
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
                     .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
+                    .accessibilityLabel(t("Message Lukas", "Nachricht an Lukas"))
                     .accessibilityIdentifier("message")
                     .onChange(of: hasFocus) { _, focused in
                         if focused && !still { playLight() } else { lightStart = nil }
@@ -60,8 +65,13 @@ struct Composer: View {
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
         .overlay {
-            if hasFocus, !still, let lightStart {
-                EdgeLight().id(lightStart).transition(.identity)
+            if hasFocus {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.38), lineWidth: still ? 2 : 1.25)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                if !still, let lightStart {
+                    EdgeLight().id(lightStart).transition(.identity)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -81,6 +91,18 @@ struct Composer: View {
         .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
+        .fullScreenCover(isPresented: $spokenChat) {
+            SpokenChatPage(chat: chat).environment(app)
+        }
+        .fullScreenCover(isPresented: $scansPages) {
+            PageScanner { result in
+                scansPages = false
+                guard let result else { return }
+                guard let data = try? result.get(), app.chat === chat, chat.pending.count < 5, !chat.isBusy, !chat.isUploading else { scanFailed = true; return }
+                Task { await upload([FileToSend(name: "Scan.pdf", mimeType: "application/pdf", data: data)]) }
+            }.ignoresSafeArea()
+        }
+        .alert(t("Scan unavailable. Try fewer pages.", "Scan nicht möglich. Versuche es mit weniger Seiten."), isPresented: $scanFailed) {}
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
         .alert(t("Photo omitted. Could not remove metadata.", "Foto ausgelassen. Metadaten konnten nicht entfernt werden."), isPresented: $photoFailed) {}
@@ -118,6 +140,14 @@ struct Composer: View {
 
     private var add: some View {
         Menu {
+            if !app.isDemo && !app.isSignedOut {
+                Button { hasFocus = false; spokenChat = true } label: {
+                    Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
+                }.accessibilityIdentifier("spoken-chat")
+            }
+            if VNDocumentCameraViewController.isSupported {
+                Button { scansPages = true } label: { Label(t("Scan to PDF", "Als PDF scannen"), systemImage: "doc.viewfinder") }
+            }
             Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
@@ -134,7 +164,7 @@ struct Composer: View {
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
-    private var talks: Bool { app.speaks && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
+    private var talks: Bool { (app.speaks || (app.isHosted && !app.isSignedOut)) && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
 
     private var stops: Bool { chat.isBusy && !chat.canWait }
 
@@ -148,6 +178,8 @@ struct Composer: View {
             showsWorkbench = true
             return
         }
+        if talks { AnswerReader.shared.stop() }
+        if talks && app.isHosted { spokenChat = true; return }
         if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
     }
 
@@ -361,40 +393,68 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// One pass along the actual outline. An angular gradient races along the long sides
-/// of a short field, especially while the keyboard changes the height.
+/// Start once per focus or deliberate retap. Give the keyboard a head start so the
+/// bright tip is visible while the field opens. No timer remains after the lap.
 private struct EdgeLight: View {
-    static let duration = 1.18
+    private static let lead = 0.16
+    static let duration = 1.56
+    @State private var progress: CGFloat = 0
 
     var body: some View {
-        KeyframeAnimator(initialValue: 0.0, repeating: false) { progress in
-            Canvas { context, size in
-                let width: CGFloat = 2.4
-                guard size.width > width, size.height > width, progress > 0, progress < 1 else { return }
-                let rect = CGRect(origin: .zero, size: size)
-                let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .inset(by: width / 2).path(in: rect)
-                let stroke = StrokeStyle(lineWidth: width, lineCap: .round)
-                // Grow the trail from the starting point, then let it leave at the same seam.
-                let trail: CGFloat = 0.18
-                let head = CGFloat(progress) * (1 + trail)
-                let count = 24
-                let step = trail / CGFloat(count)
-                for index in 0..<count {
-                    let start = head - trail + CGFloat(index) * step
-                    let lower = max(0, start)
-                    let upper = min(1, start + step)
-                    guard upper > lower else { continue }
-                    let strength = Double(index + 1) / Double(count)
-                    let color = index == count - 1 ? Color.white : Color.glow.opacity(strength * strength)
-                    context.stroke(edge.trimmedPath(from: lower, to: upper), with: .color(color), style: stroke)
-                }
+        LightLap(progress: progress, accent: .glow, contrast: .glowText)
+            .onAppear {
+                withAnimation(.linear(duration: Self.duration - Self.lead).delay(Self.lead)) { progress = 1 }
             }
-        } keyframes: { _ in
-            LinearKeyframe(1.0, duration: Self.duration)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Trim the live glass outline, so a change in text height preserves the path.
+private nonisolated struct LightLap: View, Animatable {
+    var progress: CGFloat
+    let accent: Color
+    let contrast: Color
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            guard size.width > 6, size.height > 6, progress > 0, progress < 1 else { return }
+            let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .inset(by: 1.8).path(in: CGRect(origin: .zero, size: size))
+            let trail: CGFloat = 0.27
+            let head = progress * (1 + trail)
+            let lower = max(0, head - trail), upper = min(1, head)
+            let arc = edge.trimmedPath(from: lower, to: upper)
+            let fade = Double(min(1, (1 + trail - head) / trail))
+            // A deeper rim keeps very light accents legible against white glass.
+            context.drawLayer { halo in
+                halo.addFilter(.blur(radius: 3.5))
+                halo.stroke(arc, with: .color(accent.opacity(0.7 * fade)),
+                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+            }
+            context.stroke(arc, with: .color(contrast.opacity(0.70 * fade)),
+                           style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            let count = 24
+            let step = trail / CGFloat(count)
+            for index in 0..<count {
+                let start = head - trail + CGFloat(index) * step
+                let from = max(0, start), to = min(1, start + step)
+                guard to > from else { continue }
+                let intensity = Double(index + 1) / Double(count)
+                context.stroke(edge.trimmedPath(from: from, to: to),
+                               with: .color(accent.opacity(intensity * fade)),
+                               style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+            }
+            let tip = max(0, head - 0.036)
+            if tip < upper {
+                context.stroke(edge.trimmedPath(from: tip, to: upper), with: .color(.white.opacity(0.94)),
+                               style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+            }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

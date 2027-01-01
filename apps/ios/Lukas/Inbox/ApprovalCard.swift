@@ -9,6 +9,7 @@ struct ApprovalCard: View {
     let approval: Approval
     let isBusy: Bool
     let decide: (ApprovalDecision) async -> Void
+    var onceOnly = false
     @State private var isDeciding = false
     @State private var showsOriginal = false
 
@@ -56,11 +57,11 @@ struct ApprovalCard: View {
                 if isDeciding || isBusy { ProgressView().tint(.onAction) } else { Text(t("Allow", "Erlauben")) }
             }
             .buttonStyle(.actionWide).accessibilityIdentifier("allow")
-            if approval.offersTaskGrant {
+            if !onceOnly && approval.offersTaskGrant {
                 Button(t("Always allow in this session", "Für diese Sitzung immer erlauben")) { act(.task) }.buttonStyle(.quietWide).accessibilityIdentifier("allow-session")
             }
             Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
-            if approval.offersTaskGrant {
+            if !onceOnly && approval.offersTaskGrant {
                 Text(approval.seite.map { t("“Always” holds in this conversation for \($0). Lukas still asks each time before buying, sending, deleting or signing in.",
                                             "„Immer“ gilt in diesem Gespräch für \($0). Kaufen, Absenden, Löschen und Anmelden fragt Lukas weiter einzeln.") }
                      ?? t("“Always” holds for this kind of action in this conversation. Lukas still asks each time about money, contracts, sending and deleting.",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesApprovalsMessages as localizedCopy } from "../locales/de";
 import { WALLET_TENANT } from "../lib/wallet-scope";
+import { approvalNotice } from "../lib/approval-notice";
 import { approvalTraits } from "../lib/approval-traits";
 import { APPROVAL_REVISION } from "../lib/approval-revision";
 import { Router } from "express";
@@ -15,6 +16,7 @@ const router = Router();
 const serialize = (r: typeof approvals.$inferSelect) => ({
   ...r,
   ...approvalTraits(r),
+  notificationRef: approvalNotice(r),
   createdAt: r.createdAt.toISOString(),
   decidedAt: r.decidedAt?.toISOString() ?? null,
   expiresAt: r.expiresAt.toISOString(),
@@ -53,6 +55,7 @@ async function decide(
   id: number,
   status: "allowed" | "denied",
   forJob = false,
+  reference?: unknown,
 ) {
   const now = new Date();
 
@@ -65,6 +68,7 @@ async function decide(
    * experiences it on the returned data set.
    */
   const [existing] = await db.select().from(approvals).where(and(eq(approvals.id, id),eq(approvals.tenantId, WALLET_TENANT))).limit(1);
+  if (reference !== undefined && (!existing || forJob || reference !== approvalNotice(existing))) return;
   const alsJob =
     forJob &&
     status === "allowed" &&
@@ -90,6 +94,8 @@ async function decide(
       and(
         eq(approvals.id, id), eq(approvals.tenantId, WALLET_TENANT),
         eq(approvals.status, "pending"),
+        reference !== undefined && existing ? and(eq(approvals.argumentsHash, existing.argumentsHash),
+          eq(approvals.tool, existing.tool), eq(approvals.riskTier, existing.riskTier)) : undefined,
         eq(approvals.policyRevision, APPROVAL_REVISION),
         gt(approvals.expiresAt, now),
       ),
@@ -125,7 +131,7 @@ router.post("/lukas/approvals/:id/allow-auftrag", async (req, res) => {
 
 router.post("/lukas/approvals/:id/allow", async (req, res) => {
   try {
-    const row = await decide(parseInt(String(req.params.id)), "allowed");
+    const row = await decide(parseInt(String(req.params.id)), "allowed", false, req.body?.notificationRef);
     if (!row) {
       return void res
         .status(404)
@@ -141,7 +147,7 @@ router.post("/lukas/approvals/:id/allow", async (req, res) => {
 
 router.post("/lukas/approvals/:id/deny", async (req, res) => {
   try {
-    const row = await decide(parseInt(String(req.params.id)), "denied");
+    const row = await decide(parseInt(String(req.params.id)), "denied", false, req.body?.notificationRef);
     if (!row) {
       return void res
         .status(404)

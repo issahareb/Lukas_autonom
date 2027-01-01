@@ -9,6 +9,26 @@ struct MemoryView: View {
     let part: Part
     @Environment(AppState.self) private var app
     @State private var facts: [LukasCloud.Fact] = []
+    @State private var space = "personal"
+    private var spaces: [String] { ["personal", "project", "document", "conversation", "diary", "company", "working", "unsorted", "all"] }
+
+    private func title(_ key: String) -> String {
+        switch key {
+        case "personal": t("Personal facts", "Persönliches")
+        case "project": t("Project context", "Projektkontext")
+        case "document": t("Documents", "Dokumente")
+        case "conversation": t("Conversation archive", "Gesprächsarchiv")
+        case "diary": t("Journal", "Tagebuch")
+        case "company": t("Company knowledge", "Firmenwissen")
+        case "working": t("Working memory", "Arbeitsgedächtnis")
+        case "unsorted": t("Unsorted", "Unsortiert")
+        default: t("All spaces", "Alle Bereiche")
+        }
+    }
+
+    @State private var olderThan: Int?
+    @State private var loadingPage = false
+    @State private var generation = 0
     @State private var isLoaded = false
     @State private var problem: String?
 
@@ -23,10 +43,15 @@ struct MemoryView: View {
                         if !app.jobs.isEmpty { firstJob.padding(.top, 6) }
                     case .facts:
                         if !facts.isEmpty {
-                            Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
+                            Text(t("Lukas picks relevant memories for each conversation. Tell him if something changes.", "Lukas wählt passende Erinnerungen für jedes Gespräch aus. Sag ihm, wenn sich etwas ändert."))
                                 .font(.subheadline).foregroundStyle(.muted).padding(.bottom, 4)
                         }
                         ForEach(facts) { row($0) }
+                        if let olderThan {
+                            Button(t("Show older memories", "Ältere Erinnerungen anzeigen")) {
+                                Task { await page(before: olderThan) }
+                            }.disabled(loadingPage)
+                        }
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 24)
@@ -34,8 +59,26 @@ struct MemoryView: View {
             .solidTopEdge().floatingBottom {}
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(part == .jobs ? t("Jobs", "Aufträge") : t("Memory", "Gedächtnis"))
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if part == .facts {
+                    Picker(t("Storage area", "Ablagebereich"), selection: $space) {
+                        ForEach(spaces, id: \.self) { key in Text(title(key)).tag(key) }
+                    }
+                    .pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).background(Color.paper)
+                    .onChange(of: space) { _, _ in
+                        generation += 1
+                        facts = []; olderThan = nil; problem = nil; isLoaded = false
+                        Task { await page(before: nil) }
+                    }
+                }
+            }
             .overlay {
-                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty) { empty }
+                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty && olderThan == nil) {
+                    if part == .facts && space != "personal" {
+                        Text(t("No entries here yet.", "Hier gibt es noch keine Einträge.")).foregroundStyle(.muted)
+                    } else { empty }
+                }
             }
             .refreshable { await load() }
             // The page stays alive behind the others. Every visit shows the current state.
@@ -47,6 +90,10 @@ struct MemoryView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(fact.text).font(.subheadline.weight(.medium)).textSelection(.enabled)
+                if space == "all", let area = fact.contextSpace { Text(title(area)).font(.caption) }
+                ForEach(fact.goalRefs ?? [], id: \.self) { id in
+                    Text(t("Goal #\(id)", "Ziel #\(id)")).font(.caption).foregroundStyle(.glowText)
+                }
                 Text(fact.createdAt.short).font(.caption).foregroundStyle(.muted)
             }
             Spacer(minLength: 0)
@@ -98,15 +145,35 @@ struct MemoryView: View {
     }
 
     private func load() async {
-        guard let cloud = app.cloud else { return }
+        guard app.cloud != nil else { return }
         do {
             switch part {
             case .jobs: try await app.loadJobs()
-            case .facts: facts = try await cloud.facts()
+            case .facts: await page(before: nil); return
             }
             isLoaded = true; problem = nil
         } catch is CancellationError {}
         catch { problem = SignInChoices.explain(error) }
+    }
+
+    private func page(before: Int?) async {
+        guard let cloud = app.cloud else { return }
+        if let before, loadingPage || before != olderThan { return }
+        generation += 1
+        let request = generation
+        loadingPage = true
+        defer { if generation == request { loadingPage = false } }
+        do {
+            let rows = try await cloud.memoryPage(before: before, space: space == "all" ? nil : space)
+            guard request == generation, app.cloud === cloud, !Task.isCancelled else { return }
+            // An older server may ignore the cursor and return the entire array.
+            let page = rows.filter { fact in before.map { fact.id < $0 } ?? true }
+            if before == nil { facts = page } else { facts.append(contentsOf: page) }
+            olderThan = page.count == 100 ? page.last?.id : nil
+            isLoaded = true
+            problem = nil
+        } catch is CancellationError {}
+        catch { if request == generation, app.cloud === cloud { problem = SignInChoices.explain(error) } }
     }
 
     private func resume(_ job: LukasCloud.Job) {

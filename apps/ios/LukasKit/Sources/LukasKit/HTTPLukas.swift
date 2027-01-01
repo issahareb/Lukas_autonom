@@ -306,6 +306,13 @@ public final class HTTPLukas: LukasService {
         _ = try await call("POST", "/anthropic/conversations/\(conversation)/add", body: ["key": key.uuidString.lowercased(), "content": text, "sprache": language])
     }
 
+    public func correct(_ text: String, key: UUID, to conversation: Int, turn: UUID, language: String) async throws {
+        _ = try await call("POST", "/anthropic/conversations/\(conversation)/add", body: [
+            "key": key.uuidString.lowercased(), "content": text, "sprache": language,
+            "turn": turn.uuidString.lowercased(), "priority": true
+        ])
+    }
+
     public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {
         _ = try await call("POST", "/anthropic/conversations/\(conversation)/messages/\(message)/feedback", body: ["gut": good, "notiz": note])
     }
@@ -333,6 +340,16 @@ public final class HTTPLukas: LukasService {
 
     public func decide(_ approval: Int, _ decision: ApprovalDecision) async throws -> Approval {
         try decoded(Approval.self, await call("POST", "/lukas/approvals/\(approval)/\(decision.rawValue)"))
+    }
+
+    public func decideFromNotice(_ request: Approval, _ decision: ApprovalDecision, reference: String) async throws -> Approval {
+        guard decision != .task, request.matchesNotice(reference) else { throw LukasError.notLukas }
+        let data = try await call("POST", "/lukas/approvals/\(request.id)/\(decision.rawValue)",
+                                  body: ["notificationRef": reference])
+        let saved = try decoded(Approval.self, data)
+        guard saved.id == request.id, saved.notificationRef == reference,
+              saved.status == (decision == .deny ? "denied" : "allowed") else { throw LukasError.notLukas }
+        return saved
     }
 
     public func notices() async throws -> [Notice] { try await get("/lukas/meldungen") }

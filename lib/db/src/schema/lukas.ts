@@ -42,12 +42,16 @@ export const memoriesTable = pgTable("lukas_memories", {
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   embedding: jsonb("embedding").$type<number[] | null>().default(null),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  contextSpace: text("context_space"),
+  goalRefs: integer("goal_refs").array(),
   /** Versioning: a replaced memory is preserved as a story, but no longer applies. */
   gueltigBis: timestamp("gueltig_bis"),
   ersetztDurch: integer("ersetzt_durch"),
 }, (t) => [
   // Memories for a graph node are searched via tags @> '["luessel"]'. On jsonb, without GIN, this is
   // a full run.
+  index("lukas_memories_space_idx").on(t.contextSpace, t.id),
+  index("lukas_memories_goals_idx").using("gin", t.goalRefs),
   index("lukas_memories_tags_idx").using("gin", t.tags),
   index("lukas_memories_kategorie_idx").on(t.category),
 ]);

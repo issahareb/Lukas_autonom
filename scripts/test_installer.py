@@ -441,6 +441,7 @@ esac
         local = self.home / "lukas.env"
         self.assertIn("LUKAS_DIRECT_SSH_COMMANDS=false", local.read_text().splitlines())
         self.assertIn("LUKAS_TELEFON_STRENG=true", local.read_text().splitlines())
+        self.assertIn("LUKAS_SENSITIVE_PROFILE=none", local.read_text().splitlines())
         choices = "LUKAS_DIRECT_SSH_COMMANDS=true\nLUKAS_TELEFON_STRENG=false\n"
         local.write_text(choices)
         self.invoke(ok=True, live=True, revision="b")

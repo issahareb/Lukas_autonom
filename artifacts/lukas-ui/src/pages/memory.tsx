@@ -76,7 +76,19 @@ export default function Memory() {
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<string>("kuratiert");
+  const labels = new Map([
+    ["personal", t("Personal facts")], ["project", t("Project context")],
+    ["document", t("Documents")], ["conversation", t("Conversation archive")],
+    ["diary", t("Journal")], ["company", t("Company knowledge")],
+    ["working", t("Working memory")], ["unsorted", t("Unsorted")], ["all", t("All spaces")],
+  ]);
+  const [space, setSpace] = useState("personal");
+  const [goal, setGoal] = useState<number>();
+  const [cursors, setCursors] = useState<number[]>([]);
+  const [category, setCategory] = useState("all");
+  const chooseSpace = (value: string, linked?: number) => {
+    setCursors([]); setCategory("all"); setSpace(value); setGoal(linked); setSearch("");
+  };
   const [open, setOpen] = useState(false);
   const [newContent, setNewContent] = useState("");
   const [newCat, setNewCat] = useState("personal");
@@ -91,12 +103,10 @@ export default function Memory() {
     ? t("Save unconfirmed. Your draft is still here. Check the list before saving again.")
     : writeError === "save" ? t("Could not save this memory. Your draft is still here.") : "";
 
-  // Exclude the chat archive by default so the capped list still shows
-  // curated facts. This filter never deletes or edits stored conversations.
+  // Server-side selection happens before pagination. "All" also exposes old versions.
   const { data: result, isLoading, isError: readError, refetch } = useGetMemories({
-    search: search || undefined,
-    category: category !== "all" && category !== "kuratiert" ? category : undefined,
-    exclude: category === "kuratiert" ? "conversation" : undefined,
+    space, goal, before: cursors.at(-1), search: search || undefined,
+    category: category === "all" ? undefined : category,
     limit: 100,
   });
 
@@ -137,6 +147,7 @@ export default function Memory() {
       }
       // A late confirmation only clears the draft that was actually sent.
       if (revision.current === sentAt) {
+        if (row.contextSpace && labels.has(row.contextSpace)) chooseSpace(row.contextSpace);
         setOpen(false);
         setNewContent("");
         setNewTags("");
@@ -222,22 +233,29 @@ export default function Memory() {
       }
       unterKopf={
         <div className="flex flex-col gap-3 sm:flex-row">
+          <Select value={space} onValueChange={value => chooseSpace(value)}>
+            <SelectTrigger aria-label={t("Storage area")} className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Array.from(labels, ([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setCursors([]); setSearch(e.target.value); }}
               placeholder={t("Search memories…")}
               aria-label={t("Search memories")}
               className="h-11 w-full rounded-full bg-muted/60 pl-11 pr-4 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
             />
           </div>
-          <Select value={category} onValueChange={setCategory}>
+          <Select value={category} onValueChange={value => { setCursors([]); setCategory(value); }}>
             <SelectTrigger aria-label={t("Filter by category")} className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-52">
               <SelectValue placeholder={t("Category")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="kuratiert">{t("Exclude chat history")}</SelectItem>
               <SelectItem value="all">{t("All")}</SelectItem>
               {CATEGORIES.map((c) => (
                 <SelectItem key={c} value={c}>{categoryLabel(c)}</SelectItem>
@@ -247,7 +265,10 @@ export default function Memory() {
         </div>
       }
     >
-      <ReplyCorrections />
+      {space === "personal" && <ReplyCorrections />}
+      {space === "working" && <p className="text-sm text-muted-foreground">{t("These notes apply only to the related task.")}</p>}
+      {goal && <Button variant="outline" onClick={() => chooseSpace("all")}>{t("Goal #{id}", { id: goal })} ×</Button>}
+      {cursors.length > 0 && <Button variant="outline" onClick={() => setCursors(c => c.slice(0,-1))}>{t("Back")}</Button>}
       {isLoading && <Loading was={t("Loading memories…")} />}
       {isError && <><Error text={t("Could not load all memories.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
       {!open && saveError && <Error text={saveError} />}
@@ -272,6 +293,10 @@ export default function Memory() {
               </button>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
+              {m.superseded && <Chip ton="warnung">{t("Superseded version")}</Chip>}
+              {space === "all" && <Chip>{labels.get(m.contextSpace ?? "unsorted")}</Chip>}
+              {Array.isArray(m.goalRefs) && m.goalRefs.map(id =>
+                <button key={id} className="text-xs underline" onClick={() => chooseSpace("all", id)}>{t("Goal #{id}", { id })}</button>)}
               {m.category && <Chip ton={Object.hasOwn(TON, m.category) ? TON[m.category] : "neutral"}>{categoryLabel(m.category)}</Chip>}
               <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                 <Star className="h-3 w-3" />
@@ -288,6 +313,7 @@ export default function Memory() {
         ))}
       </div>
 
+      {memories.length === 100 && <Button variant="outline" onClick={() => setCursors(c => [...c, memories[memories.length - 1].id])}>{t("Older entries")}</Button>}
       {!isLoading && !isError && memories.length === 0 && (
         <EmptyState
           icon={Brain}

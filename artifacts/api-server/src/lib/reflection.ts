@@ -6,7 +6,7 @@ import { withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
 import { diaryTable, goalsTable, messages, memoriesTable } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, and, isNull, sql } from "drizzle-orm";
 import { LUKAS_SOUL } from "./lukas-soul";
 import { getLukasStatus, setLukasStatus, DEFAULT_STATUS } from "./lukas-status";
 import {
@@ -16,7 +16,7 @@ import {
   evolveCharacter,
 } from "./emotion-engine";
 import { openEpisode, closeEpisode, upsertClaim } from "./memory-writer";
-import { queryRows } from "./vps-db";
+import { moduleEnabled } from "./modules";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
@@ -30,6 +30,8 @@ export type DiaryRow = typeof diaryTable.$inferSelect;
 // → offense).
 async function feelTradingResults(since: Date): Promise<string> {
   try {
+    if (!moduleEnabled("trading")) return "";
+    const {queryRows} = await import("./vps-db");
     const rows = await queryRows<{ pnl: string | null; cnt: string }>(
       `SELECT SUM(pnl)::text AS pnl, COUNT(*)::text AS cnt
        FROM trades WHERE closed_at IS NOT NULL AND closed_at >= $1`,
@@ -100,6 +102,8 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
   const recentMemories = await db
     .select()
     .from(memoriesTable)
+    .where(and(eq(memoriesTable.contextSpace, "personal"), isNull(memoriesTable.gueltigBis),
+      isNull(memoriesTable.ersetztDurch), sql`${memoriesTable.category} NOT IN ('external','import','moltbook','conversation')`))
     .orderBy(desc(memoriesTable.createdAt))
     .limit(10);
 

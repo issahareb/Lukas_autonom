@@ -30,6 +30,8 @@ export const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   write_diary: { icon: "book", de: ["Tagebuch geschrieben", "Schreibt ins Tagebuch", "Tagebuch schreiben"], en: ["Wrote in the diary", "Writing in the diary", "Write diary entry"] },
   firmenwissen_lesen: { icon: "book", de: ["Firmenwissen gelesen", "Liest das Firmenwissen", "Firmenwissen lesen"], en: ["Read company knowledge", "Reading company knowledge", "Read company knowledge"] },
   firmenwissen_speichern: { icon: "book", de: ["Firmenwissen gespeichert", "Speichert Firmenwissen", "Firmenwissen speichern"], en: ["Saved company knowledge", "Saving company knowledge", "Save company knowledge"] },
+  computer_status: { icon: "terminal", de: ["Rechnerstatus abgefragt", "Fragt den Rechnerstatus ab", "Rechnerstatus abrufen"], en: ["Read computer status", "Reading computer status", "Read computer status"] },
+  skill_install: { icon: "terminal", de: ["Einrichtung bearbeitet", "Bereitet die Einrichtung vor", "Pakete einmalig installieren"], en: ["Processed setup request", "Preparing setup", "Install packages once"] },
   skill_lesen: { icon: "book", de: ["Skill gelesen", "Liest einen Skill", "Skill lesen"], en: ["Read a skill", "Reading a skill", "Read skill"] },
   skill_entwerfen: { icon: "book", de: ["Skill entworfen", "Entwirft einen Skill", "Skill entwerfen"], en: ["Drafted a skill", "Drafting a skill", "Draft skill"] },
   skill_importieren: { icon: "book", de: ["Skill importiert", "Importiert einen Skill", "Skill importieren"], en: ["Imported a skill", "Importing a skill", "Import skill"] },

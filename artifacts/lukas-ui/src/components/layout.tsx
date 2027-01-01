@@ -9,7 +9,7 @@ import { useHealthCheck } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
 import { CommandPalette } from "@/components/command-palette";
-import { LogOut, X, Search, Moon, Sun, SquarePen } from "lucide-react";
+import { Command as CommandKey, LogOut, X, Search, Moon, Sun, SquarePen } from "lucide-react";
 import { areas, areaFor, navigation, pageFor, tools } from "@/lib/navigation";
 import { useLukasState } from "@/lib/lukas-state";
 import { handChatToApp, inApp, openChat, useOpenChat } from "@/lib/chat-bridge";
@@ -162,7 +162,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <SquarePen size={18} aria-hidden="true" /><span>{t("New chat")}</span>
           </button>
           <button type="button" className="app-sidebar-link" onClick={() => setPalette(true)}>
-            <Search size={18} aria-hidden="true" /><span>{t("Search")}</span><kbd>⌘K</kbd>
+            <Search size={18} aria-hidden="true" /><span>{t("Search")}</span><kbd className="inline-flex items-center gap-0.5" aria-label="Command K"><CommandKey size={12} aria-hidden="true" />K</kbd>
           </button>
         </div>
         <nav aria-label={t("Sections")} className="app-bereiche">

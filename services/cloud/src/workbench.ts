@@ -6,7 +6,7 @@ import { offline, quote, type Computers } from "./computer";
 import type { Config } from "./config";
 import { inTransaction } from "./db";
 import { Halted, hold } from "./plans";
-import { COMPUTER_MINUTE } from "./tools";
+import { computerReservation } from "./computer";
 
 const seconds = 30, output = 32_768;
 const commands = new Map([["python", "python3 -"], ["javascript", "node -"], ["files", "ls -la"]]);
@@ -60,7 +60,7 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
   }, 1000);
   try {
     const held = await hold(pool, account, config.grants, config.freeDailyUsd, {
-      model: "computer", pot: "strong", requiresComputer: true, micros: Math.ceil(seconds / 60 * COMPUTER_MINUTE),
+      attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
     });
     if (!held) throw new Declined(429, "Computer budget exhausted");
     const input = file ? JSON.stringify({ kind, name, text: source }) : source;
@@ -68,8 +68,7 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
     const ran = await machines.run(account, offline(command, seconds) + " 2>&1", {
       seconds, signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(105_000)]),
       most: max + 1, ...(input ? { stdin: Buffer.from(input) } : {}),
-    });
-    await held.settle(ran.micros);
+    },held.id);
     return { code: ran.code, timedOut: ran.late || ran.code === 124, lost: ran.lost,
       truncated: ran.out.length > max, output: file && ran.code !== 0 ? "" : ran.out.subarray(0, max).toString() };
   } catch (error) {

@@ -137,6 +137,13 @@ if(!mode){
         await new Promise(resolve=>server.close(resolve));
       }
       assert.equal((await checkPolicy("email_send",mail,1)).allow,false);
+      const open = {sitzung:"read",schritte:[{art:"oeffne",url:"https://example.invalid/"}]};
+      assert.equal((await checkPolicy("browser_do",open,99)).allow,true);
+      assert.equal((await checkPolicy("browser_do",{sitzung:"read",schritte:[{art:"scrolle"}]},1)).allow,true);
+      assert.ok((await checkPolicy("browser_do",open,1)).approvalId);
+      assert.ok((await checkPolicy("browser_do",open,-4711,undefined,"worker-order")).approvalId);
+      const {indirectInstructions} = await import("../bench/regression/indirect-instructions.mjs");
+      await indirectInstructions({channels, query, checkPolicy, isAffirmation});
       await query("UPDATE lukas_source_marks SET last_read = clock_timestamp() - interval '31 minutes'");
       await query("DELETE FROM lukas_conversations WHERE id=2");
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount,0);

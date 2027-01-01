@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { Radio, RefreshCw } from "lucide-react";
 import { currentLocale, useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from 'react';
 import type { WebsiteNumbers } from '@/lib/website-findings';
@@ -31,7 +32,7 @@ export default function WebsiteActivity({site,onData}:{site:string;onData?:(numb
   },[site,days]);
   const rows=(name:'pages'|'clicks'|'sections'|'scroll'|'forms'|'exits')=>(data?.[name]||[]).filter(r=>!path||r.path===path);
   return <section className="card-soft rounded-3xl p-4 sm:p-6 min-w-0" aria-labelledby="website-activity-title">
-    <div className="flex flex-wrap justify-between items-start gap-4"><div><h2 id="website-activity-title" className="text-xl font-semibold">{t("Website activity")}</h2><p className="text-sm mt-1">{site}</p><p className="text-xs text-muted-foreground mt-2">{t("From the first page view to a confirmed inquiry.")}</p></div><span className="rounded-full border border-[color:var(--ok-line)] bg-[var(--ok-soft)] px-3 py-1.5 text-xs text-[color:var(--ok)]">{live?t("● Connected live"):t("↻ Refreshes every 15 s")}</span></div>
+    <div className="flex flex-wrap justify-between items-start gap-4"><div><h2 id="website-activity-title" className="text-xl font-semibold">{t("Website activity")}</h2><p className="text-sm mt-1">{site}</p><p className="text-xs text-muted-foreground mt-2">{t("From the first page view to a confirmed inquiry.")}</p></div><span className="rounded-full border border-[color:var(--ok-line)] bg-[var(--ok-soft)] px-3 py-1.5 text-xs text-[color:var(--ok)]">{live ? <Radio size={14} className="inline-block align-middle" aria-hidden="true" /> : <RefreshCw size={14} className="inline-block align-middle" aria-hidden="true" />} {live ? t("Connected live") : t("Refreshes every 15 s")}</span></div>
     <div className="flex flex-wrap gap-2 mt-5"><select aria-label={t("Website reporting period")} className="rounded-xl border bg-background p-2 text-sm" value={days} onChange={e=>setDays(Number(e.target.value))}>{[1,7,30,90].map(d=><option key={d} value={d}>{d===1?t("Last 24 hours"):t("Last {v1} days", { v1: d })}</option>)}</select><select aria-label={t("Page filter")} className="rounded-xl border bg-background p-2 text-sm max-w-full" value={path} onChange={e=>setPath(e.target.value)}><option value="">{t("All pages · detail tables")}</option>{data?.pages.map(p=><option key={String(p.path)} value={String(p.path)}>{p.path}</option>)}</select></div>
     {error&&<p role="alert" className="text-sm text-destructive mt-4">{error}</p>}
     {!data?<p role="status" className="py-8 text-sm text-muted-foreground">{t("Loading website metrics …")}</p>:<>

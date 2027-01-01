@@ -7,7 +7,7 @@ import Foundation
 public struct MemoryDraft: Sendable {
     public enum Problem: Error { case tooLarge, question, noFacts }
     public static let byteLimit = 20_000_000
-    /// As many as a Lukas remembers.
+    /// Bound a single on-device preview. Further batches go into the same account.
     public static let lineLimit = 10_000
     /// So many go to the server at once.
     static let part = 400
@@ -15,7 +15,7 @@ public struct MemoryDraft: Sendable {
 
     public let lines: [String]
     public let skipped: Int
-    /// There was more in it than Lukas can remember.
+    /// More entries than this single preview can show.
     public let isCut: Bool
     public private(set) var chosen = Set<Int>()
     public var selection: [String] { lines.indices.filter { chosen.contains($0) }.map { lines[$0] } }

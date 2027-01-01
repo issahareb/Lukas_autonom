@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useRef, useState } from "react";
-import { Boxes, Globe, Search } from "lucide-react";
+import { ArrowRight, Boxes, Globe, Search } from "lucide-react";
 import { Link } from "wouter";
 import { useLanguage } from "@/lib/i18n";
 import { pluginApi, type Listing, type Status } from "@/lib/plugin-status";
@@ -130,7 +130,7 @@ export function PluginDirectory({
                   </b>
                   <p>{entry.description}</p>
                   {linked || saved === entry.url ? (
-                    <Link href="/mcp">{t("Manage connection")} →</Link>
+                    <Link href="/mcp">{t("Manage connection")} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /></Link>
                   ) : review === entry ? (
                     <>
                       <small dir="ltr">
@@ -166,7 +166,7 @@ export function PluginDirectory({
               disabled={busy}
               onClick={() => discover(true)}
             >
-              {t("Next registry page")} →
+              {t("Next registry page")} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" />
             </button>
           )}
           <button

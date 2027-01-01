@@ -1808,7 +1808,7 @@ export const GetLukasStatusResponse = zod.object({
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
   "memoriesCount": zod.int(),
-  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a".')
 })
 
 
@@ -1890,6 +1890,9 @@ export const SetReplyCorrectionScopeResponse = zod.object({
  * @summary Get all memories
  */
 export const GetMemoriesQueryParams = zod.object({
+  "space": zod.coerce.string().nullish(),
+  "before": zod.coerce.number().int().nullish(),
+  "goal": zod.coerce.number().int().nullish(),
   "category": zod.coerce.string().nullish(),
   "search": zod.coerce.string().nullish(),
   "limit": zod.coerce.number().int().nullish(),
@@ -1902,6 +1905,9 @@ export const GetMemoriesResponseItem = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })
 export const GetMemoriesResponse = zod.array(GetMemoriesResponseItem)
@@ -1923,6 +1929,9 @@ export const CreateMemoryResponse = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })
 
@@ -2549,7 +2558,7 @@ export const GetLukasDashboardResponse = zod.object({
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
   "memoriesCount": zod.int(),
-  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a".')
 }),
   "recentDiary": zod.array(zod.object({
   "id": zod.int(),
@@ -2598,6 +2607,9 @@ export const GetLukasDashboardResponse = zod.object({
   "category": zod.string(),
   "importance": zod.int(),
   "tags": zod.array(zod.string()),
+  "contextSpace": zod.string().nullish(),
+  "goalRefs": zod.array(zod.int()).nullish(),
+  "superseded": zod.boolean().optional(),
   "createdAt": zod.coerce.date()
 })),
   "mediaJobs": zod.array(zod.object({

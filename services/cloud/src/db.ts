@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { phoneSchema } from "./phone-requests";
 import pg from "pg";
+import { workspaceSchema } from "./workspace/schema";
+import { memorySchema } from "./memory-schema";
+import { fundingSchema } from "./pool-funding";
+import { poolSchema } from "./pool-schema";
 import { communitySchema } from "./community-schema";
 import { pooling } from "./portfolio";
 
@@ -20,6 +25,12 @@ CREATE TABLE IF NOT EXISTS accounts (
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ai_scope text, ADD COLUMN IF NOT EXISTS ai_allowed_at timestamptz;
+-- Idempotency receipts contain no photo, mask, prompt or provider response.
+CREATE TABLE IF NOT EXISTS image_edit_receipts (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  request_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  running boolean NOT NULL DEFAULT true, PRIMARY KEY(account_id,request_id));
+CREATE INDEX IF NOT EXISTS image_receipt_age ON image_edit_receipts(created_at);
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','x','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
@@ -55,6 +66,15 @@ CREATE TABLE IF NOT EXISTS conversations (
   title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 -- The newest message somebody has looked at. NULL: from before this was kept, never shown as unread.
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS seen_message_id int;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS lock_hash text;
+CREATE TABLE IF NOT EXISTS project_books (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, instructions text NOT NULL DEFAULT '', sources text NOT NULL DEFAULT '',
+  history jsonb NOT NULL DEFAULT '[]', revision int NOT NULL DEFAULT 1);
+CREATE INDEX IF NOT EXISTS project_books_owner ON project_books(account_id,id);
+CREATE INDEX IF NOT EXISTS conversations_shelf ON conversations(account_id,archived,pinned,id DESC) WHERE lock_hash IS NULL;
 CREATE INDEX IF NOT EXISTS conversations_account ON conversations(account_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS conversations_owner ON conversations(id, account_id);
 CREATE TABLE IF NOT EXISTS messages (
@@ -69,6 +89,7 @@ CREATE TABLE IF NOT EXISTS files (
   message_id int REFERENCES messages ON DELETE CASCADE, filename text NOT NULL, mime_type text NOT NULL,
   size_bytes int NOT NULL, data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS files_conversation ON files(conversation_id);
+ALTER TABLE files ADD COLUMN IF NOT EXISTS pdf_layout text;
 CREATE TABLE IF NOT EXISTS learned_skills (
   id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   title text NOT NULL, keywords text[] NOT NULL, items text[] NOT NULL, trace text[] NOT NULL DEFAULT '{}',
@@ -90,12 +111,28 @@ CREATE TABLE IF NOT EXISTS learning_drafts (
   proof uuid UNIQUE NOT NULL, fingerprint text NOT NULL, draft jsonb, expires_at timestamptz NOT NULL,
   PRIMARY KEY(account_id,message));
 CREATE TABLE IF NOT EXISTS facts (
-  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  id bigserial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
+${memorySchema}
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
+-- Media remains in the socket worker. Only counters and a random billing correlation ID cross workers.
+CREATE TABLE IF NOT EXISTS video_limits (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+  stream uuid NOT NULL, expires_at timestamptz NOT NULL,
+  frame_start timestamptz NOT NULL DEFAULT now(), frames int NOT NULL DEFAULT 0,
+  ask_start timestamptz NOT NULL DEFAULT now(), asks int NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS video_usage (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('camera','screen')),
+  started_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz,
+  duration_ms bigint NOT NULL DEFAULT 0, frames bigint NOT NULL DEFAULT 0,
+  jpeg_bytes bigint NOT NULL DEFAULT 0, questions int NOT NULL DEFAULT 0, details int NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS video_usage_start ON video_usage(started_at);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS video_id uuid, ADD COLUMN IF NOT EXISTS estimated boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS charges_video ON charges(video_id) WHERE video_id IS NOT NULL;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS background boolean NOT NULL DEFAULT false;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS held boolean NOT NULL DEFAULT false;
 -- One month of a paid plan. It outlives the account, so that a restored subscription goes on with it.
@@ -111,6 +148,12 @@ CREATE TABLE IF NOT EXISTS cards (
   allowed boolean, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS cards_conversation ON cards(conversation_id);
 CREATE INDEX IF NOT EXISTS charges_quota ON charges(quota_id);
+-- No account data. Never reopen the pre-launch window after the last buyer leaves.
+CREATE TABLE IF NOT EXISTS pool_activation (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  activated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS charges_paid_month ON charges(at) WHERE paid;
 CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
 CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
 CREATE TABLE IF NOT EXISTS purchases (
@@ -185,13 +228,22 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
   const pool = new pg.Pool({ connectionString, max: 10, options: "-c search_path=cloud" });
   // An idle connection that breaks must not end the process.
   pool.on("error", () => undefined);
-  await inTransaction(pool, async (client) => {
-    // Two starting instances must not create the same table at once.
-    await client.query("SELECT pg_advisory_xact_lock(726513901)");
-    await client.query(SCHEMA);
-    pooling();
-    await client.query(communitySchema);
-  });
+  try {
+    await inTransaction(pool, async (client) => {
+      // Two starting instances must not create the same table at once.
+      await client.query("SELECT pg_advisory_xact_lock(726513901)");
+      await client.query(SCHEMA);
+      await client.query(phoneSchema);
+      pooling();
+      await client.query(communitySchema);
+      await client.query(workspaceSchema);
+      await client.query(poolSchema);
+      await client.query(fundingSchema);
+    });
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
   return pool;
 }
 
@@ -210,6 +262,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
+  await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.
@@ -219,10 +273,11 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM referral_codes WHERE expires_at<now()");
   await db.query("DELETE FROM recommendations WHERE accepted_at<now()-interval '61 days'");
   await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
+  await db.query("DELETE FROM image_edit_receipts WHERE created_at<now()-interval '1 day'");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
   await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

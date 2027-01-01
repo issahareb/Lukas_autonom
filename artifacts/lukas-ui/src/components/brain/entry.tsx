@@ -3,10 +3,10 @@
 import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, Loader2, X } from "lucide-react";
+import { ArrowRight, ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, Loader2, X } from "lucide-react";
 import { KINDS, AREAS, area, type Nodes } from "./model";
 
-type Connection = { knoten: Nodes; beziehung: string; key: string };
+type Connection = { knoten: Nodes; beziehung: string; outgoing?: boolean; key: string };
 type Props = {
   knoten: Nodes;
   verbindungen: Connection[];
@@ -207,7 +207,7 @@ export function BrainEntry(props: Props) {
             <div className="gehirn-connection-list">
               {connections
                 .slice(0, limit)
-                .map(({ knoten: other, beziehung: relationship, key }) => (
+                .map(({ knoten: other, beziehung: relationship, outgoing, key }) => (
                   <button
                     type="button"
                     className="gehirn-connection"
@@ -216,7 +216,12 @@ export function BrainEntry(props: Props) {
                   >
                     <span style={{ background: colorValue(other) }} />
                     <span>
-                      <small>{relationship}</small>
+                      <small>
+                        {outgoing !== undefined && (outgoing
+                          ? <ArrowRight size={14} className="inline-block align-middle" aria-label={t("Outgoing connection")} role="img" />
+                          : <ArrowLeft size={14} className="inline-block align-middle" aria-label={t("Incoming connection")} role="img" />)}{" "}
+                        {relationship}
+                      </small>
                       <span>{other.titel}</span>
                     </span>
                     <ChevronRight size={18} aria-hidden="true" />

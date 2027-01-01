@@ -534,7 +534,7 @@ if [ ! -e lukas.env ] && [ ! -L lukas.env ]; then
   (
     set -C
     if [ "$FIRST_INSTALL" = 1 ]; then
-      printf '%s\n' LUKAS_DIRECT_SSH_COMMANDS=false LUKAS_TELEFON_STRENG=true > lukas.env
+      printf '%s\n' LUKAS_DIRECT_SSH_COMMANDS=false LUKAS_TELEFON_STRENG=true LUKAS_SENSITIVE_PROFILE=none > lukas.env
     else
       : > lukas.env
     fi

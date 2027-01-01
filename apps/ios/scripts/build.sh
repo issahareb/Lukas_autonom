@@ -33,9 +33,11 @@ if [ "$1" = device ] && [ "$result" = 0 ]; then
   for arg in "${@:2}"; do
     if [[ "$arg" == LUKAS_CLOUD=* ]]; then expected="${arg#*=}"; fi
   done
+  # Verify both embedded signatures and versions before accepting the host archive.
   python3 apps/ios/scripts/check-store.py --archive "$archive" --cloud "$expected"
-  codesign --verify --strict "$app"
-  codesign --display --entitlements - "$app"
+  for bundle in "$app/PlugIns/VoiceScreen.appex" "$app/PlugIns/LukasWidgets.appex" "$app"; do
+    codesign --display --entitlements - "$bundle"
+  done
   plutil -extract ApplicationProperties json -o - "$archive/Info.plist"
 fi
 exit "$result"

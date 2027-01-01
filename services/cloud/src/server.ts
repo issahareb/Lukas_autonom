@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { maintainWorkspace } from "./workspace/maintenance";
+import { enabled } from "./modules";
 import { setUsageTables } from "@workspace/lukas-core/hooks";
 import { logger } from "@workspace/lukas-core/logger";
 import { setFastServers } from "@workspace/lukas-core/model/fast-servers";
 import { hostServers, refreshServers } from "../../../artifacts/api-server/src/lib/model-servers";
+import { attachVideo } from "./video";
 import { createApp } from "./app";
 import { AppleStore } from "./apple-store";
 import { Chats } from "./chat";
@@ -15,6 +18,7 @@ import { Jobs } from "./jobs";
 import { Keys } from "./keys";
 import { railwayMachines } from "./machines";
 import { codeMail, letterMail } from "./mail";
+import { startIndexing } from "./memory-encoder";
 import { News } from "./news";
 import { applePush, Push } from "./push";
 import { outside } from "./tools";
@@ -22,10 +26,11 @@ import { outside } from "./tools";
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
-const web = outside(config.braveKey), jobs = new Jobs(pool), computers = config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
-const keys = new Keys(pool, config.secret), chats = new Chats(pool, config, web, jobs, computers, keys);
-const news = new News(pool, config.news, config.mail && letterMail(config.mail));
-const push = new Push(pool, config, applePush(config.push));
+const stopIndexing = startIndexing(pool);
+const web = outside(config.braveKey), jobs = new Jobs(pool), computers = !enabled("computer") ? undefined : config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
+const keys = new Keys(pool, enabled("keys") ? config.secret : undefined), chats = new Chats(pool, config, web, jobs, computers, keys);
+const news = new News(pool, enabled("news") ? config.news : undefined, config.mail && letterMail(config.mail));
+const push = new Push(pool, enabled("push") ? config : { app: config.app, apple: undefined }, applePush(config.push));
 jobs.onKept = ({ account }) => void jobs.news(account).then((badge) => push.tellAccount(account, "job", { badge })).catch((error) => logger.warn({ err: String(error) }, "No notification about a job"));
 const app = createApp({
   news, keys, push,
@@ -37,16 +42,19 @@ const servers = hostServers();
 setFastServers(servers);
 if (servers.length) await refreshServers(servers);
 const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: String(error) }, "Background work failed")), ms);
-const timers = [every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(config.apple ? [every(4_000, () => push.tick()), every(600_000, () => push.probe())] : []), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(news.enabled ? [every(10_000, () => news.tick())] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
+const timers = [every(300_000, () => maintainWorkspace(pool, (a,p,e) => chats.aside(a,p,e))), every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(enabled("push") && config.apple ? [every(4_000, () => push.tick()), every(600_000, () => push.probe())] : []), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(news.enabled ? [every(10_000, () => news.tick())] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
 
 const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, x: !!config.x, ownKeys: keys.enabled, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 if (config.apple) void push.probe().then((ready) => logger.info({ ready }, "Notifications"));
+const stopVideo = attachVideo(listening, pool, config, chats);
 let ending = false;
 const end = async () => {
   if (ending) return;
   ending = true;
   timers.forEach(clearInterval);
+  stopIndexing();
   listening.close();
+  await stopVideo();
   // Running answers get their moment, also when a new version takes over.
   await Promise.all([chats.close(20_000), jobs.close()]);
   listening.closeAllConnections();

@@ -1,0 +1,17 @@
+[Unit]
+Description=Independent LUKAS availability probe %i
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=lukas-watch-%i
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/lukas-watch-%i
+EnvironmentFile=/etc/lukas-watch/%i.env
+ExecStart=/usr/bin/node /opt/lukas-watch/watch.mjs
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=25

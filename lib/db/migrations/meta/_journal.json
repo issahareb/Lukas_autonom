@@ -414,6 +414,13 @@
       "when": 1799050000000,
       "tag": "0058_push_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1799100000000,
+      "tag": "0059_memory_spaces",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./modules";
 import { libEmailMessages as localizedCopy } from "../locales/de";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
@@ -61,6 +62,7 @@ function mailboxVersion(client:ImapFlow,expected:unknown,continuation:boolean){
 const validUid=(uid:unknown):uid is number=>typeof uid==="number"&&Number.isSafeInteger(uid)&&uid>0&&uid<=4294967295;
 
 export async function searchEmails(query:string,limit=10,options:MailPage={}):Promise<string>{
+  if (!moduleEnabled("mail")) throw Error("Email module disabled");
   const {beforeUid}=options;
   if(!Number.isSafeInteger(limit)||limit<1||limit>50||(beforeUid!==undefined&&!validUid(beforeUid)))throw Error("Invalid page size or UID.");
   return withImap(async client=>{
@@ -127,6 +129,7 @@ export function isLinkFromEmail(url: string): boolean {
 }
 
 export async function readEmail(uid: string,options:MailPage={}): Promise<string> {
+  if (!moduleEnabled("mail")) throw Error("Email module disabled");
   const offset=options.offset??0;
   if(!validUid(Number(uid))||String(Number(uid))!==uid||typeof offset!=="number"||!Number.isSafeInteger(offset)||offset<0||
     ((options.messageUid!==undefined || offset!==0)&&options.messageUid!==uid))throw Error("Invalid message or continuation.");
@@ -193,12 +196,14 @@ export function userConfirmedSend(rawMessage: string): boolean {
 }
 
 export function checkEmailSetup(): void {
+  if (!moduleEnabled("mail")) throw Error("Email module disabled");
   requireEmailEnv();
   const { host, port } = smtpSettings();
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid SMTP configuration");
 }
 
 export async function sendEmail(to: string, subject: string, body: string, record?:RecordEvidence): Promise<string> {
+  if (!moduleEnabled("mail")) throw Error("Email module disabled");
   const expected = checkedRecipients(to, subject);
   const { user, pass } = requireEmailEnv();
   const { host, port, secure } = smtpSettings();

@@ -1,0 +1,23 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import tsx --test tests/phone.test.mjs"
+  },
+  "coverageAnalysis": "off",
+  "mutate": [
+    "services/cloud/src/phone-requests.ts",
+    "services/cloud/src/app.ts",
+    "services/cloud/src/db.ts"
+  ],
+  "concurrency": 1,
+  "reporters": [
+    "clear-text",
+    "html",
+    "json"
+  ],
+  "thresholds": {
+    "high": 100,
+    "low": 100,
+    "break": 100
+  }
+}

@@ -39,10 +39,20 @@ final class DemoTests: XCTestCase {
         return element
     }
 
+    /// Welcome exposes both buttons while sliding in, before taps are accepted.
+    private func tapWelcomeButton(_ identifier: String, line: UInt = #line) {
+        let button = find(app.buttons[identifier], line: line)
+        let latest = Date(timeIntervalSinceNow: 60)
+        while !(button.isEnabled && button.isHittableAtRest), Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(button.isEnabled, "Welcome button still disabled: " + identifier, line: line)
+        XCTAssertTrue(button.isHittableAtRest, "Welcome button not ready: " + identifier, line: line)
+        button.tap()
+    }
+
     private func enterDemo() {
         _ = find(app.buttons["demo"])
         keep("00-welcome")
-        app.buttons["demo"].tap()
+        tapWelcomeButton("demo")
         _ = find(app.textViews["message"].firstMatch.exists ? app.textViews["message"] : app.descendants(matching: .any)["message"].firstMatch)
     }
 
@@ -61,7 +71,7 @@ final class DemoTests: XCTestCase {
     /// Everything without a place of its own in the bar opens from the tools.
     private func open(_ tool: String) {
         find(app.buttons["tab-tools"]).tap()
-        find(app.buttons["tool-" + tool]).tap()
+        find(app.buttons["tool-" + tool]).tapTool()
     }
 
     private func scrollTo(_ element: XCUIElement) {
@@ -81,16 +91,48 @@ final class DemoTests: XCTestCase {
         let card = find(app.buttons[title]), field = find(app.descendants(matching: .any)["message"].firstMatch)
         for _ in 0..<8 {
             if card.isHittableAtRest, card.frame.midY < field.frame.minY - 20 { break }
-            app.swipeUp(velocity: .slow)
+            find(app.scrollViews["start-suggestions"]).swipeUp(velocity: .slow)
         }
         XCTAssertLessThan(card.frame.midY, field.frame.minY - 20, "\(title) stays behind the text field")
         card.tap()
+    }
+
+    func testOnlyHomeSuggestionsMove() {
+        enterDemo()
+        let list = find(app.scrollViews["start-suggestions"])
+        let heading = find(app.staticTexts["start-heading"])
+        let field = find(app.descendants(matching: .any)["message"].firstMatch)
+        let first = find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")])
+        let last = app.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
+        XCTAssertTrue(first.isHittableAtRest)
+        let headingY = heading.frame.midY
+        let inputY = field.frame.minY
+        XCTAssertLessThanOrEqual(list.frame.maxY, inputY + 1, "The suggestions viewport overlaps the input")
+        let firstY = first.frame.minY
+        let needsScroll = !last.exists || last.frame.maxY > list.frame.maxY
+        for _ in 0..<6 {
+            if last.exists, last.isHittableAtRest, last.frame.maxY <= list.frame.maxY + 1 { break }
+            list.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(find(last).isHittableAtRest)
+        XCTAssertLessThanOrEqual(last.frame.maxY, field.frame.minY)
+        if needsScroll, first.exists, first.isHittable {
+            XCTAssertLessThan(first.frame.minY, firstY)
+        }
+        XCTAssertEqual(heading.frame.midY, headingY, accuracy: 1)
+        XCTAssertEqual(field.frame.minY, inputY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(list.frame.minY, heading.frame.maxY - 1)
+        snap("home-suggestions-scrolled")
     }
 
     func testComposerRetapKeepsEditing() {
         enterDemo()
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
         field.tap()
+        snap("composer-focus")
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                                object: app.scrollViews["start-suggestions"])
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 3), .completed)
         app.typeText("123")
         field.tap()
         snap("composer-retap")
@@ -114,17 +156,13 @@ final class DemoTests: XCTestCase {
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")
-        let connect = find(app.buttons["connect"])
-        // The welcome page exposes the button before its slide-in accepts taps.
-        let latest = Date(timeIntervalSinceNow: 60)
-        while !connect.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertTrue(connect.isHittableAtRest)
-        connect.tap()
+        tapWelcomeButton("connect")
         let address = find(app.textFields["address"])
         address.enter("lukas.example.com")
         keep("41-he-watches")
         app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
-        find(app.buttons["demo"]).tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 15))
+        tapWelcomeButton("demo")
         snap("42-arriving")
         _ = find(app.descendants(matching: .any)["message"].firstMatch)
         keep("43-arrived")
@@ -366,9 +404,13 @@ final class DemoTests: XCTestCase {
         scrollTo(row)
         row.tap()
         let coral = find(app.buttons["colour-" + t("Coral", "Koralle")])
-        XCTAssertTrue(app.buttons["colour-" + t("Ice blue", "Eisblau")].isSelected)
+        XCTAssertTrue(app.buttons["colour-" + t("Lime", "Limette")].isSelected)
+        XCTAssertFalse(app.buttons["colour-" + t("Ice blue", "Eisblau")].isSelected)
         coral.tap()
         XCTAssertTrue(coral.isSelected)
+        // iOS can confirm the icon change before the screenshot.
+        let confirmation = app.alerts.buttons["OK"]
+        if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
         keep("17-colour")
         app.navigationBars.buttons.firstMatch.tap()
         _ = find(row)
@@ -385,6 +427,10 @@ final class DemoTests: XCTestCase {
         scrollTo(again)
         again.tap()
         XCTAssertTrue(find(app.buttons["colour-" + t("Coral", "Koralle")]).isSelected)
+        let lime = find(app.buttons["colour-" + t("Lime", "Limette")])
+        lime.tap()
+        XCTAssertTrue(lime.isSelected)
+        if confirmation.waitForExistence(timeout: 3) { confirmation.tap() }
     }
 
     /// The side bar: conversations by age, search, settings, and home leads to a new chat.
@@ -418,6 +464,25 @@ final class DemoTests: XCTestCase {
         keep("15a-settings")
     }
 
+    func testSkillsAreOnTheFirstLevelOfTools() {
+        enterDemo()
+        find(app.buttons["tab-tools"]).tap()
+        let skills = find(app.buttons["tool-skills"])
+        let until = Date.now.addingTimeInterval(15)
+        while !skills.isHittableAtRest, Date.now < until { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(skills.isHittableAtRest, "Skills must be tappable without scrolling")
+        XCTAssertEqual(skills.label, "Skills")
+        XCTAssertTrue(app.buttons["tool-knowledge"].exists)
+        XCTAssertTrue(app.buttons["tool-inbox"].exists)
+        skills.tap()
+        XCTAssertTrue(skills.waitForNonExistence(timeout: 15))
+        _ = find(app.navigationBars["Skills"])
+        find(app.buttons["tab-tools"]).tap()
+        XCTAssertTrue(find(app.buttons["tool-skills"]).isSelected)
+        find(app.buttons["tab-tools"]).tap()
+        XCTAssertTrue(skills.waitForNonExistence(timeout: 15))
+    }
+
     /// Goals: one waits for a decision, a new one is set, and "/" offers the same in the chat.
     func testGoalsToolsAndCommands() {
         enterDemo()
@@ -443,7 +508,7 @@ final class DemoTests: XCTestCase {
         find(app.buttons["tab-tools"]).tap()
         _ = find(app.buttons["tool-studio"])
         keep("74-tools")
-        app.buttons["tool-studio"].tap()
+        app.buttons["tool-studio"].tapTool()
         XCTAssertTrue(app.buttons["tool-studio"].waitForNonExistence(timeout: 15), "the menu closes with the choice")
         keep("75-studio")
 
@@ -466,6 +531,12 @@ final class DemoTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         try audit([.sufficientElementDescription, .hitRegion, .elementDetection])
         enterDemo()
+        // The first suggestions slide in after the composer. Audit the complete page.
+        let suggestions = find(app.scrollViews["start-suggestions"])
+        let first = find(suggestions.buttons.firstMatch)
+        let deadline = Date().addingTimeInterval(15)
+        while !first.isHittableAtRest, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(first.isHittableAtRest)
         try audit([.sufficientElementDescription, .elementDetection])
         open("inbox")
         _ = find(app.buttons["allow"].firstMatch)

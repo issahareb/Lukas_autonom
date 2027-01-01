@@ -14,6 +14,7 @@ export const service = path.dirname(fileURLToPath(import.meta.url));
 
 /** One bundle, for the service and for its tests. */
 export const bundle = (options) => build({
+  loader: { ".py": "text" },
   platform: "node", format: "esm", bundle: true, outExtension: { ".js": ".mjs" }, sourcemap: "linked", logLevel: "warning",
   // These load parts of themselves at run time and break inside a bundle.
   external: ["*.node", "undici", "nodemailer", "pg-native", "zod", "zod/*", "ssh2", "ws", "playwright"],

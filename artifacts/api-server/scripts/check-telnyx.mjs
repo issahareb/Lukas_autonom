@@ -141,7 +141,7 @@ export const sendSms = async () => ({}), listSms = async () => [], hasSmsCredent
 `);
   const routes = join(dir, 'routes.mjs');
   await build({ entryPoints: ['src/routes/phone.ts'], outfile: routes, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'test-adapters', setup(b) {
-    b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => ['../lib/telnyx','../lib/business-call'].includes(args.path) ? undefined : { path: stub });
+    b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => ['../lib/telnyx','../lib/business-call','../lib/modules'].includes(args.path) ? undefined : { path: stub });
   } }] });
   const require = createRequire(import.meta.url);
   symlinkSync(require.resolve('express/package.json').replace(/\/express\/package.json$/, ''), join(dir, 'node_modules'));

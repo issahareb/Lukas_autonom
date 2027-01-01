@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { sensitiveProfile } from "./sensitive-profile";
 import type { BrowserGuard } from "./browser-plan";
 import { libBrowserMessages as localizedCopy } from "../locales/de";
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
@@ -148,6 +149,7 @@ let runningSetup: Promise<void> | null = null;
 
 export async function ensureBrowser(): Promise<void> {
   if (browserServiceConfigured()) { await browserServiceCall("healthz"); return; }
+  if (sensitiveProfile !== "legacy") throw Error("A separate browser service is required");
   if ((await state()) === "laeuft" && (await browserReady())) return;
 
   if (!runningSetup) {

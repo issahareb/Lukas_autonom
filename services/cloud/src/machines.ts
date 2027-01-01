@@ -9,9 +9,10 @@ import { SETUP } from "./computer";
 import type { Config } from "./config";
 
 export type Ran = { code: number | null; out: Buffer; err: string; late: boolean };
-export type Order = { seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
+export type Order = { existingOnly?: boolean; seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
 export interface Machine {
   readonly id: string;
+  readonly state?: "running" | "sleeping" | "unknown";
   /** Runs a command of this service as root. What a model wrote only goes in through `offline`. */
   run(command: string, order: Order): Promise<Ran>;
   /** Keeps the disk under a name. The same name again replaces it. */
@@ -36,6 +37,7 @@ export function railwayMachines({ token, environment, region }: NonNullable<Conf
   };
   const wrap = (box: Sandbox): Machine => ({
     id: box.id,
+    state: box.status === "RUNNING" ? "running" : box.status === "SLEEPING" ? "sleeping" : "unknown",
     async run(command, { seconds, stdin, most = 1_000_000, signal }) {
       // What is printed can be bytes, for example a picture. Therefore it travels as text.
       const handle = box.exec(`set -o pipefail; { ${command}\n} | head -c ${most} | base64 -w0`, { timeoutSec: seconds + 20, maxOutputBytes: most * 2, ephemeral: true, ...(signal ? { signal } : {}), ...(stdin ? { stdin: true } : {}) });

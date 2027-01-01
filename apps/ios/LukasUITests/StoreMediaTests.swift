@@ -12,7 +12,7 @@ final class StoreMediaTests: CloudWalk {
             let fact = de ? "Anna backt gern Brot." : "Anna enjoys baking bread."
             let prefix = "store-" + language + "-"
             try start(language: language)
-            find(app.buttons["email"]).tap()
+            openEmail()
             find(app.textFields["email-address"]).enter("media-\(language)@example.com\n")
             find(app.textFields["email-code"]).enter(code(in: mailbox))
             _ = find(app.buttons["without-ai"])
@@ -29,7 +29,7 @@ final class StoreMediaTests: CloudWalk {
             app.buttons["meet-start"].tap()
             let message = messageField()
             keep(prefix + "start")
-            message.enter(de ? "Was passt zu frischem Brot?" : "What goes well with fresh bread?")
+            enterMessage(de ? "Was passt zu frischem Brot?" : "What goes well with fresh bread?", in: message)
             find(app.buttons["send"]).tap()
             _ = find(app.buttons[de ? "Antwort kopieren" : "Copy answer"].firstMatch)
             _ = find(text(de ? "Rosmarin" : "rosemary"))

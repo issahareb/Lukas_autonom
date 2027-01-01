@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ArrowRight, CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -339,7 +340,7 @@ export function ModelImport({
                 )}
                 {job.selected && (
                   <p>
-                    {job.selected.name} → {job.selected.folder}/lukas/
+                    {job.selected.name} <ArrowRight size={14} className="inline-block align-middle" aria-hidden="true" /> {job.selected.folder}/lukas/
                     {job.filename}
                   </p>
                 )}
@@ -464,14 +465,14 @@ export function ModelImport({
                   >
                     {Object.entries(profileNames).map(([id, name]) => (
                       <option key={id} value={id}>
-                        {status.ready?.includes(id) ? "✓ " : ""}
-                        {name}
+                        {name}{status.ready?.includes(id) ? l(" (bereit)", " (ready)") : ""}
                       </option>
                     ))}
                   </select>
                 </label>
                 {status.ready?.includes(model) ? (
                   <>
+                    <p className="flex items-center gap-2"><CircleCheck size={16} aria-hidden="true" />{l("Modell bereit", "Model ready")}</p>
                     <p>
                       {l(
                         "Bildtext direkt in ComfyUI eingeben. Hier werden nur Modellname und Status übertragen.",

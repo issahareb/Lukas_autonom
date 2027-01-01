@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks, sensitiveProfile } from "./sensitive-profile";
+import { walletRpc, type WalletGrant } from "./wallet-rpc";
+import { toolEnabled, moduleEnabled } from "./modules";
 import { libPolicyMessages as localizedCopy } from "../locales/de";
-import { WALLET_TENANT, needsWalletStamp, walletStamp } from "./wallet-scope";
+import { WALLET_TENANT, needsWalletStamp, walletStamp, walletPlanDigest } from "./wallet-scope";
 import { APPROVAL_REVISION } from "./approval-revision";
 import crypto from "node:crypto";
 import { classifyOutboundData } from "../../../../lib/lukas-core/src/agent/outbound-data.mjs";
@@ -42,6 +45,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   query_memory: "R0",
   firmenwissen_lesen: "R0",
   skill_lesen: "R0",
+  computer_status: "R0",
+  skill_install: "R3",
   lies_ergebnis: "R0",
   frage_betreiber: 'R0',
   // Shows a card. Only the person at the dashboard can take the wheel.
@@ -203,6 +208,10 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string;
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  if (tool === "skill_install") return "R3";
+  // A direct package command cannot inherit a standing sandbox grant.
+  if (tool === "execute_command" && typeof input.command==="string" &&
+      /\b(?:pip(?:3(?:\.\d+)?)?|apt(?:-get)?|npm|pnpm|yarn|bun|uv|brew|dnf|apk)\b[^\r\n;&|]*\b(?:install|add|i|ci)\b/i.test(input.command)) return "R3";
   if (tool === "wallet" && input.aktion === "benutzername") return "R3";
   if (purchaseEffect(tool, input)) return "R3";
   if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";
@@ -457,7 +466,7 @@ function executed(tool: string, input: Record<string, unknown>) {
 }
 
 export type PolicyDecision =
-  | { allow: true; walletVersion?: string; authorization?: PurchaseAuthorization; guard?: BrowserGuard }
+  | { allow: true; walletGrant?:WalletGrant; walletVersion?: string; authorization?: PurchaseAuthorization; guard?: BrowserGuard }
   | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
@@ -477,6 +486,10 @@ export async function checkPolicy(
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
+  const isolatedWallet = sensitiveProfile === "broker" && needsWalletStamp(tool,input);
+  if ((isolatedWallet && !moduleEnabled("wallet")) || !toolEnabled(tool) || profileBlocks(tool) || (!isolatedWallet && sensitiveProfile !== "legacy" && tool === "browser_do" &&
+      (needsWalletStamp(tool, input) || input.adresse != null)))
+    return {allow:false, message:localizedCopy.unknownToolDenied};
   if (!classifiedTool(tool, input, connector)) return {allow:false, message:localizedCopy.unknownToolDenied};
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
   const outbound = OUTBOUND_TOOLS.has(tool) || tool.startsWith("mcp__") ||
@@ -487,7 +500,11 @@ export async function checkPolicy(
   if (data === "restricted" || data === "uninspectable")
     return {allow:false, message:data === "restricted" ? localizedCopy.restrictedData : localizedCopy.inspectionLimit};
   const financial = data === "financial";
-  const afterSource = financial ? await hasRecentExternalSource(conversationId, progressKey)
+  // Opening even a read-only URL sends a request. A foreign document cannot
+  // select its destination on the strength of the normal reading exemption.
+  const navigation = tool === "browser_do" && Array.isArray(input.schritte) &&
+    input.schritte.some(step => step?.art === "oeffne");
+  const afterSource = financial || navigation ? await hasRecentExternalSource(conversationId, progressKey)
     : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && (!connector || !purchase.server))
@@ -497,11 +514,11 @@ export async function checkPolicy(
   const voiceAction = !!voice && ["ruf_an", "email_send", "send_sms", "plane_rueckruf"].includes(tool);
   if (voice?.redeem !== undefined && (!voiceAction || connector || purchase || !conversationId || conversationId >= 0))
     return {allow:false, message:"Invalid voice approval scope."};
-  const minimum = (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
+  const minimum = navigation && afterSource ? "R3" : (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
   const effective = connector && connector.riskTier > risk ? connector.riskTier : risk;
-  const tier = purchase || (financial && (afterSource || connector)) ? "R3"
+  const tier = isolatedWallet || purchase || (financial && (afterSource || connector)) ? "R3"
     : financial && !needsApproval(effective) ? "R2" : effective;
   const staleCall = { allow: false as const, message: "Call approval unavailable or changed. Check call history before retrying." };
   if (phoneApprovalId !== undefined && (tool !== "ruf_an" || !conversationId || conversationId < 1 ||
@@ -521,13 +538,14 @@ export async function checkPolicy(
   const scope = durableSourceScope(conversationId, progressKey) ?? sourceCacheKey(conversationId);
   // Bind the entire tenant snapshot. Even a changed implicit default (one address)
   // must invalidate consent. No secrets are read to construct a review.
-  const walletVersion = needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
+  const walletPlan = isolatedWallet ? walletPlanDigest(WALLET_TENANT,tool==="browser_do" ? "operate" : "tool",input) : undefined;
+  const walletVersion = isolatedWallet ? await walletRpc({op:"stamp"}) : needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
     sql`SELECT id, revision FROM lukas_wallet WHERE tenant_id = ${WALLET_TENANT}`
   )).rows) : undefined;
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: executed(tool, input), ...(walletVersion ? {walletVersion} : {}),
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: executed(tool, input), ...(walletVersion ? {walletVersion} : {}), ...(walletPlan ? {walletPlan} : {}),
     ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
@@ -570,7 +588,7 @@ export async function checkPolicy(
 
   // Browser work without a card of its own: a plain age question the person has just answered, or a
   // website allowed for this conversation. The browser service checks every single element again.
-  if (tool === "browser_do" && !financial && !walletVersion && conversationId !== undefined && conversationId > 0 && !linkedByMail(input)) {
+  if (tool === "browser_do" && !afterSource && !financial && !walletVersion && conversationId !== undefined && conversationId > 0 && !linkedByMail(input)) {
     const age = answersAge(input, rawUserMessage);
     if (age !== null && await browserGuards()) return { allow: true, guard: { art: "alter", alter: age } };
     const grants = await db.select().from(approvals).where(and(
@@ -644,6 +662,10 @@ export async function checkPolicy(
 
   if (redeemed) {
     logger.info({ tool, approvalId: redeemed.id }, "Approval revoked");
+    if (isolatedWallet && walletVersion && walletPlan) return {allow:true,walletVersion,walletGrant:{
+      plan:walletPlan,
+      id:redeemed.id,version:walletVersion,until:Math.min(redeemed.expiresAt.getTime(),Date.now()+30000)
+    }};
     return walletVersion ? { allow: true, walletVersion } : { allow: true };
   }
 
@@ -710,7 +732,7 @@ export async function checkPolicy(
   }
 
   // The website is remembered with the request: the card names it, and "always allow" holds only there.
-  const site = tool === "browser_do" && !financial && !walletVersion ? planScope(input, conversationId) : null;
+  const site = tool === "browser_do" && !afterSource && !financial && !walletVersion ? planScope(input, conversationId) : null;
   const siteScope = site && await browserGuards() ? scopeText(site) : null;
   if (pending && tool === "browser_do" && pending.connectorScope !== siteScope)
     await db.update(approvals).set({ connectorScope: siteScope }).where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending")));

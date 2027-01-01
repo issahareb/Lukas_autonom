@@ -1,0 +1,72 @@
+# Optional overlay for docker-compose.yml. Every secret file lives outside the build context.
+services:
+  lukas:
+    depends_on:
+      wallet-worker: {condition: service_started}
+    environment:
+      LUKAS_SENSITIVE_PROFILE: broker
+      LUKAS_WALLET_TENANT: ${LUKAS_WALLET_TENANT:?Set a tenant}
+      LUKAS_EXECUTION_BACKEND: disabled
+      LUKAS_HOST_EXECUTOR_ENABLED: "false"
+      LUKAS_DIRECT_SSH_COMMANDS: "false"
+    volumes:
+      - wallet-api:/run/wallet-api:ro
+  wallet-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: wallet
+      POSTGRES_USER: wallet_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/wallet_admin
+    secrets: [wallet_admin, wallet_password]
+    volumes:
+      - wallet-store:/var/lib/postgresql/data
+      - ./services/wallet/init.sh:/docker-entrypoint-initdb.d/wallet.sh:ro
+    networks: [wallet-storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wallet_admin", "-d", "wallet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  wallet-worker:
+    build: {context: ., dockerfile: services/wallet/Dockerfile}
+    depends_on:
+      wallet-db: {condition: service_healthy}
+    restart: unless-stopped
+    networks: [wallet-storage, wallet-out]
+    environment:
+      LUKAS_WALLET_TENANT: ${LUKAS_WALLET_TENANT:?Set a tenant}
+      WALLET_BROWSER_ORIGIN: ${WALLET_BROWSER_ORIGIN:?Private HTTPS browser required}
+    secrets: [wallet_key, wallet_password, wallet_browser_token]
+    volumes:
+      - wallet-api:/run/wallet-api
+      - wallet-owner:/run/wallet-owner
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+  wallet-owner:
+    depends_on:
+      wallet-worker: {condition: service_started}
+    image: caddy:2-alpine
+    networks: [default]
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - wallet-owner:/run/wallet-owner:ro
+      - ./services/wallet/Caddyfile:/etc/caddy/Caddyfile:ro
+    secrets: [owner_ca, owner_cert, owner_key]
+volumes:
+  wallet-api:
+  wallet-owner:
+  wallet-store:
+networks:
+  wallet-storage: {internal: true}
+  wallet-out:
+secrets:
+  wallet_admin: {file: "${WALLET_SECRETS_DIR:?}/admin"}
+  wallet_password: {file: "${WALLET_SECRETS_DIR:?}/password"}
+  wallet_key: {file: "${WALLET_SECRETS_DIR:?}/key"}
+  wallet_browser_token: {file: "${WALLET_SECRETS_DIR:?}/browser"}
+  owner_ca: {file: "${WALLET_SECRETS_DIR:?}/client-ca.pem"}
+  owner_cert: {file: "${WALLET_SECRETS_DIR:?}/server.pem"}
+  owner_key: {file: "${WALLET_SECRETS_DIR:?}/server.key"}

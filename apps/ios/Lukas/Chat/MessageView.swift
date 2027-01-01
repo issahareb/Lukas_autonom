@@ -4,6 +4,10 @@ import LukasKit
 import SwiftUI
 
 struct MessageView: View {
+    @Environment(AppState.self) private var app
+    @State private var branch: DeskAction?
+    private var canBranch: Bool { app.cloud != nil && app.account != nil && app.account?.guest == nil && !chat.isBusy && message.id > 0 }
+    private func split() { branch = DeskAction(id: message.conversationId, op: "branch", title: "", through: message.id) }
     let chat: ChatModel
     let message: Message
     let open: (ChatFile) -> Void
@@ -11,6 +15,12 @@ struct MessageView: View {
     @State private var copied = false
 
     var body: some View {
+        content.sheet(item: $branch) { item in
+            if let cloud = app.cloud { DeskActionPage(cloud: cloud, action: item).environment(app) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if message.role == .user {
             QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open, helpers: chat.helpers, menu: AnyView(menu))
         } else {
@@ -27,6 +37,7 @@ struct MessageView: View {
     /// A long press on the own message: who answered it, and who else could.
     @ViewBuilder private var menu: some View {
         Section(answeredBy) {
+            if canBranch { Button(t("Branch here", "Ab hier verzweigen"), systemImage: "arrow.triangle.branch", action: split) }
             Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
             if !chat.helpers.isEmpty {
                 Menu(t("Send to …", "Senden an …"), systemImage: "paperplane") {
@@ -48,10 +59,22 @@ struct MessageView: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
+            if canBranch { action("arrow.triangle.branch", t("Branch here", "Ab hier verzweigen"), run: split) }
             action(copied ? "checkmark" : "doc.on.doc", t("Copy answer", "Antwort kopieren")) {
                 UIPasteboard.general.string = message.content
                 copied = true
                 Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            }
+            if message.role == .assistant && !message.content.isEmpty {
+                let reader = AnswerReader.shared
+                let here = reader.current == message.id
+                action(here && !reader.paused ? "pause.fill" : "speaker.wave.2",
+                       here ? (reader.paused ? t("Resume", "Weiterlesen") : t("Pause", "Pausieren")) : t("Read aloud", "Vorlesen")) {
+                    reader.toggle(id: message.id, text: message.content)
+                }
+                if here {
+                    action("stop.fill", t("Stop reading", "Vorlesen beenden")) { reader.stop() }
+                }
             }
             action(chat.ratings[message.id] == true ? "hand.thumbsup.fill" : "hand.thumbsup", t("Good answer", "Gute Antwort")) {
                 Task { _ = await chat.rate(message, good: true) }
@@ -132,6 +155,8 @@ struct NoticeQuote: View {
 
 /// Pictures as pictures, everything else as a card with its name.
 struct FilesView: View {
+    @Environment(AppState.self) private var app
+    @State private var editing: ChatFile?
     let files: [ChatFile]
     let service: any LukasService
     let open: (ChatFile) -> Void
@@ -141,9 +166,17 @@ struct FilesView: View {
         if !files.isEmpty {
             VStack(alignment: alignment, spacing: 8) {
                 ForEach(files) { file in
+                    if file.isImage {
+                        Button { editing = file } label: {
+                            Label(t("Edit area", "Bereich bearbeiten"), systemImage: "crop").font(.footnote)
+                        }.buttonStyle(.bordered)
+                    }
                     Button { open(file) } label: { FileTile(file: file, service: service) }
                         .buttonStyle(.plain).accessibilityLabel(t("Open \(file.filename)", "\(file.filename) öffnen"))
                 }
+            }
+            .sheet(item: $editing) { image in
+                if let chat = app.chat { AreaEditor(file: image, chat: chat).environment(app) }
             }
         }
     }
@@ -314,24 +347,51 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(t("This is a demanding task", "Das ist eine anspruchsvolle Aufgabe")).font(.headline)
-            Text(card.grund == "video"
-                 ? t("The film needs a frontier model. May I use one for it?", "Der Film braucht ein Frontier-Modell. Darf ich dafür eines nehmen?")
-                 : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
-                     "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
-                .font(.subheadline).foregroundStyle(.muted)
-            if let share = card.anteil {
-                Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
-            }
-            VStack(spacing: 9) {
-                ForEach(card.modelle, id: \.spec) { model in
-                    Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
+            if card.grund == "skill-transfer" {
+                Label(t("Share this data?", "Diese Daten weitergeben?"), systemImage: "lock.shield")
+                    .font(.headline)
+                Text(t("The address, tool and exact data for this one request are shown below.",
+                       "Hier siehst du die Zieladresse, das Werkzeug und alle Daten dieser einzelnen Anfrage."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
+                    .environment(\.layoutDirection, .leftToRight)
+                VStack(spacing: 9) {
+                    Button(t("Share once", "Einmal weitergeben")) { decide(true, "transfer:" + card.id) }
                         .buttonStyle(.actionWide)
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }.disabled(isBusy || card.bis <= Date())
+            } else if card.grund == "skill-install" {
+                Label(t("Install software?", "Software installieren?"), systemImage: "shippingbox")
+                    .font(.headline)
+                Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
+                Text(t("These packages will be installed on your cloud computer. Starting it uses your allowance. An installation does not connect an external service.",
+                       "Diese Pakete werden auf deinem Cloud-Rechner installiert. Ein Start verbraucht Kontingent. Eine Installation verbindet noch keinen externen Dienst."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                VStack(spacing: 9) {
+                    Button(t("Install once", "Einmal installieren")) { decide(true, "install:" + card.id) }
+                        .buttonStyle(.actionWide)
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }.disabled(isBusy || card.bis <= Date())
+            } else {
+                Text(t("This is a demanding task", "Das ist eine anspruchsvolle Aufgabe")).font(.headline)
+                Text(card.grund == "video"
+                     ? t("The film needs a frontier model. May I use one for it?", "Der Film braucht ein Frontier-Modell. Darf ich dafür eines nehmen?")
+                     : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
+                         "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
+                    .font(.subheadline).foregroundStyle(.muted)
+                if let share = card.anteil {
+                    Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
                 }
-                Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                VStack(spacing: 9) {
+                    ForEach(card.modelle, id: \.spec) { model in
+                        Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
+                            .buttonStyle(.actionWide)
+                    }
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }
+                .disabled(isBusy)
+                if card.modelle.count == 1, let name = card.modelle.first?.name { Text(name).font(.footnote).foregroundStyle(.muted) }
             }
-            .disabled(isBusy)
-            if card.modelle.count == 1, let name = card.modelle.first?.name { Text(name).font(.footnote).foregroundStyle(.muted) }
         }
         .padding(18).cardSurface()
     }

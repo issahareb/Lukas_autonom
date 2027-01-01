@@ -47,7 +47,7 @@ describe("Memory uses the selected language without translating data", () => {
     expect(screen.getByText("Work")).toBeInTheDocument();
     expect(screen.getByText("#Lernen")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search memories"), { target: { value: "Büro" } });
-    expect(api.read).toHaveBeenLastCalledWith({ limit: 100, search: "Büro", exclude: "conversation", category: undefined });
+    expect(api.read).toHaveBeenLastCalledWith({ limit: 100, search: "Büro", space: "personal", before: undefined, goal: undefined, category: undefined });
     fireEvent.click(screen.getByText("DE"));
     expect(screen.getByText("1 von 134 geladen")).toBeInTheDocument();
     expect(screen.getByText("Arbeit")).toBeInTheDocument();

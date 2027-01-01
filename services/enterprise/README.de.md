@@ -59,8 +59,13 @@ Reaktivierungen mit HTTP 409. Ein neuer Start mit einer zusätzlichen
 `ENTERPRISE_TRIAL_SHA256`-Einladung benötigt ebenfalls Platz.
 
 Ein niedrigeres Limit löscht oder sperrt niemanden. Änderungen an Rechten und
-Deaktivierungen bleiben möglich. Die Tagesgrenzen und die Begrenzung auf drei
-gleichzeitige Aufträge gelten weiter. Die Zahl der Konten sagt nichts über
+Deaktivierungen bleiben möglich. Pro Person und Tag gilt `ENTERPRISE_RUNS_PER_USER_DAY` (10), für die
+Installation `ENTERPRISE_RUNS_PER_DAY` (40) und für parallele Starts
+`ENTERPRISE_PARALLEL_RUNS` (3). Nur positive ganze Zahlen setzen, auf allen
+Replikaten identisch. Demos erlauben nur niedrigere Grenzen. Gruppenbeiträge
+und Prüfaufträge zählen einzeln. Der Parallelzähler erfasst laufende Starts der
+letzten drei Minuten auch über Mitternacht. Für lange Jobs ist er keine harte
+Obergrenze. Vor einer Erhöhung das Kostenlimit beim Anbieter einrichten. Die Zahl der Konten sagt nichts über
 den geprüften Durchsatz aus.
 
 ## Rollen

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Express, Request } from "express";
 import { inTransaction, type Db } from "./db";
-import { budgetSummary, rewardCount } from "./portfolio";
+import { videoCosts } from "./video-costs";
+import { budgetSummary, costBreakdown, rewardCount } from "./portfolio";
 
 const uuid = (x:unknown): x is string =>
   typeof x==="string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
@@ -142,7 +143,14 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
     next();
   });
   app.get(path+"/owner/outcomes",async(req,res)=>{
-    res.json({cohort:await outcomes(pool),pool:await budgetSummary(pool,who(req))});
+    res.set("Cache-Control","private, no-store");
+    res.json(await inTransaction(pool,async db=>{
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      return {cohort:await outcomes(db),pool:await budgetSummary(db,who(req)),costs:await costBreakdown(db)};
+    }));
+  });
+  app.get(path+"/owner/video-costs",async(req,res)=>{
+    res.json(await videoCosts(pool,who(req)));
   });
   app.get(path+"/owner/queue",async(_req,res)=>{
     const {rows}=await pool.query(`SELECT s.token,s.shared_title title,s.shared_items steps,

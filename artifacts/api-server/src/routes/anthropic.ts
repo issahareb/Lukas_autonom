@@ -65,7 +65,7 @@ import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
 import { AgentLoop } from "../lib/agent-loop";
-import { addMessage, openForAdditions, takeAdded } from "../lib/added-messages";
+import { addMessage, openForAdditions, takeAdded, correctionPending } from "../lib/added-messages";
 import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
@@ -123,7 +123,7 @@ router.post("/anthropic/conversations/:id/add", (req, res) => {
   const { key, content } = req.body ?? {};
   if (!Number.isSafeInteger(id) || id < 1 || typeof key !== "string" || !/^[a-f0-9-]{36}$/i.test(key) || typeof content !== "string" || !content.trim())
     return void res.status(400).json({ error: copy.idInvalid });
-  if (!addMessage(id, { key, content })) return void res.status(409).json({ error: copy.additionTooLate });
+  if (!addMessage(id, { key, content, priority: req.body.priority === true }, req.body.turn)) return void res.status(409).json({ error: copy.additionTooLate });
   logger.info({ conversationId: id }, "Message added to the running turn");
   res.status(202).json({ ok: true });
 });
@@ -434,6 +434,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           return { userMessage, pendingAttachments: selected.map(id => byId.get(id)!) };
         })
       : { userMessage: await saveMessage(db), pendingAttachments: [] };
+    const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
+    if (privateTurn) closeAdditions = openForAdditions(convId, typeof turnKey === "string" ? turnKey : undefined);
     // Acknowledge only after the selected files and message have committed together.
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ savedMessageId: userMessage.id })}\n\n`);
     markCurrentInput(userMessage.id, operatorName(), String(content));
@@ -447,7 +449,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const routingInput = clarificationRoutingText(history, handoverRoutingText(history, walletRoutingText(history, String(content))), convId);
     const previousUserText = previousRoutingTask(history, String(content));
     const routingTask = workProgressTask(activeRoutingTask(routingInput, previousUserText));
-    const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
     // Store it before the prompt is built, so this very answer already follows it.
     const learned = privateTurn ? await recordTypedCorrection({ conversationId: convId, messageId: userMessage.id, content: String(content) })
       .catch(err => { logger.warn({ err }, "Typed correction could not be stored"); return null; }) : null;
@@ -684,7 +685,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // The text the turn currently follows. Something added later replaces it for every check of the
     // person's own words: a "yes" from before no longer counts then, and an added "yes" never does.
     let current = { id: userMessage.id, text: String(content), added: waited };
-    if (privateTurn) closeAdditions = openForAdditions(convId);
     const followAdditions = async () => {
       for (const { key, content: text } of takeAdded(convId)) {
         const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
@@ -727,13 +727,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const roundsRoute = premium ?? route;
       currentRoute = roundsRoute;
       // The allowed action runs before the model is asked: once, and exactly as it was approved.
-      const replay = approved && iteration === 0 ? approved : null;
+      // A newer instruction must not trigger the previously approved action.
+      const replay = approved && iteration === 0 && current.id === userMessage.id ? approved : null;
       // Do not stream a direct sight claim before the omission guard runs.
       const onDelta = imagesSeen && onlyTextModel(roundsRoute) ? undefined : streamDeltas;
 
       // Only a long result due for compaction needs a task-local reader.
       offeredTools = await ensureResultReader(offeredTools, blockedTools, convo, allLukasTools);
       if (stopTools()) break;
+      if (!receiptChecked && correctionPending(convId)) {
+        await followAdditions();
+        if (replay) continue;
+      }
       send({ runde: iteration });
       answerStream.reset();
       reasoningStream.reset();
@@ -781,6 +786,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       });
 
       loop.recordUsage(result.usage);
+      // The model did not see this correction. Discard its proposed effects and
+      // provisional output before dispatch. Never extend the loop or a receipt-only retry.
+      if (!receiptChecked && correctionPending(convId)) {
+        if (!loop.canContinue() || stopTools()) {
+          lastRound = language === "en" ? "Paused before the next step." : "Vor dem nächsten Schritt angehalten.";
+          stillWorking = false;
+          break;
+        }
+        send({ neustart: true });
+        continue;
+      }
       // The correction request exists solely to fix wording. Even a provider
       // returning unsolicited calls cannot dispatch another effect here.
       if(receiptChecked && result.toolCalls.length) {
@@ -870,14 +886,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         const input = checked.input;
         const started = Date.now();
         const workStep = await startWorkStep(toolCall);
-        if (stopTools()) {
+        if (stopTools() || correctionPending(convId)) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
         }
         try {
-          const child=childResultSlot(receiptBook, async()=>!stopTools() &&
-            await latestInput(convId,current.id,current.text) && !stopTools());
+          const child=childResultSlot(receiptBook, async()=>!stopTools() && !correctionPending(convId) &&
+            await latestInput(convId,current.id,current.text) && !stopTools() && !correctionPending(convId));
           const observedName = toolCall.name === "mcp_call" && !input.server ? String(input.tool) : toolCall.name;
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
           const film = observedName === "motion_video";

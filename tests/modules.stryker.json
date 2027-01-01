@@ -1,0 +1,51 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --import tsx --test tests/modules.test.mjs"
+  },
+  "coverageAnalysis": "off",
+  "mutate": [
+    "artifacts/api-server/build-modules.mjs",
+    "artifacts/api-server/src/lib/modules.ts",
+    "artifacts/api-server/src/lib/optional-tools.ts",
+    "artifacts/api-server/src/lib/sensitive-profile.ts",
+    "artifacts/api-server/src/lib/lukas-tools.ts",
+    "artifacts/api-server/src/lib/handler-analytics.ts",
+    "artifacts/api-server/src/lib/handler-browser.ts",
+    "artifacts/api-server/src/lib/handler-character.ts",
+    "artifacts/api-server/src/lib/handler-development.ts",
+    "artifacts/api-server/src/lib/handler-github.ts",
+    "artifacts/api-server/src/lib/handler-inbox.ts",
+    "artifacts/api-server/src/lib/handler-knowledge.ts",
+    "artifacts/api-server/src/lib/handler-mail.ts",
+    "artifacts/api-server/src/lib/handler-mcp.ts",
+    "artifacts/api-server/src/lib/handler-media.ts",
+    "artifacts/api-server/src/lib/handler-phone.ts",
+    "artifacts/api-server/src/lib/handler-sandbox.ts",
+    "artifacts/api-server/src/lib/handler-skills.ts",
+    "artifacts/api-server/src/lib/handler-sms.ts",
+    "artifacts/api-server/src/lib/handler-social.ts",
+    "artifacts/api-server/src/lib/handler-trading.ts",
+    "artifacts/api-server/src/lib/handler-wallet.ts",
+    "artifacts/api-server/src/lib/handler-web.ts",
+    "artifacts/api-server/src/lib/handler-workspace.ts",
+    "artifacts/api-server/src/lib/lukas-tool-catalog.ts",
+    "artifacts/api-server/src/lib/policy.ts",
+    "artifacts/api-server/src/lib/approval-revision.ts",
+    "services/cloud/src/modules.ts",
+    "services/cloud/src/tools.ts",
+    "services/cloud/src/server.ts",
+    "services/cloud/src/app.ts"
+  ],
+  "concurrency": 1,
+  "reporters": [
+    "clear-text",
+    "html",
+    "json"
+  ],
+  "thresholds": {
+    "high": 100,
+    "low": 100,
+    "break": 100
+  }
+}

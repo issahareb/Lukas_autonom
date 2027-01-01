@@ -332,3 +332,32 @@ import Testing
         #expect([59, 7020, 200_000].map(UsageToday.rest) == ["0min", "1h 57min", "2d 7h"])
     }
 }
+
+@Suite struct ApprovalNotificationTests {
+    @Test func requiresCurrentOpenExactRequest() {
+        let now = Date()
+        var request = Approval(id: 19, conversationId: 1, tool: "skill_entwerfen", riskTier: "R2",
+                               argumentsPreview: "", reason: nil, status: "pending", geltung: "einmal",
+                               verbleibend: 1, expired: false, createdAt: now, decidedAt: nil,
+                               expiresAt: now.addingTimeInterval(60))
+        #expect(!request.matchesNotice("old", now: now))
+        request.notificationRef = "skill.19.current"
+        #expect(request.matchesNotice("skill.19.current", now: now))
+        #expect(!request.matchesNotice("skill.19.old", now: now))
+        #expect(!request.matchesNotice("skill.19.current", now: request.expiresAt))
+        #expect(!request.needsNoticeReview)
+        request.riskTier = "R3"
+        #expect(request.needsNoticeReview)
+        request.riskTier = "R2"
+        request.heikel = true
+        #expect(request.needsNoticeReview)
+        request.heikel = false
+        request.tool = "unknown"
+        #expect(request.needsNoticeReview)
+        request.status = "allowed"
+        #expect(!request.matchesNotice("skill.19.current", now: now))
+        request.status = "pending"
+        request.expired = true
+        #expect(!request.matchesNotice("skill.19.current", now: now))
+    }
+}

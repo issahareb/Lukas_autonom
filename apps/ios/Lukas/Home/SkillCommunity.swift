@@ -96,7 +96,7 @@ struct RevisionPage: View {
             }
             ForEach(versions) { version in
                 DisclosureGroup("V\(version.revision) · " + version.savedAt.formatted(date: .abbreviated, time: .shortened)) {
-                    ForEach(version.steps.indices, id: \.self) { Text(version.steps[$0]) }
+                    SkillLines(lines: version.steps)
                     Button(t("Restore privately", "Privat wiederherstellen")) { restore = version; confirming = true }
                 }
             }
@@ -142,7 +142,7 @@ struct CommunityDesk: View {
                 ForEach(queue) { item in
                     DisclosureGroup(item.title) {
                         if !item.reasons.isEmpty { Text(item.reasons.joined(separator: " · ")).foregroundStyle(.orange) }
-                        ForEach(item.steps.indices, id: \.self) { Text(item.steps[$0]) }
+                        SkillLines(lines: item.steps)
                         Button(t("Approve", "Freigeben")) { decide(item, "approve") }
                         Button(t("Remove access", "Zugriff entfernen"), role: .destructive) { decide(item, "remove") }
                         Button(t("Suspend sharing", "Teilen sperren"), role: .destructive) { suspending = item; confirm = true }
@@ -169,13 +169,68 @@ struct CommunityDesk: View {
             Text(t("Return means another request after starting on day 0. Only complete windows count. Purchases require verified production receipts. Missing history can lower counts.",
                    "Wiederkehr bedeutet eine erneute Anfrage nach Nutzung am ersten Tag. Nur vollständige Zeiträume zählen. Abos brauchen bestätigte Produktionsbelege. Fehlende Historie kann die Zahlen senken.")).font(.caption)
         }
-        Section(t("Shared monthly budget", "Gemeinsames Monatsbudget")) {
+        Section(t("Shared subscription budget", "Gemeinsames Abo-Budget")) {
             let p = stats.pool
-            LabeledContent(t("Mode", "Modus"), value: p.mode)
+            LabeledContent(t("Mode", "Modus"), value: modeTitle(p))
+            if p.mode == "off" {
+                Text(t("Check the server mode and the approved USD per EUR rate. Individual limits still apply.",
+                       "Servermodus und freigegebenen USD-Kurs pro Euro prüfen. Einzelgrenzen gelten weiter.")).font(.caption)
+            } else if p.waitingForBuyer == true {
+                Text(t("Only the configured test budget is available before the first verified purchase.",
+                       "Bis zum ersten bestätigten Kauf steht nur das eingerichtete Testbudget zur Verfügung.")).font(.caption)
+                if let value = p.prelaunchLeftEUR { LabeledContent(t("Test budget left", "Testbudget übrig"), value: value.formatted(.currency(code:"EUR"))) }
+            } else if p.legacyBlocked == true {
+                Text(t("Verify existing subscriptions before launch.", "Bestehende Abos vor dem Start abgleichen.")).foregroundStyle(.red)
+            } else if p.mode == "enforce", p.customers == 0 {
+                Text(t("No active subscribers. New paid reservations are blocked.", "Keine aktiven Abos. Neue kostenpflichtige Reservierungen sind gesperrt.")).foregroundStyle(.red)
+            }
+            if let value = p.serviceBoundEUR { LabeledContent(t("Committed to subscription periods","Gebunden im Abo-Zeitraum"), value: value.formatted(.currency(code:"EUR"))) }
+            if let value = p.unfundedEUR, value > 0 { LabeledContent(t("Unfunded charges","Ungedeckte Kosten"), value: value.formatted(.currency(code:"EUR"))).foregroundStyle(.red) }
+            if let value = p.riskReductionEUR, value > 0 { LabeledContent(t("Reduction for risk","Kürzung für Risiken"), value: value.formatted(.currency(code:"EUR"))) }
+            if let rate = p.serviceRate ?? p.rateUSDPerEUR { LabeledContent("USD / EUR", value: rate.formatted()) }
+            if let target = p.targetEUR { LabeledContent(t("Target per subscriber","Ziel je Abo"), value: target.formatted(.currency(code:"EUR"))) }
+            if let total = p.spendableEUR { LabeledContent(t("Total spendable","Nutzbares Budget"), value: total.formatted(.currency(code:"EUR"))) }
+            if let buffer = p.bufferEUR { LabeledContent(t("Planned buffer","Geplanter Puffer"), value: buffer.formatted(.currency(code:"EUR"))) }
+            if let over = p.overSpendableEUR, over > 0, p.mode == "enforce" {
+                LabeledContent(t("Above budget","Über Budget"), value: over.formatted(.currency(code:"EUR"))).foregroundStyle(.red)
+            }
+            if let n = p.expectedExits, n > 0 { LabeledContent(t("Ending this month","Auslaufende Abos im Monat"), value: String(n)) }
+            if let value = p.riskEUR, value > 0 { LabeledContent(t("Additional exposure","Zusatzrisiko"), value: value.formatted(.currency(code:"EUR"))) }
+            if let value = p.overTargetEUR, value > 0 { LabeledContent(t("Above €8 target","Über dem 8-€-Ziel"), value: value.formatted(.currency(code:"EUR"))).foregroundStyle(.red) }
             if let n = p.customers { LabeledContent(t("Paying accounts", "Zahlende Konten"), value: String(n)) }
-            if let avg = p.average { LabeledContent(t("Average incl. holds", "Schnitt inkl. Reservierungen"), value: avg.formatted(.currency(code: "EUR"))) }
-            if let held = p.held { LabeledContent(t("Reserved", "Reserviert"), value: held.formatted(.currency(code: "EUR"))) }
+            if let avg = p.average { LabeledContent(t("UTC month per current payer", "UTC-Monat je aktuellem Zahler"), value: avg.formatted(.currency(code: "EUR"))) }
+            if let held = p.held { LabeledContent(t("Reserved this UTC month", "Reserviert im UTC-Monat"), value: held.formatted(.currency(code: "EUR"))) }
             if let left = p.left { LabeledContent(t("Available", "Verfügbar"), value: left.formatted(.currency(code: "EUR"))) }
+        }
+        if stats.pool.mode != "off" {
+            Section(t("Reconciliation","Kostenabgleich")) {
+                let p = stats.pool
+                if let value = p.bookedEUR { LabeledContent(t("Booked","Gebucht"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.estimatedEUR { LabeledContent(t("Estimated","Geschätzt"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.priorOpenEUR { LabeledContent(t("Open from prior months","Offen aus Vormonaten"), value: value.formatted(.currency(code:"EUR"))) }
+                if let value = p.bookedPerPaidMonthEUR { LabeledContent(t("Booked per paid month to date","Gebucht je bisherigem Kundenmonat"), value: value.formatted(.currency(code:"EUR"))) }
+                if let n = p.conflicts { LabeledContent(t("Conflicting receipts","Widersprüchliche Belege"), value: String(n)) }
+                if let n = p.meterGaps { LabeledContent(t("Missing readings","Fehlende Messungen"), value: String(n)) }
+            }
+        }
+        if let costs = stats.costs {
+            Section(t("Metered costs · UTC month", "Erfasste Kosten · UTC-Monat")) {
+                if costs.isEmpty { Text(t("No paid entries yet.", "Noch keine kostenpflichtigen Einträge.")) }
+                ForEach(costs) { line in PoolCostRow(line: line) }
+                Text(t("USD ledger. Each charge belongs to one category. External costs appear only after reconciliation.",
+                       "USD-Abrechnung. Jede Buchung zählt einmal. Externe Kosten erscheinen erst nach dem Abgleich.")).font(.caption)
+            }
+        }
+    }
+    private func modeTitle(_ p: LukasCloud.Outcomes.Pool) -> String {
+        if p.legacyBlocked == true { return t("Receipt required","Kaufbeleg erforderlich") }
+        if p.waitingForBuyer == true { return t("Waiting for first subscriber", "Wartet auf erstes Abo") }
+        if p.automatic == true && p.activated == false && p.mode == "enforce" { return t("Ready for first paid request","Bereit für erste kostenpflichtige Anfrage") }
+        switch p.mode {
+        case "enforce": return p.automatic == true ? t("Active · automatic", "Aktiv · automatisch") : t("Active", "Aktiv")
+        case "shadow": return t("Observe only", "Nur beobachten")
+        case "off": return t("Off", "Aus")
+        default: return p.mode
         }
     }
     private func ratio(_ a: Int, _ b: Int) -> String {
@@ -193,6 +248,49 @@ struct CommunityDesk: View {
             defer { busy = false }
             do { try await cloud.review(item.token, action: action); await load() }
             catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
+
+private struct PoolCostRow: View {
+    let line: LukasCloud.Outcomes.Cost
+    private var name: String {
+        switch line.activity {
+        case "computer": return t("Computer","Rechner")
+        case "fees": return t("Provider fees","Anbietergebühren")
+        case "infrastructure": return t("Infrastructure","Infrastruktur")
+        case "ai": return t("AI models","KI-Modelle")
+        case "video": return t("Live camera and screen", "Livekamera und Bildschirm")
+        case "edit": return t("Image editing", "Bildbearbeitung")
+        case "background": return t("Background tasks", "Hintergrundaufgaben")
+        case "search": return t("Search", "Suche")
+        default: return t("Other usage", "Sonstige Nutzung")
+        }
+    }
+    private var bucket: String {
+        switch line.bucket {
+        case "instant": return "Instant"
+        case "strong": return t("Advanced", "Leistungsstark")
+        case "search": return t("Search", "Suche")
+        case "reserve": return "Reserve"
+        default: return t("Other", "Sonstiges")
+        }
+    }
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(2...6)))
+    }
+    var body: some View {
+        DisclosureGroup {
+            LabeledContent(t("Booked", "Gebucht"), value: money(line.booked))
+            LabeledContent(t("Estimated", "Geschätzt"), value: money(line.estimated))
+            LabeledContent(t("Reserved", "Reserviert"), value: money(line.pending))
+            if line.fresh + line.cached + line.output > 0 {
+                LabeledContent(t("New input tokens", "Neue Eingabetokens"), value: line.fresh.formatted())
+                LabeledContent(t("Cached input tokens", "Eingabetokens aus Cache"), value: line.cached.formatted())
+                LabeledContent(t("Output tokens", "Ausgabetokens"), value: line.output.formatted())
+            }
+        } label: {
+            LabeledContent(name + " · " + bucket, value: money(line.booked + line.estimated + line.pending))
         }
     }
 }

@@ -8,7 +8,7 @@ import SwiftUI
 @Observable final class Look: @unchecked Sendable {
     static let shared = Look()
     // Written on the main thread only.
-    private(set) var accent = Accent.ice
+    private(set) var accent = Accent(Accent.limeHex)
     @MainActor func wear(_ hex: UInt32) { let new = Accent(hex); if new != accent { accent = new } }
 }
 
@@ -24,7 +24,7 @@ extension Color {
     static let ink = Color(0x1D1E1B, 0xECEBE3)
     static let muted = Color(0x575950, 0xA8AA9C)
     static let line = Color(0xE3E4DB, 0x33362E)
-    /// The light of his eyes: ice blue, straight across the colour wheel from the cream of his shell, or the colour somebody chose for him.
+    /// The light of his eyes: lime or the colour somebody chose for him.
     static var glow: Color { Color(worn.glow, worn.glow) }
     static var glowSoft: Color { Color(worn.soft, worn.darkSoft) }
     static let onGlow = Color(0x1D1E1B, 0x14161B)
@@ -174,6 +174,30 @@ struct RowSymbol: View {
     var body: some View {
         Image(systemName: name).font(.body.weight(.medium)).foregroundStyle(color)
             .frame(width: 40, height: 40).background(surface, in: .circle).accessibilityHidden(true)
+    }
+}
+
+/// Shared by the chat preview, the saved skill and the revision screen.
+/// The symbol is decorative. VoiceOver reads the original step once.
+struct SkillLines: View {
+    let lines: [String]
+    var trace = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: trace ? 5 : 8) {
+            ForEach(lines.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: trace ? "arrow.turn.down.right" : "circle.fill")
+                        .font(trace ? .caption : .system(size: 5))
+                        .baselineOffset(trace ? 0 : 3)
+                        .foregroundStyle(trace ? Color.muted : Color.glowText)
+                        .frame(width: trace ? 14 : 8)
+                        .accessibilityHidden(true)
+                    Text(lines[index]).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(trace ? .caption : .subheadline)
     }
 }
 

@@ -50,9 +50,9 @@ export function partOf(file: LoadedFile, textLimit: number): Record<string, unkn
 }
 
 /** The files of an answer go with it. */
-export async function handOver(db: Db, conversation: number, message: number, files: Array<{ name: string; type: string; data: Buffer }>): Promise<void> {
-  for (const { name, type, data } of files) await db.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5,$6)", [conversation, message, name, type, data.length, data]);
+export async function handOver(db: Db, conversation: number, message: number, files: Array<{ name: string; type: string; data: Buffer; layout?: string }>): Promise<void> {
+  for (const { name, type, data, layout } of files) await db.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data,pdf_layout) VALUES($1,$2,$3,$4,$5,$6,$7)", [conversation, message, name, type, data.length, data, layout ?? null]);
 }
 
 export const usedStorage = async (db: Db, account: string): Promise<number> =>
-  (await db.query<{ size: number }>("SELECT coalesce(sum(f.size_bytes),0)::float8 AS size FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE c.account_id=$1", [account])).rows[0].size;
+  (await db.query<{ size: number }>("SELECT coalesce(sum(f.size_bytes + coalesce(octet_length(f.pdf_layout),0)),0)::float8 AS size FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE c.account_id=$1", [account])).rows[0].size;

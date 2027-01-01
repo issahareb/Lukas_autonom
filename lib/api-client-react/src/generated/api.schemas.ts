@@ -650,7 +650,7 @@ export interface LukasStatus {
   lastActive?: string | null;
   activeGoalsCount: number;
   memoriesCount: number;
-  /** The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff". */
+  /** The colour of his eyes and his light, "#rrggbb". The default is lime, "#c8f04a". */
   accent?: string;
 }
 
@@ -683,6 +683,11 @@ export interface Memory {
   category: string;
   importance: number;
   tags: string[];
+  /** @nullable */
+  contextSpace?: string | null;
+  /** @nullable */
+  goalRefs?: number[] | null;
+  superseded?: boolean;
   createdAt: string;
 }
 
@@ -2384,6 +2389,18 @@ export type SetReplyCorrectionScopeBody = {
 };
 
 export type GetMemoriesParams = {
+/**
+ * @nullable
+ */
+space?: string | null;
+/**
+ * @nullable
+ */
+before?: number | null;
+/**
+ * @nullable
+ */
+goal?: number | null;
 /**
  * @nullable
  */

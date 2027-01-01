@@ -32,6 +32,7 @@ public struct Conversation: Codable, Equatable, Identifiable, Sendable {
     public var running: Bool?
     /// There is an answer nobody has looked at yet.
     public var unread: Bool?
+    public var pinned: Bool?
 
     public var isRunning: Bool { running == true }
     public var isUnread: Bool { unread == true && !isRunning }
@@ -133,6 +134,19 @@ public struct Approval: Codable, Equatable, Identifiable, Sendable {
     public var sitzung: Bool?
     public var heikel: Bool?
     public var seite: String?
+    public var notificationRef: String?
+
+    public func matchesNotice(_ reference: String, now: Date = .now) -> Bool {
+        isOpen && expiresAt > now && !reference.isEmpty && notificationRef == reference
+    }
+
+    /// The notification never carries the recipient, message or arguments. Show
+    /// the complete card before approving anything sensitive or unfamiliar.
+    public var needsNoticeReview: Bool {
+        isSensitive || !["R0", "R1", "R2"].contains(riskTier)
+            || !["create_subagent", "skill_entwerfen", "schedule_goal", "plane_dauerauftrag",
+                 "ruf_an", "plane_rueckruf", "email_send", "send_sms"].contains(tool)
+    }
 
     public var isOpen: Bool { status == "pending" && !expired }
 

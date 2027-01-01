@@ -4,7 +4,7 @@ import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
 import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
 import { filterCall } from "../prompt-filter";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
 import { setTimeout as delay } from "node:timers/promises";
@@ -75,6 +75,8 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  /** Optional cloud admission for each actual route, including fallback and retry. */
+  beforeAttempt?: (route: ModelRoute, inputTokens:number, outputTokens:number, attemptId:string) => Promise<void>;
   /** Tool-free media observation. Never retry or move a recording to a fallback provider. */
   videoReview?: "audio" | "frames";
   /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
@@ -714,7 +716,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.webSearch || input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.webSearch || input.videoReview || input.attemptLimit || input.beforeAttempt || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
   if (input.videoReview === "audio") {
     // The Responses image adapter cannot forward audio. This request is
@@ -729,7 +731,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     return { route: input.route, content: choice?.message.content ?? "", usage, toolCalls: [],
       finishReason: choice?.message.tool_calls?.length ? "tool_calls" : choice?.finish_reason ?? null };
   }
-  const send = (body: any) => repeatRefused(!input.videoReview && !!input.workCharge, input.signal, () => input.onDelta
+  const send = (body: any) => repeatRefused(!input.videoReview && !input.beforeAttempt && !!input.workCharge, input.signal, () => input.onDelta
     ? openaiStream(client, body, options, input)
     : responsesRequest(client, body, options));
   const response: any = await send(request).catch(err => {
@@ -742,7 +744,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     if (later) rememberRefusal(input, "later");
     if (level) rememberRefusal(input, "effort");
     logger.warn({ model: request.model, field: marks ? "boundaries" : later ? "later tools" : "later effort" }, "Newer cache field refused, continuing without it");
-    if (input.attemptLimit) throw err;
+    if (input.attemptLimit || input.videoReview || input.beforeAttempt) throw err;
     // Sent once more in the plainest form, so that a second refusal cannot follow.
     return send(withoutLaterEffort(withoutLaterTools(marks ? withoutCacheBoundaries(request) : request)));
   });
@@ -1319,14 +1321,20 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit, receipt => { hold = receipt; });
       input.signal?.throwIfAborted();
     }
-    const calls = (p: CallInput, phase: string) =>
+    const calls = async (p: CallInput, phase: string) => {
+      const attemptId=randomUUID();
+      if (p.beforeAttempt) {
+        p.signal?.throwIfAborted();
+        await p.beforeAttempt(p.route, estimateTokens({messages:p.messages,tools:declared}),outputLimit(p),attemptId);
+      }
       // Only counters enter the context telemetry, never the customer key or text.
-      measureModelCall({ route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
+      return measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
         hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));
+    };
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);
     const canRetry = !oneTry && !input.videoReview && !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])

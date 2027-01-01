@@ -26,6 +26,9 @@ export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
 export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => ""; export const notePage = () => {};
+export const walletRpc = () => { throw Error("Unexpected wallet call"); };
+export const needsWalletStamp = () => false;
+export const getTradingStats = () => { throw Error("Unexpected trading call"); };
 export const walletForPlan = async () => ({}); export class WalletError extends Error {} export const useWallet = async () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.
@@ -110,13 +113,13 @@ await build({
       setup(b) {
         // Keep pure dispatcher dependencies real. Mock network, policy and persistence.
         const local = new Set([
-          "./owner-call-grant", "./phone-number",
+          "./modules", "./sensitive-profile", "./optional-tools", "./owner-call-grant", "./phone-number",
           "./browser-receipt", "./tool-selection", "./sms-status-question", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
           "./github-tools", "./connector-discovery", "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
         ]);
         b.onResolve({ filter: /^\.\// }, (args) =>
-          (args.importer.endsWith("lukas-tools.ts") || args.importer.endsWith("github-tools.ts") || args.importer.endsWith("connector-discovery.ts")) && !local.has(args.path) ? { path: mock } : undefined,
+          (args.importer.includes("/handler-") || args.importer.endsWith("lukas-tools.ts") || args.importer.endsWith("github-tools.ts") || args.importer.endsWith("connector-discovery.ts")) && !args.path.startsWith("./handler-") && !local.has(args.path) ? { path: mock } : undefined,
         );
       },
     },

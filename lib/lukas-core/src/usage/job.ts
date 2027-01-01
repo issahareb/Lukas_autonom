@@ -18,7 +18,7 @@ type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: numbe
 type Evidence = Partial<HoldReceipt> & { search?: { count: number; feeMicros: number; estimatedMicros: number }; version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
 type RequestFrame = { model: string; effort: string | null };
 export type MeasuredAttempt = {
-  attemptId: string; phase: string; model: string; status: "ok" | "error";
+  unbilled?: boolean; attemptId: string; phase: string; model: string; status: "ok" | "error";
   input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null;
   costUsd: number | null; reportedModel: string | null; requestId?: string; responseId?: string;
   durationMs: number; frame?: RequestFrame;
@@ -126,11 +126,11 @@ export function recordToolSchema(tools: unknown[]): void {
 }
 
 type TextCounts = { inputTextChars: number; compactedTextChars: number; windowTextChars: number };
-export async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts; settle?: (outcome: AttemptOutcome) => Promise<void> }, phase: string, fn: () => Promise<T>): Promise<T> {
+export async function measureModelCall<T>(input: { attemptId?: string; route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts; settle?: (outcome: AttemptOutcome) => Promise<void> }, phase: string, fn: () => Promise<T>): Promise<T> {
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
   if (a.messung.meter) a.messung.meter.attempts++;
-  const attemptId = randomUUID();
+  const attemptId = input.attemptId ?? randomUUID();
   const c: Measurement = { nachweis: { version: MEASUREMENT_VERSION, revision: measurementRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok"; let failure: unknown;
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;
   const sum = (role: string) => input.messages.filter(m => m.role === role).reduce((n, m) => n + length(m.content) + (m.tool_calls ? length(m.tool_calls) : 0), 0);
@@ -162,7 +162,10 @@ export async function measureModelCall<T>(input: { route: { model: string; provi
       const amount = c.nachweis?.search && !(typeof reported === "number" && reported > 0)
         ? c.nachweis.search.estimatedMicros / 1e6 : reported;
       try {
+        const http=c.httpStatus ?? (failure as {status?:number}|undefined)?.status;
         observe({
+          ...(status!=="ok" && !c.usage && (neverSent(failure) || [400,401,403,404,429].includes(http??0))
+            ? {unbilled:true} : {}),
           attemptId, phase, model: row.provider + ":" + row.model, status: status === "ok" ? "ok" : "error",
           input: row.eingabe, output: row.ausgabe, cacheRead: row.cacheLesen, cacheWrite: row.cacheSchreiben,
           costUsd: typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : null,

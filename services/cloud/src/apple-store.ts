@@ -10,6 +10,7 @@ import { X509Certificate } from "node:crypto";
 import { compactVerify, decodeProtectedHeader } from "jose";
 import type pg from "pg";
 import type { Config } from "./config";
+import { paidPeriod } from "./pool-policy";
 import { inTransaction } from "./db";
 import { PRODUCTS } from "./plans";
 
@@ -81,12 +82,26 @@ export class AppleStore {
     const revoked = Number(transaction.revocationDate) || null;
     await inTransaction(this.pool, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,1))", [original]);
-      const { rows: [before] } = await client.query<{ account_id: string | null; signed_at: Date }>("SELECT account_id, signed_at FROM purchases WHERE original_id=$1", [original]);
+      await client.query("SELECT pg_advisory_xact_lock(726513912)");
+      const { rows: [before] } = await client.query<{ account_id: string | null; signed_at: Date; paid_transaction:string|null }>("SELECT account_id, signed_at, paid_transaction FROM purchases WHERE original_id=$1", [original]);
       // The app writes the account into the purchase. It decides for a message that comes before the app does.
       const named = String(transaction.appAccountToken ?? "").toLowerCase();
       const buyer = named && (await client.query("SELECT 1 FROM accounts WHERE id::text=$1", [named])).rowCount ? named : undefined;
       if (account && (before?.account_id && before.account_id !== account || !before?.account_id && buyer && buyer !== account)) throw new AlreadyUsed();
       const owner = before?.account_id ?? account ?? buyer ?? null;
+      // A late refund for a previous renewal only affects that purchase.
+      // Keep a newer active purchase and its access window intact.
+      if(revoked && transaction.transactionId && transaction.environment==="Production" &&
+          (!before || before.paid_transaction!==String(transaction.transactionId) || before.signed_at.getTime()<=Number(transaction.signedDate))){
+        const txn=String(transaction.transactionId);
+        const changed=await client.query(`UPDATE pool_links SET revoked=true
+          WHERE original_id=$1 AND txn=$2 RETURNING lot`,[original,txn]);
+        if(changed.rowCount){
+          await client.query("UPDATE pool_cache SET dirty=true");
+          await client.query("DELETE FROM pool_service WHERE original_id=$1 AND transaction_id=$2",[original,txn]);
+          if((await client.query("SELECT FROM purchases WHERE original_id=$1 AND paid_transaction<>$2",[original,txn])).rowCount) return;
+        }
+      }
       if (before && before.signed_at.getTime() > Number(transaction.signedDate)) {
         // Older news about a purchase we know. It can still say who it belongs to.
         if (!before.account_id && owner) await client.query("UPDATE purchases SET account_id=$2 WHERE original_id=$1", [original, owner]);
@@ -94,15 +109,28 @@ export class AppleStore {
       }
       // A signed restore preserves the original transaction date. A missing price,
       // sandbox receipt or free trial cannot activate a referral.
+      const current = paidPeriod(transaction);
       const first = Number(transaction.originalPurchaseDate);
       const paid = transaction.environment === "Production" && Number(transaction.price)>0 &&
         Number.isSafeInteger(first) && first>0 && first<=Number(transaction.signedDate) ? new Date(first) : null;
       await client.query(
-        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at,first_paid_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        `INSERT INTO purchases(original_id,account_id,product,plan,environment,expires_at,revoked_at,renews,signed_at,first_paid_at,paid_from,paid_until,paid_transaction) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          ON CONFLICT (original_id) DO UPDATE SET account_id=excluded.account_id, product=excluded.product, plan=excluded.plan, expires_at=excluded.expires_at,
-           revoked_at=excluded.revoked_at, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
+           environment=excluded.environment,
+           paid_from=excluded.paid_from,paid_until=excluded.paid_until,paid_transaction=excluded.paid_transaction,
+           revoked_at=CASE WHEN purchases.signed_at=excluded.signed_at THEN coalesce(excluded.revoked_at,purchases.revoked_at)
+                           ELSE excluded.revoked_at END, renews=coalesce(excluded.renews,purchases.renews), signed_at=excluded.signed_at, first_paid_at=coalesce(purchases.first_paid_at,excluded.first_paid_at)`,
         [original, owner, transaction.productId, plan, transaction.environment, new Date(ends), revoked && new Date(revoked),
-          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid]);
+          renewal ? renewal.autoRenewStatus === 1 : null, new Date(Number(transaction.signedDate)), paid, current?.from??null,current?.until??null,current?.transaction??(revoked && transaction.transactionId ? String(transaction.transactionId) : null)]);
+      if(current && paid){
+        await client.query(`INSERT INTO pool_service(original_id,transaction_id,starts_at,ends_at)
+          VALUES($1,$2,$3,$4) ON CONFLICT(original_id,transaction_id)
+          DO UPDATE SET starts_at=excluded.starts_at,ends_at=excluded.ends_at`,
+          [original,current.transaction,current.from,current.until]);
+      }else if(transaction.transactionId){
+        await client.query("DELETE FROM pool_service WHERE original_id=$1 AND transaction_id=$2",
+          [original,String(transaction.transactionId)]);
+      }
     });
   }
 
@@ -110,11 +138,15 @@ export class AppleStore {
   async claim(account: string, signed: unknown): Promise<void> { await this.store(await readSigned(signed, this.root), account); }
 
   /** Apple reports a renewal, a cancellation, a refund. Anybody can call this address, only Apple can sign. */
-  async notified(body: { signedPayload?: unknown }): Promise<void> {
+  verifySigned(signed: unknown) { return readSigned(signed, this.root); }
+
+  async notified(body: { signedPayload?: unknown }, handleSkill?: (transaction: Record<string,any>) => Promise<boolean>): Promise<void> {
     const message = await readSigned(body?.signedPayload, this.root);
     if (!message.data?.signedTransactionInfo) return;
     if (message.data.bundleId !== this.config.app) throw new NotFromApple("Another app");
     const renewal = message.data.signedRenewalInfo ? await readSigned(message.data.signedRenewalInfo, this.root) : undefined;
-    await this.store(await readSigned(message.data.signedTransactionInfo, this.root), undefined, renewal);
+    const transaction = await this.verifySigned(message.data.signedTransactionInfo);
+    if (handleSkill && await handleSkill(transaction)) return;
+    await this.store(transaction, undefined, renewal);
   }
 }

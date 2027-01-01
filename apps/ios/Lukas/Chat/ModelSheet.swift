@@ -32,6 +32,8 @@ struct ModelSheet: View {
     @State private var providers: [ModelProvider]?
     @State private var problem: String?
     @State private var search = ""
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var lastTap: UUID?
     @Namespace private var space
     /// A provider with hundreds of models must not make the page slow.
     private static let perProvider = 40
@@ -80,7 +82,9 @@ struct ModelSheet: View {
         catch { problem = t("The models could not be loaded.", "Die Modelle ließen sich nicht laden.") }
     }
 
-    private func choose(_ new: ModelChoice) { withAnimation(.bouncy(duration: 0.4, extraBounce: 0.05)) { app.choice = new } }
+    private func choose(_ new: ModelChoice) {
+        withAnimation(still ? nil : .bouncy(duration: 0.4, extraBounce: 0.05)) { app.choice = new }
+    }
 
     private var depth: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -112,10 +116,19 @@ struct ModelSheet: View {
 
     private func step(_ depth: ThinkingDepth?, _ name: String) -> some View {
         let isChosen = choice.depth == depth
-        return Button { choose(ModelChoice(model: choice.model, depth: depth)) } label: {
+        return Button {
+            lastTap = still ? nil : UUID()
+            choose(ModelChoice(model: choice.model, depth: depth))
+        } label: {
             Text(name).font(.subheadline.weight(isChosen ? .bold : .medium)).foregroundStyle(isChosen ? Color.onGlow : .ink)
                 .padding(.horizontal, 15).frame(minHeight: 44)
                 .background { if isChosen { Capsule().fill(Color.glow).matchedGeometryEffect(id: "depth", in: space) } }
+                .overlay {
+                    if !still, let depth, depth == .high || depth == .xhigh || depth == .max {
+                        DepthFlare(level: depth, tap: isChosen ? lastTap : nil)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : []).accessibilityIdentifier("depth-\(depth?.rawValue ?? "auto")")
@@ -123,7 +136,10 @@ struct ModelSheet: View {
 
     private func row(_ spec: String?, _ name: String, _ hint: String, _ symbol: String) -> some View {
         let isChosen = choice.model == spec
-        return Button { choose(all.choosing(spec, in: choice)) } label: {
+        return Button {
+            lastTap = nil
+            choose(all.choosing(spec, in: choice))
+        } label: {
             HStack(spacing: 13) {
                 RowSymbol(name: symbol, color: isChosen ? .onGlow : .glowText, surface: isChosen ? .glow : .glowSoft)
                 VStack(alignment: .leading, spacing: 2) {
@@ -144,5 +160,76 @@ struct ModelSheet: View {
             TextField(t("Search models", "Modelle suchen"), text: $search).autocorrectionDisabled().textInputAutocapitalization(.never)
         }
         .padding(.horizontal, 15).frame(minHeight: 46).background(Color.sunken, in: .capsule)
+    }
+}
+
+/// Only taps trigger the light. Loading a saved choice never starts an animation.
+private struct DepthFlare: View {
+    let level: ThinkingDepth
+    let tap: UUID?
+
+    var body: some View {
+        let duration = level == .high ? 0.58 : level == .xhigh ? 0.82 : 1.05
+        return Color.clear.keyframeAnimator(initialValue: 0.0, trigger: tap) { _, progress in
+            if tap != nil, progress > 0, progress < 1 {
+                DepthLights(level: level, progress: progress)
+                    .opacity(min(1, progress * 10, (1 - progress) * 5))
+            }
+        } keyframes: { _ in
+            KeyframeTrack {
+                LinearKeyframe(0.0, duration: 0.01)
+                LinearKeyframe(1.0, duration: duration)
+            }
+        }
+    }
+}
+
+/// Pass values out of the keyframe closure. SwiftUI draws the view on the main actor.
+private struct DepthLights: View {
+    let level: ThinkingDepth
+    let progress: Double
+
+    nonisolated init(level: ThinkingDepth, progress: Double) {
+        self.level = level
+        self.progress = progress
+    }
+
+    var body: some View {
+        let wave = level == .high ? progress : min(1, max(0, (progress - 0.14) * 1.5))
+        let spin = 1 - pow(1 - progress, 2)
+        return ZStack {
+            if level != .xhigh {
+                Capsule().stroke(Color.glow, lineWidth: 2)
+                    .shadow(color: .glow, radius: 4)
+                    .padding(-8 * wave)
+                    .opacity(1 - wave)
+            }
+            if level != .high {
+                let trail: [Color] = level == .max
+                    ? [.glowText, .glow, .white, .glow, .glowText]
+                    : [.clear, .clear, .glow, .glowText, .white, .clear]
+                let colors = Array(repeating: trail, count: level == .max ? 3 : 2).flatMap { $0 }
+                Capsule().stroke(AngularGradient(colors: colors, center: .center, angle: .degrees(360 * spin)), lineWidth: 3)
+                    .shadow(color: .glow, radius: 3).padding(-1)
+            }
+            if level == .max { stars(progress) }
+        }
+    }
+
+    private func stars(_ progress: Double) -> some View {
+        GeometryReader { area in
+            ForEach(0..<8, id: \.self) { i in
+                let angle = CGFloat(i) * .pi / 4
+                let phase = min(1, max(0, (progress - (i.isMultiple(of: 2) ? 0.19 : 0.12)) / 0.68))
+                let radius = CGFloat(13 * phase)
+                Image(systemName: "sparkle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.glowText)
+                    .shadow(color: .glow, radius: 2)
+                    .scaleEffect(sin(phase * .pi))
+                    .position(x: area.size.width / 2 + (area.size.width / 2 + radius) * cos(angle),
+                              y: area.size.height / 2 + (area.size.height / 2 + radius) * sin(angle))
+            }
+        }
     }
 }

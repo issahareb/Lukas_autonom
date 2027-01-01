@@ -18,7 +18,7 @@ struct GlassBar: View {
                     item(0, t("Home", "Start"), "house.fill", "tab-home", isNew: app.tab != .chat && (app.conversations?.news ?? 0) > 0) { app.goHome() }
                     // The hosted Lukas has jobs instead of goals. Finished ones count, and goals that wait for a decision.
                     item(1, app.isHosted ? t("Jobs", "Aufträge") : t("Goals", "Ziele"), app.isHosted ? "clock.fill" : "target", "tab-goals", count: app.isHosted ? app.news : app.goals?.decisions ?? 0) { app.tab = .goals }
-                    item(2, t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2.fill", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
+                    item(2, app.showsTools ? t("Close tools", "Schließen") : t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2.fill", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
                         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.2)) { app.showsTools.toggle() }
                     }
                 }

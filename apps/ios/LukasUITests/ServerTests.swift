@@ -88,6 +88,9 @@ final class ServerTests: XCTestCase {
         }
         XCTAssertTrue(researcher.isHittableAtRest, "the server's researcher must be selectable in the app")
         keep("22a-agents")
+        open("skills", in: app)
+        XCTAssertTrue(app.webViews.buttons["Aus Erledigtem lernen"].firstMatch.waitForExistence(timeout: patience),
+                      "open the actual skills page without importing or activating anything")
         open("settings", in: app)
         for _ in 0..<8 {
             if app.buttons["leave"].isHittableAtRest { break }
@@ -127,7 +130,7 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-tools"].waitForExistence(timeout: patience))
         app.buttons["tab-tools"].tap()
         XCTAssertTrue(app.buttons["tool-" + tool].waitForExistence(timeout: patience))
-        app.buttons["tool-" + tool].tap()
+        app.buttons["tool-" + tool].tapTool(timeout: patience)
     }
 
     private func answerTheQuestions(in app: XCUIApplication) {

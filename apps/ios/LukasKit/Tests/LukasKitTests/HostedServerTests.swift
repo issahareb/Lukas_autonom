@@ -309,3 +309,37 @@ struct HostedServer {
         await #expect(throws: LukasError.unauthorized) { try await service(token).account() }
     }
 }
+
+extension HostedServer {
+    @Test func manualNumberApplication() async throws {
+        let owner = try service(try await signIn("chef@example.com").token)
+        let user = try service(try await signIn("line-\(UUID().uuidString)@example.com").token)
+        #expect(try await user.account().phoneRequests == true)
+        #expect(try await user.numberRequest() == nil)
+        let first = try await user.requestNumber(country: "DE", area: "0201")
+        #expect(first.status == .pending && !first.canApply && first.account == nil)
+        await #expect(throws: LukasError.self) { try await user.pendingNumbers() }
+        try await user.cancelNumberRequest(first.id)
+        #expect(try await user.numberRequest()?.status == .cancelled)
+        let second = try await user.requestNumber(country: "DE", area: "")
+        let pending = try await owner.pendingNumbers()
+        #expect(pending.contains { $0.id == second.id && $0.account != nil })
+        try await owner.resolveNumber(second.id, verifiedNumber: nil)
+        #expect(try await user.numberRequest()?.status == .declined)
+        let third = try await user.requestNumber(country: "US", area: "202")
+        try await owner.resolveNumber(third.id, verifiedNumber: "+12025550187")
+        let assigned = try await user.numberRequest()
+        #expect(assigned?.number == "+12025550187" && assigned?.status == .assigned)
+        _ = try await user.deleteAccount(appleCode: nil)
+    }
+}
+
+@Suite struct NumberStatusTests {
+    @Test func reapplicationRequiresATerminalUnassignedRequest() throws {
+        for status in ["pending", "cancelled", "declined", "assigned"] {
+            let data = Data(#"{"id":"00000000-0000-4000-8000-000000000001","status":"\#(status)","country":"DE","area":""}"#.utf8)
+            let item = try JSONDecoder().decode(LukasCloud.NumberRequest.self, from: data)
+            #expect(item.canApply == (status == "cancelled" || status == "declined"))
+        }
+    }
+}

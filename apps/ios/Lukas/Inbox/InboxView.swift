@@ -8,6 +8,10 @@ struct InboxView: View {
     @Environment(AppState.self) private var app
     @State private var showsPast = false
     @State private var report: Notice?
+    @State private var review: Approval?
+    @State private var acting = false
+    @State private var result: String?
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
@@ -22,6 +26,78 @@ struct InboxView: View {
                     }
                 }
         }
+        .task(id: noticeID) {
+            guard let tap = app.approvalTap, noticeID == tap.id, !acting else { return }
+            await handle(tap)
+        }
+        .sheet(item: $review) { request in
+            NavigationStack {
+                ScrollView {
+                    ApprovalCard(approval: request, isBusy: acting, decide: { choice in
+                        guard let ref = request.notificationRef else { return }
+                        review = nil
+                        await submit(request, choice, ref)
+                    }, onceOnly: true).padding()
+                }
+                .navigationTitle(t("Approval #", "Freigabe #") + String(request.id))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) {
+                    Button(t("Close", "Schließen")) { review = nil }
+                } }
+            }
+        }
+        .alert(t("Approval", "Freigabe"), isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+            Button("OK") { result = nil }
+        } message: { Text(result ?? "") }
+    }
+
+    private var noticeID: UUID? {
+        guard phase == .active, app.tab == .inbox, !app.isLocked, !app.isSignedOut,
+              app.reminds, !app.isHosted, !app.isDemo, !acting else { return nil }
+        return app.approvalTap?.id
+    }
+    private var unavailable: String {
+        t("No decision saved. Check the current request in your inbox.",
+          "Keine Entscheidung gespeichert. Prüfe den aktuellen Stand im Posteingang.")
+    }
+
+    private func handle(_ tap: ApprovalTap) async {
+        guard let service = app.service as? HTTPLukas else { return }
+        showsPast = false
+        review = nil
+        report = nil
+        result = nil
+        let requests = try? await service.approvals(conversation: nil)
+        guard !Task.isCancelled, noticeID == tap.id, app.service === service else { return }
+        guard tap.deadline > .now, let request = requests?.first(where: { $0.matchesNotice(tap.reference) }) else {
+            app.approvalTap = nil
+            result = unavailable
+            return
+        }
+        // Consume once before any authentication prompt or network write.
+        app.approvalTap = nil
+        guard let decision = tap.decision, decision == .deny || !request.needsNoticeReview else {
+            review = request
+            return
+        }
+        // The view task ends when the pending tap is cleared.
+        Task { await submit(request, decision, tap.reference) }
+    }
+
+    private func submit(_ request: Approval, _ decision: ApprovalDecision, _ reference: String) async {
+        guard !acting, !app.isLocked, !app.isSignedOut, !app.isHosted, app.reminds,
+              app.tab == .inbox, let service = app.service as? HTTPLukas else { return }
+        acting = true
+        defer { acting = false }
+        do {
+            _ = try await service.decideFromNotice(request, decision, reference: reference)
+            guard app.service === service else { return }
+            result = decision == .deny ? t("Request declined.", "Anfrage abgelehnt.")
+                                       : t("Approved once.", "Einmal genehmigt.")
+        } catch {
+            if app.service === service { result = unavailable }
+        }
+        await app.refresh()
     }
 
     private func list(_ inbox: InboxModel) -> some View {

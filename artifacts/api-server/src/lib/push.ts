@@ -6,10 +6,12 @@
  * Apple takes notifications only from whoever holds the key of the app. That is the hosted service
  * (services/cloud/src/push.ts), and it passes them on for every other Lukas. What it learns is a
  * ticket, the kind ("a decision waits"), a number for the icon and the number of a conversation.
- * Never a text, a name or an address: the words on the lock screen come from there and say nothing.
+ * For decisions, only a fixed action type and an opaque request reference. Never arguments or recipients.
  *
  * Nothing leaves this server until somebody switches the notifications on in the app.
  */
+import { approvalNotice } from "./approval-notice";
+import { WALLET_TENANT } from "./wallet-scope";
 import { pool } from "@workspace/db";
 import { APPROVAL_REVISION } from "./approval-revision";
 import { logger } from "./logger";
@@ -30,12 +32,15 @@ function relay(): string | null {
 }
 
 /** The newest that waits. `grace`: only what has waited for a moment. */
-async function newest(grace: string): Promise<{ approval: number; notice: number }> {
+async function newest(grace: string): Promise<{ approval: number; notice: number; reference?: string }> {
   const [{ rows: [approval] }, { rows: notices }] = await Promise.all([
-    pool.query<{ id: number }>("SELECT coalesce(max(id),0)::int AS id FROM lukas_approvals WHERE status='pending' AND policy_revision=$1 AND expires_at>now() AND created_at<now()-$2::interval", [APPROVAL_REVISION, grace]),
+    pool.query<Parameters<typeof approvalNotice>[0]>(`SELECT id, tool, tenant_id AS "tenantId",
+      arguments_hash AS "argumentsHash", created_at AS "createdAt", policy_revision AS "policyRevision"
+      FROM lukas_approvals WHERE tenant_id=$3 AND status='pending' AND policy_revision=$1
+      AND expires_at>now() AND created_at<now()-$2::interval ORDER BY id DESC LIMIT 1`, [APPROVAL_REVISION, grace, WALLET_TENANT]),
     pool.query<{ id: number; betreff: string; text: string }>("SELECT id, betreff, text FROM lukas_meldungen WHERE status='offen' AND created_at<=now()-$1::interval ORDER BY id DESC LIMIT 200", [grace]),
   ]);
-  return { approval: approval!.id, notice: notices.find(notice => !isQuietReport(notice))?.id ?? 0 };
+  return { approval: approval?.id ?? 0, reference: approval && approvalNotice(approval), notice: notices.find(notice => !isQuietReport(notice))?.id ?? 0 };
 }
 
 /** A phone starts with what comes from now on. The oldest goes when there are too many. */
@@ -58,7 +63,7 @@ export async function followAnswer(ticket: string, conversation: number): Promis
   return !!rowCount;
 }
 
-async function ring(ticket: string, kind: Kind, more: { badge?: number; conversation?: number }, send: typeof fetch): Promise<void> {
+async function ring(ticket: string, kind: Kind, more: { badge?: number; conversation?: number; reference?: string }, send: typeof fetch): Promise<void> {
   const address = relay();
   if (!address) return;
   try {
@@ -84,9 +89,23 @@ export async function lookForPhones(send: typeof fetch = fetch): Promise<void> {
   const now = await newest(GRACE), late = phones.filter(phone => phone.approval < now.approval || phone.notice < now.notice);
   if (!late.length) return;
   const { gesamt } = await pending(), badge = gesamt.freigaben + gesamt.meldungen;
+  // A single card must never stand in for several decisions. Claim at most
+  // five per phone per tick, leaving the rest for the next pass.
   for (const phone of late) {
-    const { rowCount } = await pool.query("UPDATE lukas_push_devices SET approval_id=greatest(approval_id,$2), notice_id=greatest(notice_id,$3) WHERE ticket=$1 AND (approval_id<$2 OR notice_id<$3)", [phone.ticket, now.approval, now.notice]);
-    if (rowCount) await ring(phone.ticket, phone.approval < now.approval ? "decision" : "news", { badge }, send);
+    const batch = phone.approval >= now.approval ? [] : phone.approval + 1 === now.approval
+      ? [{ id: now.approval, reference: now.reference }]
+      : (await pool.query<Parameters<typeof approvalNotice>[0]>(`SELECT id, tool, tenant_id AS "tenantId",
+          arguments_hash AS "argumentsHash", created_at AS "createdAt", policy_revision AS "policyRevision"
+          FROM lukas_approvals WHERE tenant_id=$1 AND status='pending' AND policy_revision=$2
+          AND expires_at>now() AND created_at<now()-$3::interval AND id>$4 AND id<=$5
+          ORDER BY id LIMIT 5`, [WALLET_TENANT, APPROVAL_REVISION, GRACE, phone.approval, now.approval]))
+          .rows.map(row => ({ id: row.id, reference: approvalNotice(row) }));
+    const last = batch.at(-1)?.id ?? phone.approval;
+    const { rowCount } = await pool.query(`UPDATE lukas_push_devices SET approval_id=$2, notice_id=greatest(notice_id,$3)
+      WHERE ticket=$1 AND approval_id=$4 AND (approval_id<$2 OR notice_id<$3)`, [phone.ticket, last, now.notice, phone.approval]);
+    if (!rowCount) continue;
+    if (!batch.length) await ring(phone.ticket, "news", { badge }, send);
+    for (const { reference } of batch) await ring(phone.ticket, "decision", { badge, reference }, send);
   }
 }
 

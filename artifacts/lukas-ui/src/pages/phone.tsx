@@ -378,7 +378,7 @@ function Setup({ onChange }: { onChange: () => void }) {
       {steps.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
           {steps.map((s) => (
-            <li key={s}>· {s}</li>
+            <li className="list-disc list-inside" key={s}>{s}</li>
           ))}
         </ul>
       )}
@@ -568,7 +568,7 @@ export default function PhoneForAgent() {
           <TabsTrigger value="aufnahmen" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Recordings")} <span className="text-[10px] opacity-60">{recordings.length}</span></TabsTrigger>
           <TabsTrigger value="rueckrufe" className="min-h-11 rounded-xl px-1 text-xs sm:text-sm">{t("Callbacks")}</TabsTrigger>
         </TabsList>
-        {continuous.length > 0 && area !== "anrufe" && <button onClick={() => change("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{continuous.length === 1 ? t("{v1} · Call in progress", { v1: nameFor(continuous[0]) }) : t("{v1} calls in progress", { v1: continuous.length })}</span><span className="shrink-0">{t("Go to call →")}</span></button>}
+        {continuous.length > 0 && area !== "anrufe" && <button onClick={() => change("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{continuous.length === 1 ? t("{v1} · Call in progress", { v1: nameFor(continuous[0]) }) : t("{v1} calls in progress", { v1: continuous.length })}</span><span className="shrink-0">{t("Go to call")} <ChevronRight className="inline-block align-middle" size={15} aria-hidden="true" /></span></button>}
         {area !== "rueckrufe" && <label className="flex h-11 items-center gap-2 rounded-xl bg-secondary/60 px-3 text-muted-foreground">
           <Search className="size-4 shrink-0" /><input aria-label={t("Search contacts or calls")} type="search" value={search} onChange={e => { setSearch(e.target.value); setVisible(8); }} placeholder={area === "kontakte" ? t("Search by name or number") : t("Search for a contact")} className="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
         </label>}

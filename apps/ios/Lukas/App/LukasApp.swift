@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import AVFoundation
 import LukasKit
 import SwiftUI
 import UserNotifications
@@ -14,15 +15,34 @@ struct LukasApp: App {
         let probe = StartupProbe.shared
         app = AppState.shared
         probe.mark(.stateReady)
+        ScreenQuestion.removeExpiredData()
         UNUserNotificationCenter.current().delegate = NotificationTaps.shared
+        Reminders.registerActions()
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
+                .onChange(of: WidgetStatus.Counts.visible(in: app), initial: true) { _, counts in
+                    WidgetStatus.publish(counts)
+                }
                 .onAppear { StartupProbe.shared.start() }
                 .tint(.glowText)
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+                    AnswerReader.shared.stop()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { event in
+                    if (event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                        AnswerReader.shared.stop()
+                    }
+                }
+                .task(id: phase == .active ? app.colour : nil) {
+                    guard phase == .active else { return }
+                    do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    await app.syncIcon()
+                }
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
@@ -30,7 +50,11 @@ struct LukasApp: App {
             case .active:
                 app.chat?.resume()
                 Push.begin()
-                Task { await app.unlockOnReturn(); await app.refresh() }
+                Task {
+                    await app.unlockOnReturn()
+                    await app.refresh()
+                    WidgetStatus.publish(WidgetStatus.Counts.visible(in: app))
+                }
             case .background:
                 StartupProbe.shared.stop()
                 app.lockIfNeeded()
@@ -92,6 +116,7 @@ struct Pages: View {
     @State private var visited: [AppState.Tab] = [.chat]
 
     var body: some View {
+        @Bindable var app = app
         GeometryReader { space in
             let width = space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing
             ZStack {
@@ -100,24 +125,20 @@ struct Pages: View {
                     page(tab)
                         // Two tools share one place. There the new one comes up over the old one.
                         .offset(x: still ? 0 : away * width).opacity(isOpen || (away != 0 && !still) ? 1 : 0)
-                        .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats)
+                        .allowsHitTesting(isOpen && !app.showsTools)
+                        .accessibilityHidden(!isOpen || app.showsChats || app.showsTools)
                 }
             }
             .modifier(BesideChats(width: width))
         }
-        .overlay {
-            if app.showsTools {
-                Color.paper.opacity(0.55).ignoresSafeArea().contentShape(.rect).onTapGesture { closeTools() }
-                    .transition(.opacity).accessibilityLabel(t("Close the tools", "Werkzeuge schließen")).accessibilityAddTraits(.isButton)
-            }
-        }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 10) {
-                if app.showsTools { ToolMenu().transition(still ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity)) }
-                GlassBar()
+            if !app.showsTools {
+                GlassBar().padding(.bottom, 2).accessibilityHidden(app.showsChats)
             }
-            .padding(.bottom, 2).accessibilityHidden(app.showsChats)
         }
+        // Keep the tool grid in its own presentation. A bar and a menu in the
+        // same overlay can share a hit region even though they look separate.
+        .sheet(isPresented: $app.showsTools) { ToolMenu() }
         .overlay { ChatSidebar() }
         .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }
         .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
@@ -127,7 +148,6 @@ struct Pages: View {
             if !visited.contains(tab) { visited.append(tab) }
             Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
         }
-        .animation(.smooth(duration: 0.3), value: app.showsTools)
         // Where he works and what is new: often while somebody looks at the list or he works, else now and then.
         .task(id: Watch(isActive: phase == .active, isOpen: app.showsChats)) {
             guard phase == .active else { return }
@@ -140,7 +160,6 @@ struct Pages: View {
     }
 
     private struct Watch: Equatable { let isActive: Bool; let isOpen: Bool }
-    private func closeTools() { withAnimation(.smooth(duration: 0.25)) { app.showsTools = false } }
 
     @ViewBuilder private func page(_ tab: AppState.Tab) -> some View {
         switch tab {
@@ -148,6 +167,18 @@ struct Pages: View {
         case .goals: if app.isHosted { MemoryView(part: .jobs) } else { GoalsView() }
         case .inbox: InboxView()
         case .memory: MemoryView(part: .facts)
+        case .skills:
+            // Reopen with fresh skills after edits in the account screen. Never retain
+            // another account's list or a review dialog behind the chat.
+            if (app.tab == .skills || shown == .skills), let cloud = app.cloud,
+               let account = app.account, !account.isLoose {
+                NavigationStack {
+                    LearnedSkills(cloud: cloud)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .floatingBottom {}
+                }
+                .id(account.id)
+            }
         case .lukas: HomeView()
         case .settings: SettingsView()
         case .web: ServerPage()
@@ -196,5 +227,18 @@ struct LockView: View {
                 }
             }
         }
+    }
+}
+
+private extension WidgetStatus.Counts {
+    @MainActor static func visible(in app: AppState) -> Self? {
+        guard app.service != nil, !app.isDemo, !app.isSignedOut, !app.isLocked,
+              !app.locksWithFaceID else { return nil }
+        return Self(
+            working: app.chat?.isBusy == true || app.conversations?.isWorking == true,
+            unread: app.conversations?.news ?? 0,
+            approvals: app.isHosted ? 0 : app.inbox?.openApprovals.count ?? 0,
+            updates: app.isHosted ? app.news : max(0, app.waiting - (app.inbox?.openApprovals.count ?? 0))
+        )
     }
 }

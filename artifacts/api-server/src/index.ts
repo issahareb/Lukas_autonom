@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./lib/modules";
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { secretStatus, SECRET_FILE } from "./lib/secrets";
+import { startContextIndex } from "./lib/context-backfill";
 import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
@@ -89,7 +91,7 @@ if (!isolatedWorker) await Promise.race([
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 // Visitor chat: load the operator's published facts in the background, then every 15 minutes.
-if (!isolatedWorker) startPublicSources();
+if (!isolatedWorker && moduleEnabled("publicChat")) startPublicSources();
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
 startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork, frontier: decideFrontier });
 let sweepingActions = false;
@@ -149,7 +151,7 @@ const server = app.listen(bind, (err) => {
       : localizedCopy.serverLukasApiTokenMissingPrivate);
   }
 
-  if (!isolatedWorker && process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
+  if (!isolatedWorker && moduleEnabled("browser") && process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
     void import("./lib/browser-service").then(async ({ browserServiceCall }) => {
       const result = await browserServiceCall<{ ok: boolean; status?: number }>("render", { url: "https://example.com", scrolls: 0 });
       logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser connection without VPS checked");
@@ -160,17 +162,17 @@ const server = app.listen(bind, (err) => {
 
   // Resolve the configured owner without logging phone numbers or private content.
   // This only reads configuration, contact metadata and one repository file.
-  if (!isolatedWorker) void inspectPhoneOwnerContact().then(async owner => {
+  if (!isolatedWorker && moduleEnabled("phone")) void inspectPhoneOwnerContact().then(async owner => {
     if (owner.enabled) logger.info({ ...owner, code: await inspectPhoneCodeAccess() }, "Telephone owner access checked");
   }).catch(() => logger.warn("Phone owner access could not be checked"));
 
   // One setup pass per startup; no calls and no autonomous work.
-  if (!isolatedWorker) void configurePhoneAudioOnce().then(report => {
+  if (!isolatedWorker && moduleEnabled("phone")) void configurePhoneAudioOnce().then(report => {
     if (report.enabled) logger.info(report, "Telephone Audio Quality: Setup tested");
   }).catch(() => logger.warn("Phone audio quality could not be set up"));
 
   // One read-only provider check per startup; never log keys or the signed XML.
-  if (!isolatedWorker && isTelnyx()) {
+  if (!isolatedWorker && moduleEnabled("phone") && isTelnyx()) {
     void Promise.resolve().then(() => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
       return telnyxStatus();
@@ -178,7 +180,7 @@ const server = app.listen(bind, (err) => {
       .catch(err => logger.warn({ grund: err instanceof Error ? err.message : localizedCopy.grundServerConfigurationIncomplete }, "Telnyx-Status"));
   }
 
-  if (!isolatedWorker && (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true")) {
+  if (!isolatedWorker && moduleEnabled("phone") && (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true")) {
     void (async () => {
       const options = { publicBaseUrl: process.env.LUKAS_PUBLIC_URL };
       const repair = await repairPhoneWebhookOnce(options);
@@ -190,7 +192,7 @@ const server = app.listen(bind, (err) => {
     })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
-  if (!isolatedWorker && !["disabled", "railway"].includes(process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() ?? "") &&
+  if (!isolatedWorker && moduleEnabled("sandbox") && !["disabled", "railway"].includes(process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() ?? "") &&
       process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
     // Fixed operational helper: uses existing SSH credentials without exposing them.
     execFile(process.execPath, [join(__dirname, "../scripts/pause-vps-background.mjs")],
@@ -208,21 +210,22 @@ const server = app.listen(bind, (err) => {
    * work runs in an instance with LUKAS-ROLLE = worker.
    */
   if (!isolatedWorker && backgroundHere()) {
-    void development.start().catch(() => logger.warn("Development workspace unavailable"));
+    if (moduleEnabled("development")) void development.start().catch(() => logger.warn("Development workspace unavailable"));
     startUsageArchive();
     startLogRetention();
-    startCallbacks();
-    startMoltbookWorker();
+    if (moduleEnabled("phone")) startCallbacks();
+    if (moduleEnabled("social")) startMoltbookWorker();
     startAutonomy();
-    startSelfRepair();
+    if (moduleEnabled("development")) startSelfRepair();
+    startContextIndex();
     startConsolidationWorker();
-    startSandboxCleanup();
+    if (moduleEnabled("sandbox")) startSandboxCleanup();
     startSchedule();
     startGoalRuns();
     startAlerts();
-    startPush();
+    if (moduleEnabled("push")) startPush();
     startDailyReport();
-    startAdWatch();
+    if (moduleEnabled("campaigns")) startAdWatch();
   } else {
     logger.info({ rolle: lukasRole() }, "Role web: no background work in this instance");
   }
@@ -231,7 +234,7 @@ const server = app.listen(bind, (err) => {
    * Only now that the clocks are running is it known what to stop at the shutdown. Railway sends a
    * SIGTERM every deployment — without this, it cuts off in the middle of a response.
    */
-  const stopMonitor = isolatedWorker ? () => {} : startPhoneMonitor(server);
+  const stopMonitor = isolatedWorker || !moduleEnabled("phone") ? () => {} : startPhoneMonitor(server);
   installShutdownHandlers(server, () => {
     const developmentStopped = development.stop();
     clearInterval(actionRecovery);

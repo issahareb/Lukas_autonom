@@ -80,6 +80,7 @@ public final class LukasCloud: Sendable {
         /// A plan for some days from an invitation.
         public var invited: Bool?
         /// May invite others.
+        public var phoneRequests: Bool?
         public var owner: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
@@ -210,13 +211,23 @@ public final class LukasCloud: Sendable {
         }
     }
     /// Something Lukas remembers about the person.
-    public struct Fact: Decodable, Equatable, Identifiable, Sendable { public var id: Int; public var text: String; public var createdAt: Date }
+    public struct Fact: Decodable, Equatable, Identifiable, Sendable {
+        public var id: Int
+        public var text: String
+        public var createdAt: Date
+        public var contextSpace: String?
+        public var goalRefs: [Int]?
+    }
 
     private let line: ServerLine
+    public let workspace: WorkspaceAPI
+    private let costOverview = ConcurrentRead<Outcomes>()
     public var address: ServerAddress { line.address }
 
     public init(address: ServerAddress, token: String? = nil, language: String) {
-        line = ServerLine(address: address, code: token, language: language)
+        let connection = ServerLine(address: address, code: token, language: language)
+        line = connection
+        workspace = WorkspaceAPI(line: connection)
     }
 
     // MARK: Without an account
@@ -346,6 +357,41 @@ public final class LukasCloud: Sendable {
         }
     }
 
+    // MARK: A dedicated number for Lukas
+
+    public struct NumberRequest: Decodable, Identifiable, Equatable, Sendable {
+        public enum Status: String, Decodable, Sendable { case pending, assigned, declined, cancelled }
+        public let id: UUID
+        public let country: String
+        public let area: String
+        public let status: Status
+        public let number: String?
+        public let account: UUID?
+        public var canApply: Bool { status == .declined || status == .cancelled }
+    }
+
+    public func numberRequest() async throws -> NumberRequest? {
+        struct Answer: Decodable { let request: NumberRequest? }
+        let answer: Answer = try await line.get("/cloud/phone-request")
+        return answer.request
+    }
+
+    public func requestNumber(country: String, area: String) async throws -> NumberRequest {
+        try ServerLine.decoded(NumberRequest.self, await line.call("POST", "/cloud/phone-request", body: ["country": country, "area": area]))
+    }
+
+    public func cancelNumberRequest(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", "/cloud/phone-request/\(id.uuidString.lowercased())")
+    }
+
+    public func pendingNumbers() async throws -> [NumberRequest] { try await line.get("/cloud/phone-review") }
+
+    public func resolveNumber(_ id: UUID, verifiedNumber: String?) async throws {
+        var body: [String: Any] = ["status": "declined"]
+        if let verifiedNumber { body = ["status": "assigned", "number": verifiedNumber, "verified": true] }
+        _ = try await line.call("PUT", "/cloud/phone-review/\(id.uuidString.lowercased())", body: body)
+    }
+
     // MARK: Invitations, only for the owner
 
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
@@ -378,6 +424,12 @@ public final class LukasCloud: Sendable {
     // MARK: What he remembers
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
+    public func memoryPage(before: Int? = nil, limit: Int = 100, space: String? = nil) async throws -> [Fact] {
+        var query = ["limit": String(max(1, min(200, limit)))]
+        if let before { query["before"] = String(before) }
+        if let space { query["space"] = space }
+        return try await line.get("/cloud/facts", query: query)
+    }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
     public struct Execution: Decodable, Sendable {
@@ -482,12 +534,27 @@ extension LukasCloud {
     public struct Outcomes: Decodable, Sendable {
         public struct Pool: Decodable, Sendable {
             public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
+            public let serviceBoundEUR: Double?, serviceRate: Double?, unfundedEUR: Double?
+            public let riskReductionEUR: Double?, prelaunchLeftEUR: Double?, legacyBlocked: Bool?
+            public let waitingForBuyer: Bool?, automatic: Bool?, activated: Bool?
+            public let conflicts: Int?, meterGaps: Int?, expectedExits: Int?
+            public let paidMonths: Double?, bookedPerPaidMonthEUR: Double?
+            public let riskEUR: Double?, priorOpenEUR: Double?, overTargetEUR: Double?
+            public let initialRate: Double?, bookedEUR: Double?, estimatedEUR: Double?
+            public let targetEUR: Double?, spendableEUR: Double?, bufferEUR: Double?, overSpendableEUR: Double?, rateUSDPerEUR: Double?
         }
         public struct Cohort: Decodable, Sendable {
             public let accounts: Int, n1: Int, d1: Int, n7: Int, d7: Int, n30: Int, d30: Int
             public let eligible: Int, converted: Int
         }
+        public struct Cost: Decodable, Sendable, Identifiable {
+            public let activity: String, bucket: String
+            public let booked: Double, estimated: Double, pending: Double
+            public let fresh: Double, cached: Double, output: Double
+            public var id: String { activity + "/" + bucket }
+        }
         public let cohort: Cohort, pool: Pool
+        public let costs: [Cost]?
     }
     private var community: String { "/cloud/learned/" }
     public func referrals() async throws -> Referral { try await line.get(community + "recommend") }
@@ -510,5 +577,111 @@ extension LukasCloud {
     public func review(_ id: UUID, action: String) async throws {
         _ = try await line.call("POST", community + "owner/review/" + id.uuidString, body: ["action":action])
     }
-    public func outcomes() async throws -> Outcomes { try await line.get(community + "owner/outcomes") }
+    public func outcomes() async throws -> Outcomes {
+        let path = community + "owner/outcomes"
+        return try await costOverview.read { [line] in try await line.get(path) }
+    }
+}
+
+extension LukasCloud {
+    public struct DeskItem: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let title: String
+        public let conversation: Int?
+        public let excerpt: String?
+        public let pinned: Bool?
+        public let archived: Bool?
+    }
+    public struct DeskLine: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let role: String
+        public let content: String
+    }
+    public func context(conversation: Int, hit: Int) async throws -> [DeskLine] {
+        try ServerLine.decoded([DeskLine].self, await line.call("POST", "/cloud/desk/context",
+            body: ["conversation":conversation, "hit":hit]))
+    }
+    public struct ProjectBook: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public var title: String
+        public var instructions: String
+        public var sources: String
+        public let revision: Int
+        public let history: [String]
+        public init() { id = 0; title = ""; instructions = ""; sources = ""; revision = 0; history = [] }
+    }
+    public struct DeskReply: Decodable, Sendable {
+        public let answer: String
+        public let book: ProjectBook?
+    }
+    private struct Selected: Decodable { let id: Int }
+    public func find(_ mode: String, query: String, before: Int) async throws -> [DeskItem] {
+        try ServerLine.decoded([DeskItem].self, await line.call("POST", "/cloud/desk/find", body: ["mode":mode,"query":query,"before":before]))
+    }
+    public func libraryFiles(query: String, before: Int) async throws -> [ChatFile] {
+        try ServerLine.decoded([ChatFile].self, await line.call("POST", "/cloud/desk/find", body: ["mode":"files","query":query,"before":before]))
+    }
+    @discardableResult public func organize(_ id: Int, _ op: String, value: String = "", through: Int = 0) async throws -> Int {
+        let path = "/cloud/desk/" + (op == "unlock" ? "unlock" : "organize")
+        let data = try await line.call("POST", path, body: ["id":id, "op":op, "through":through, (op == "rename" ? "title" : "pass"):value])
+        return try ServerLine.decoded(Selected.self, data).id
+    }
+    public func books() async throws -> [DeskItem] { try await line.get("/cloud/desk/books") }
+    public func book(_ id: Int) async throws -> ProjectBook {
+        try ServerLine.decoded(ProjectBook.self, await line.call("POST","/cloud/desk/book",body:["id":id,"op":"read"]))
+    }
+    public func saveBook(_ b: ProjectBook) async throws -> ProjectBook {
+        try ServerLine.decoded(ProjectBook.self, await line.call("POST","/cloud/desk/book",body:["op":"save","id":b.id,"revision":b.revision,"title":b.title,"instructions":b.instructions,"sources":b.sources]))
+    }
+    public func deleteBook(_ b: ProjectBook) async throws {
+        _ = try await line.call("POST","/cloud/desk/book",body:["op":"remove","id":b.id,"revision":b.revision])
+    }
+    public func deskQuestion(mode: String, text: String, book: ProjectBook, history: [String]) async throws -> DeskReply {
+        try ServerLine.decoded(DeskReply.self, await line.call("POST","/cloud/desk/ask",body:["id":book.id,"revision":book.revision,"text":text,"mode":mode,"history":Array(history.suffix(12))]))
+    }
+}
+
+#if os(iOS)
+extension LukasCloud {
+    /// Use the same authenticated transport and redirect policy as the rest of the app.
+    public func videoSocket(screen: Bool) throws -> URLSessionWebSocketTask {
+        var request = line.request("GET", "/cloud/video")
+        guard let url = request.url, url.scheme == "https",
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw URLError(.secureConnectionFailed)
+        }
+        parts.scheme = "wss"
+        guard let endpoint = parts.url else { throw URLError(.badURL) }
+        request.url = endpoint
+        request.setValue(screen ? "screen" : "camera", forHTTPHeaderField: "X-Lukas-Source")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return line.transport.liveSocket(request)
+    }
+}
+#endif
+
+extension LukasCloud {
+    public struct ImageEditOffer: Decodable, Sendable {
+        public let own: Bool
+        public let model: String
+        public let reserveMicros: Int
+    }
+    public func imageEditOffer() async throws -> ImageEditOffer {
+        try await line.get("/cloud/image-edit")
+    }
+    public func editArea(image: Data, mask: Data, prompt: String, requestID: UUID, approved: ImageEditOffer) async throws -> Data {
+        var request = line.request("POST","/cloud/image-edit")
+        guard request.url?.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        request.timeoutInterval = 120
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        let body: [String:Any] = ["approved":true, "own":approved.own, "model":approved.model,
+            "reserveMicros":approved.reserveMicros, "requestID":requestID.uuidString,
+            "image":image.base64EncodedString(), "mask":mask.base64EncodedString(), "prompt":prompt]
+        request.httpBody = try JSONSerialization.data(withJSONObject:body)
+        let (head,data) = try await line.transport.load(request,limit:6_000_000)
+        try ServerLine.check(head,data)
+        guard head.mimeType == "image/png" else { throw URLError(.cannotDecodeContentData) }
+        return data
+    }
 }

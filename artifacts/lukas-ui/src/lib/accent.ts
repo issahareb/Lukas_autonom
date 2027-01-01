@@ -6,6 +6,7 @@
  * on black glass, and links stay readable on light and dark. The app does the same sums
  * (apps/ios/LukasKit Accent.swift); accent-cases.json holds both to the same results.
  */
+export const LIME = "#c8f04a";
 export const ICE = "#a9c4ff";
 
 export type Accent = {
@@ -13,7 +14,7 @@ export type Accent = {
   darkSoft: string; darkText: string; darkStage: string; darkStageBright: string; darkStageDeep: string;
 };
 
-/** Drawn by hand, so whoever never chose a colour sees no difference. */
+/** Preserve the original hand-drawn blue palette when selected. */
 const ice: Accent = {
   glow: ICE, soft: "#eaf0ff", text: "#3a5bc7", stage: "#d6e2ff", stageBright: "#f4f7ff", stageDeep: "#b9ceff",
   darkSoft: "#232a3b", darkText: "#b4cbff", darkStage: "#222a3e", darkStageBright: "#3a4766", darkStageDeep: "#171c2a",
@@ -62,7 +63,7 @@ export function contrast(a: string, b: string): number {
 export const isColour = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
 export function accentOf(value: unknown): Accent {
-  const hex = isColour(value) ? value.toLowerCase() : ICE;
+  const hex = isColour(value) ? value.toLowerCase() : LIME;
   if (hex === ICE) return ice;
   const [lightness, chroma, hue] = seen(hex);
   const eyes = Math.min(0.95, Math.max(0.76, lightness));
@@ -79,13 +80,13 @@ export function accentOf(value: unknown): Accent {
 }
 
 const PLACE = "lukas_farbe";
-export const savedAccent = () => { const own = localStorage.getItem(PLACE); return isColour(own) ? own.toLowerCase() : ICE; };
+export const savedAccent = () => { const own = localStorage.getItem(PLACE); return isColour(own) ? own.toLowerCase() : LIME; };
 
 /** Colours the page. The browser remembers it, so the next visit starts in the right colour. */
 export function applyAccent(value: unknown): void {
-  const hex = isColour(value) ? value.toLowerCase() : ICE;
+  const hex = isColour(value) ? value.toLowerCase() : LIME;
   let sheet = document.getElementById("lukas-accent");
-  if (hex === ICE) { localStorage.removeItem(PLACE); sheet?.remove(); return; }
+  if (hex === LIME) { localStorage.removeItem(PLACE); sheet?.remove(); return; }
   localStorage.setItem(PLACE, hex);
   if (!sheet) { sheet = document.createElement("style"); sheet.id = "lukas-accent"; document.head.append(sheet); }
   const a = accentOf(hex);

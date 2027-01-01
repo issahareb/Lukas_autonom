@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { libMoltbookWorkerMessages as localizedCopy } from "../locales/de";
 import { backgroundPaused, pauseConfigured } from "./background-pause";
 /*
@@ -337,8 +338,9 @@ async function fundedMoltbookCycle(): Promise<void> {
        * (see memory-retrieval.ts). Importance 3 instead of 5 — the claim of an unknown weighs less
        * than something that Operator said.
        */
+      const content = localizedCopy.runMoltbookCycleMoltbookFundForeignSourceUnconfirmed(`${m.slice(0, 500)}`);
       await db.insert(memoriesTable).values({
-        content: localizedCopy.runMoltbookCycleMoltbookFundForeignSourceUnconfirmed(`${m.slice(0, 500)}`),
+        content, ...contextIndex(content, "moltbook"),
         category: "moltbook",
         importance: 3,
         tags: ["moltbook"],

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Draws the app icon from the logo in docs/assets/logo, for the iPhone and for the dashboard:
 //   node apps/ios/scripts/icon.mjs
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,7 @@ function drawn(logo, edge, size) {
   return cut;
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   const page = await browser.newPage();
   const paint = async (file, size, svg, ground, round = 0) => {
@@ -29,11 +29,24 @@ try {
     if (!round && picture[25] !== 2) throw Error("The picture has a transparent layer");
     writeFileSync(file, picture);
   };
-  await paint(phone + "icon.png", 1024, drawn(light, 1254, 1024), "#fff");
-  await paint(phone + "icon-dark.png", 1024, drawn(dark, 1254, 1024), "#0b0c10");
-  // iOS colours this one itself. Grey eyes stay apart from the white letter.
-  await paint(phone + "icon-tinted.png", 1024, drawn(dark, 1254, 1024).replaceAll("#4a6bff", "#a0a0a0"), "#000");
-  // Android may cut a circle out of this one, so it has more room.
-  await paint(web + "lukas-icon-v5.png", 512, drawn(light, 1400, 512), "#fff");
-  await paint(web + "lukas-favicon-v5.png", 48, drawn(light, 1010, 48), "#fff", 11);
+  // Light icons carry the accent across the tile. In dark mode it lights just the eyes.
+  // The tinted version is monochrome because iOS applies the Home Screen tint.
+  const icons = {
+    AppIcon: "#c8f04a", AppIconIce: "#a9c4ff", AppIconMint: "#a8e6c3", AppIconHoney: "#ffd27a",
+    AppIconCoral: "#ff9e8a", AppIconRose: "#ffb0d0", AppIconLilac: "#cdb4ff", AppIconWhite: "#f2f2ee",
+  };
+  const manifest = readFileSync(phone + "Contents.json");
+  for (const [name, colour] of Object.entries(icons)) {
+    const dir = at(`../Lukas/Assets.xcassets/${name}.appiconset/`);
+    mkdirSync(dir, { recursive: true });
+    if (dir !== phone) writeFileSync(dir + "Contents.json", manifest);
+    await paint(dir + "icon.png", 1024, drawn(light, 1254, 1024).replaceAll("#0000ff", "#07080c"), colour);
+    await paint(dir + "icon-dark.png", 1024, drawn(dark, 1254, 1024).replaceAll("#4a6bff", colour), "#0b0c10");
+    await paint(dir + "icon-tinted.png", 1024, drawn(dark, 1254, 1024).replaceAll("#4a6bff", "#a0a0a0"), "#000");
+  }
+  if (!process.argv.includes("--ios-only")) {
+    // Android may cut a circle out of this one, so it has more room.
+    await paint(web + "lukas-icon-v5.png", 512, drawn(light, 1400, 512), "#fff");
+    await paint(web + "lukas-favicon-v5.png", 48, drawn(light, 1010, 48), "#fff", 11);
+  }
 } finally { await browser.close(); }

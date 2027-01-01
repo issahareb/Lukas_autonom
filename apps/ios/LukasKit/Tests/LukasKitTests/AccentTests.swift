@@ -17,6 +17,20 @@ struct AccentTests {
         }
     }
 
+    @Test("Lime restores the primary icon and each preset has a distinct Home Screen icon")
+    func appIcons() {
+        let icons = Accent.Icon.allCases
+        #expect(icons.count == 8)
+        #expect(Set(icons.compactMap(\.alternateName)).count == 7)
+        #expect(Accent.Icon.matching(0xC8F04A).alternateName == nil)
+        #expect(Accent.Icon.matching(0xA9C4FF).alternateName == "AppIconIce")
+        for icon in icons {
+            #expect(Accent.Icon.matching(icon.hex) == icon)
+            #expect(Accent.Icon.matching(icon.hex ^ 1) == icon)
+        }
+        #expect(Accent.Icon.matching(0x444444) == .white)
+    }
+
     @Test("reads only colours") func reading() {
         #expect(Accent.hex("#a9c4ff") == 0xA9C4FF)
         #expect(Accent.hex("#FF9E8A") == 0xFF9E8A)
