@@ -50,9 +50,10 @@ struct SamplePicker: View {
                 }
             }
             if loading { ProgressView() }
-            if pictures.count<4 {
-                PhotosPicker(selection:$choices,maxSelectionCount:4-pictures.count,selectionBehavior:.ordered,matching:.images) {
-                    Label(t("Add photos · \(pictures.count)/4","Fotos hinzufügen · \(pictures.count)/4"),systemImage:"photo.badge.plus")
+            let count = pictures.count
+            if count<4 {
+                PhotosPicker(selection:$choices,maxSelectionCount:4-count,selectionBehavior:.ordered,matching:.images) {
+                    Label(t("Add photos · \(count)/4","Fotos hinzufügen · \(count)/4"),systemImage:"photo.badge.plus")
                 }.disabled(loading)
             }
             if failed { Text(t("One or more images could not be processed.", "Ein oder mehrere Bilder konnten nicht verarbeitet werden.")).foregroundStyle(.red) }

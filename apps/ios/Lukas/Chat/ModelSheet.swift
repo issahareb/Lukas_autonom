@@ -168,12 +168,11 @@ private struct DepthFlare: View {
     let level: ThinkingDepth
     let tap: UUID?
 
-    private var duration: Double { level == .high ? 0.58 : level == .xhigh ? 0.82 : 1.05 }
-
     var body: some View {
-        Color.clear.keyframeAnimator(initialValue: 0.0, trigger: tap) { _, progress in
+        let duration = level == .high ? 0.58 : level == .xhigh ? 0.82 : 1.05
+        return Color.clear.keyframeAnimator(initialValue: 0.0, trigger: tap) { _, progress in
             if tap != nil, progress > 0, progress < 1 {
-                lights(progress)
+                DepthLights(level: level, progress: progress)
                     .opacity(min(1, progress * 10, (1 - progress) * 5))
             }
         } keyframes: { _ in
@@ -183,8 +182,19 @@ private struct DepthFlare: View {
             }
         }
     }
+}
 
-    private func lights(_ progress: Double) -> some View {
+/// Pass values out of the keyframe closure. SwiftUI draws the view on the main actor.
+private struct DepthLights: View {
+    let level: ThinkingDepth
+    let progress: Double
+
+    nonisolated init(level: ThinkingDepth, progress: Double) {
+        self.level = level
+        self.progress = progress
+    }
+
+    var body: some View {
         let wave = level == .high ? progress : min(1, max(0, (progress - 0.14) * 1.5))
         let spin = 1 - pow(1 - progress, 2)
         return ZStack {
