@@ -89,6 +89,11 @@ struct AccountSections: View {
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
+                if let cloud = app.cloud, let maximum = account.storage.maxFile {
+                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id) } label: {
+                        Label(t("Manage files", "Dateien verwalten"), systemImage: "folder")
+                    }
+                }
             } else { ProgressView() }
         }
 
@@ -141,6 +146,10 @@ struct AccountSections: View {
                 Text(t("Files", "Dateien"))
                 Spacer()
                 Text(t("\(size(storage.used)) of \(size(storage.total))", "\(size(storage.used)) von \(size(storage.total))")).foregroundStyle(.muted).monospacedDigit()
+            }
+            if let used = storage.chatUsed, let limit = storage.chatLimit {
+                Text(t("Chat attachments included · ", "Davon Chat-Anhänge · ") + size(used) + " / " + size(limit))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: min(1, Double(storage.used) / Double(max(1, storage.total)))).accessibilityHidden(true)
         }
@@ -703,5 +712,112 @@ private struct HistoryPage: View {
             filename = (name as NSString).lastPathComponent
             document = HistoryDocument(data)
         } catch { failed = !Task.isCancelled }
+    }
+}
+
+private struct PersonalFiles: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let maximum: Int
+    @State private var files: [LukasCloud.VaultFile] = []
+    @State private var picking = false
+    @State private var removing: LukasCloud.VaultFile?
+    @State private var transfer: Task<Void, Never>?
+    @State private var progress = 0.0
+    @State private var problem: String?
+    @State private var download: URL?
+
+    var body: some View {
+        List {
+            Section {
+                Button { picking = true } label: { Label(t("Import file", "Datei importieren"), systemImage: "plus") }
+                    .disabled(transfer != nil)
+                if transfer != nil {
+                    ProgressView(value: progress)
+                    Button(t("Cancel", "Abbrechen"), role: .cancel) { transfer?.cancel() }
+                }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                if let download {
+                    ShareLink(item: download) {
+                        Label(t("Save or share", "Sichern oder teilen") + " · " + download.lastPathComponent, systemImage: "square.and.arrow.up")
+                    }
+                }
+            } footer: {
+                Text(t("Up to \(size(maximum)) per file. Choose a provider in Files. Imports stay separate from chat.",
+                       "Bis \(size(maximum)) pro Datei. Wähle den Anbieter in der Dateien-App. Importe bleiben vom Chat getrennt."))
+            }
+            group(false)
+            group(true)
+        }
+        .navigationTitle(t("My files", "Meine Dateien"))
+        .task { await reload() }
+        .refreshable { await reload() }
+        .onDisappear { transfer?.cancel(); discard() }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
+            do {
+                let url = try result.get()
+                perform {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    try await cloud.storeFile(url, maximum: maximum) { value in await update(value) }
+                }
+            } catch { problem = error.localizedDescription }
+        }
+        .confirmationDialog(t("Delete file?", "Datei löschen?"), isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { file in
+            Button(t("Delete", "Löschen"), role: .destructive) {
+                perform { try await cloud.removeVaultFile(file.id) }
+            }
+        } message: { file in Text(file.name) }
+    }
+
+    @ViewBuilder private func group(_ archived: Bool) -> some View {
+        let items = files.filter { $0.archived == archived }
+        if !items.isEmpty {
+            Section(archived ? t("Archive", "Archiv") : t("Files", "Dateien")) {
+                ForEach(items) { file in
+                    Button {
+                        perform {
+                            let url = try await cloud.retrieveFile(file) { value in await update(value) }
+                            if Task.isCancelled { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                            else { download = url }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.down.circle")
+                            Text(file.name).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(size(file.bytes)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { removing = file } label: { Label(t("Delete", "Löschen"), systemImage: "trash") }
+                    }
+                }
+            }.disabled(transfer != nil)
+        }
+    }
+
+    private func size(_ n: Int) -> String { Int64(n).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
+    private func update(_ value: Double) { progress = value }
+    private func discard() {
+        if let download { try? FileManager.default.removeItem(at: download.deletingLastPathComponent()) }
+        download = nil
+    }
+    private func reload() async {
+        do { files = try await cloud.vaultFiles() }
+        catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        guard transfer == nil else { return }
+        problem = nil
+        progress = 0
+        discard()
+        transfer = Task { @MainActor in
+            defer { transfer = nil }
+            do { try await action() }
+            catch { if !Task.isCancelled { problem = error.localizedDescription } }
+            if !Task.isCancelled { await reload(); await app.readAccount() }
+        }
     }
 }

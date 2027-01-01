@@ -34,6 +34,7 @@ public final class LukasCloud: Sendable {
             public var atOnce: Int
             public var storage: Int
             public var messageFiles: Int
+            public var maxFile: Int?
             /// Jobs that Lukas does on his own at a fixed time.
             public var jobs: Int?
             /// A computer of his own for this person.
@@ -62,7 +63,7 @@ public final class LukasCloud: Sendable {
         case confirm(email: String, ticket: String)
     }
     public struct Account: Decodable, Equatable, Sendable {
-        public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int }
+        public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int; public var maxFile: Int?; public var chatLimit: Int?; public var chatUsed: Int? }
         public struct Computer: Decodable, Equatable, Sendable { public var since: Date; public var running: Bool }
         /// Travels inside a purchase, so that Apple's messages find their way back.
         public var id: UUID
@@ -792,5 +793,85 @@ extension LukasCloud {
         try ServerLine.check(head,data)
         guard head.mimeType == "image/png" else { throw URLError(.cannotDecodeContentData) }
         return data
+    }
+}
+
+extension LukasCloud {
+    public struct VaultFile: Decodable, Identifiable, Sendable {
+        public let id: UUID
+        public let name: String
+        public let bytes: Int
+        public let archived: Bool
+    }
+    private struct UploadTicket: Decodable { let id: UUID; let partSize: Int }
+    private func vaultPath(_ id: UUID) -> String { "/cloud/vault/" + id.uuidString.lowercased() }
+
+    public func vaultFiles() async throws -> [VaultFile] { try await line.get("/cloud/vault") }
+
+    public func removeVaultFile(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", vaultPath(id))
+    }
+
+    /// The security-scoped URL stays open on the caller's side throughout the transfer.
+    public func storeFile(_ url: URL, maximum: Int, progress: @Sendable (Double) async -> Void) async throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let length = try handle.seekToEnd()
+        guard length > 0, length <= UInt64(maximum) else { throw CocoaError(.fileReadTooLarge) }
+        try handle.seek(toOffset: 0)
+        let ticket = try ServerLine.decoded(UploadTicket.self, await line.call("POST", "/cloud/vault",
+            body: ["name": url.lastPathComponent, "bytes": Int(length)]))
+        let path = vaultPath(ticket.id)
+        do {
+            guard ticket.partSize == 4 * 1024 * 1024 else { throw URLError(.badServerResponse) }
+            var offset = 0
+            while offset < Int(length) {
+                try Task.checkCancellation()
+                let size = min(ticket.partSize, Int(length) - offset)
+                guard let data = try handle.read(upToCount: size), data.count == size else { throw CocoaError(.fileReadCorruptFile) }
+                var request = line.request("PUT", path + "/" + String(offset / ticket.partSize))
+                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                request.httpBody = data
+                let (head, response) = try await line.transport.load(request, limit: 64_000)
+                try ServerLine.check(head, response)
+                offset += size
+                await progress(Double(offset) / Double(length))
+            }
+            guard try handle.seekToEnd() == length else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try await line.call("POST", path + "/complete")
+        } catch {
+            // Never delete a completed file when only the acknowledgement was lost.
+            _ = try? await Task.detached { [self] in
+                try await line.call("DELETE", path, query: ["pending": "1"])
+            }.value
+            throw error
+        }
+    }
+
+    public func retrieveFile(_ file: VaultFile, progress: @Sendable (Double) async -> Void) async throws -> URL {
+        guard !["", ".", ".."].contains(file.name), !file.name.contains("/"), !file.name.contains("\\"),
+              file.bytes > 0, file.bytes <= 2_147_483_648 else { throw URLError(.badServerResponse) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(file.name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            try Data().write(to: url, options: .withoutOverwriting)
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            let part = 4 * 1024 * 1024
+            for offset in stride(from: 0, to: file.bytes, by: part) {
+                try Task.checkCancellation()
+                let data = try await line.call("GET", vaultPath(file.id) + "/" + String(offset / part), limit: part)
+                guard data.count == min(part, file.bytes - offset) else { throw URLError(.badServerResponse) }
+                try handle.write(contentsOf: data)
+                await progress(Double(offset + data.count) / Double(file.bytes))
+            }
+            try handle.synchronize()
+            try Task.checkCancellation()
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
     }
 }

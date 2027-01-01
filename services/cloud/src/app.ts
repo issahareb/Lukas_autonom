@@ -10,6 +10,9 @@
 import { mailboxRoutes, gmailReturn } from "./mailbox";
 import { hasPersonalHistory, historyPage } from "./personal-history";
 import { chatReviews, reviewAction } from "./action-book";
+import { inTransaction } from "./db";
+import { capacity, vaultRoutes } from "./vault";
+import { chatStorage } from "./files";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -97,7 +100,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         factor: factor(plan), searches: plan.month?.searches ?? 0,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
+        atOnce: plan.turns, storage: capacity(plan).total, maxFile: capacity(plan).maxFile, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
         ...(config.ide && plan.computer && computers ? { ide: true } : {}),
       })),
     });
@@ -176,6 +179,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   mailboxRoutes(app, pool, config.secret, who, bearer, limit(30, MINUTE, "mailbox"), limit(8, 10 * MINUTE, "mail-connect"));
 
+  vaultRoutes(app, pool, config, who);
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
     if (!config.store) throw missing(req);
@@ -201,7 +205,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
       personalKnowledge: await chats.personalStatus(account),
       ...(await hasPersonalHistory(pool,account) ? { personalHistory: true } : {}),
-      mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
+      mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), ...capacity(plan), ...(capacity(plan).maxFile ? { chatLimit: plan.storage, chatUsed: await chatStorage(pool,account) } : {}) }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
       ...(owner && !config.store ? { canGrantPlans: true } : {}), ...(temporary ? { temporaryPlan: true } : {}),
       news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
   });
@@ -430,6 +434,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       actions: await list(`SELECT a.id,a.conversation_id,a.tool,a.state,a.observation,a.created_at,a.changed_at
         FROM chat_actions a JOIN conversations c ON c.id=a.conversation_id
         WHERE a.account_id=$1 AND c.account_id=$1 AND c.lock_hash IS NULL ORDER BY a.id`),
+      vault: await list("SELECT id,name,bytes,archived FROM vault_files WHERE account_id=$1 AND ready"),
       projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
       lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),
       conversations: await list(`SELECT c.id, c.title, c.created_at, c.archived, c.pinned,
@@ -630,11 +635,20 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (size > plan.messageFiles) throw tooBig();
     const types = files.map((file) => readType(file.originalname, file.mimetype, file.buffer));
     if (!files.length || types.some((type) => !type)) throw new Declined(415, say(req).files);
-    if (await usedStorage(pool, who(req)) + size > plan.storage) throw new Declined(507, say(req).storage);
-    const stored: StoredFile[] = [];
-    for (const [index, file] of files.entries()) stored.push((await pool.query<StoredFile>(
+    const stored = await inTransaction(pool, async db => {
+      const account = who(req);
+      await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[account]);
+      if (!(await db.query("SELECT id FROM conversations WHERE id=$1 AND account_id=$2 AND lock_hash IS NULL FOR SHARE",[id,account])).rowCount) throw missing(req);
+      const current = (await planOf(db,account,config.grants)).plan;
+      if (size > current.messageFiles) throw tooBig();
+      if (await chatStorage(db,account) + size > current.storage ||
+          await usedStorage(db,account) + size > capacity(current).total) throw new Declined(507, say(req).storage);
+      const result: StoredFile[] = [];
+      for (const [index, file] of files.entries()) result.push((await db.query<StoredFile>(
       "INSERT INTO files(conversation_id,filename,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5) RETURNING id,message_id,filename,mime_type,size_bytes,created_at",
       [id, file.originalname, types[index], file.size, file.buffer])).rows[0]);
+      return result;
+    });
     res.status(201).json(stored.map(describe));
   });
 

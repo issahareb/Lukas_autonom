@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { phoneSchema } from "./phone-requests";
+import { vaultSchema } from "./vault-storage";
 import pg from "pg";
 import { actionSchema } from "./action-book";
 import { workspaceSchema } from "./workspace/schema";
@@ -256,6 +257,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       await client.query("SELECT pg_advisory_xact_lock(726513901)");
       await client.query(SCHEMA);
       await client.query(actionSchema);
+      await client.query(vaultSchema);
       await client.query(phoneSchema);
       pooling();
       computerCap();

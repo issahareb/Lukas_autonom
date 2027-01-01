@@ -48,9 +48,10 @@ import { pooling } from "./portfolio";
 import { inTransaction } from "./db";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
-import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
+import { allowances, objectStore } from "./vault-storage";
+import { usedStorage, chatStorage, handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
-import { announce, ASKS_BELOW, charge, countSponsoredSearch, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
+import { planOf, announce, ASKS_BELOW, charge, countSponsoredSearch, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
 import type { PersonalKnowledge } from "./personal-link";
 import { recall, recallBudget } from "./memory";
@@ -288,7 +289,7 @@ export class Chats {
     const memoryContext = { saving, free, hard, background: !!job, history: estimateTokens(history.messages) };
     const memory = recallBudget(text, memoryContext);
     const view = await recall(this.pool, account, text, memory, memoryContext);
-    const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: objectStore() ? allowances[plan.name].total : plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const preview = new ReplyPreview(question.replyPreview === true && !job && !saving);
     let proposedReply: string | undefined;
@@ -658,8 +659,17 @@ export class Chats {
     // The conversation may be gone by now. Then there is nothing to keep.
     const answerId = await inTransaction(this.pool, async (client) => {
       // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
-      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
+      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR UPDATE", [account]);
       if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
+      if (tools.given.length) {
+        const size = tools.given.reduce((n,f)=>n+f.data.length+Buffer.byteLength(f.layout ?? ""),0);
+        const current = (await planOf(client,account,this.config.grants)).plan;
+        if (await chatStorage(client,account)+size > current.storage ||
+            await usedStorage(client,account)+size > (objectStore() ? allowances[current.name].total : current.storage)) {
+          tools.given.length = 0;
+          content += language === "de" ? "\nDatei konnte wegen des Speicherlimits nicht gespeichert werden." : "\nStorage limit reached. File was not saved.";
+        }
+      }
       if (turn.model) await client.query("UPDATE messages SET modell=$2 WHERE id=(SELECT max(id) FROM messages WHERE conversation_id=$1 AND role='user')", [turn.conversation, JSON.stringify({ modell: turn.model, denktiefe: null, auto: true })]);
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
