@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { reserve } from './credits.mjs';
 import WebSocket from 'ws';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fixture, wav, whisper } from './fixture.mjs';
@@ -93,7 +94,7 @@ function streaming(pcm, key, Socket, pause, onTurn) {
           done = true;
           clearTimeout(timeout);
           ws.close();
-          resolve({ text: segments.map(s => s.text).join(' '), segments });
+          resolve({ sessionSeconds: event.session_duration_seconds, text: segments.map(s => s.text).join(' '), segments });
         } else if (event.type === 'Error' || event.error) fail();
       } catch { fail(); }
     });
@@ -113,7 +114,8 @@ export async function transcribeSynthetic(mode, onTurn = () => {}, {
   const report = (provider, result, fallback) => ({
     ...result, provider, fallback, audioMs: pcm.length / 32, elapsedMs: performance.now() - start,
   });
-  if (enabled) {
+  const hold = enabled && reserve(env, mode, pcm.length / 32);
+  if (hold) {
     try {
       let firstTextMs = null;
       const result = mode === 'stream'
@@ -122,11 +124,12 @@ export async function transcribeSynthetic(mode, onTurn = () => {}, {
             onTurn(turn);
           })
         : await recorded(pcm, key, request, pause);
+      hold.settle(result.sessionSeconds);
       return report('assemblyai', { ...result, firstTextMs }, false);
     } catch {
       // Never replay a possibly billed job. Replace provisional turns with one local result.
       if (mode === 'stream') onTurn({ reset: true });
     }
   }
-  return report('whisper-cli', await local(pcm, env.WHISPER_MODEL), Boolean(enabled));
+  return report('whisper-cli', await local(pcm, env.WHISPER_MODEL), Boolean(hold));
 }

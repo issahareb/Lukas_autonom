@@ -8,3 +8,11 @@ Erst nach separater Freigabe bearbeiten. Keine Änderungen am produktiven api-se
 4. Über die Konfiguration feststellen, ob espeak-ng, ffmpeg, whisper-cli und ein lokaler Modellpfad WHISPER_MODEL vorgesehen sind. Fehlendes nur melden. Keine Prüfungen ausführen, nichts aktivieren, bauen oder deployen.
 
 Nur den Status und offene Punkte zurückmelden. Ausführung und Verbrauch bleiben gesperrt, bis Issa einen separaten Test freigibt.
+
+## Ergänzung für den gemeinsamen 50-Dollar-Testtopf
+
+Bitte schriftlich oder im Konto klären, ob das **volle, ungenutzte** Guthaben gemeinsam für deutsche TTS, Streaming-STT und Datei-STT inklusive Sprechertrennung in der EU gilt und keine Nachbelastung möglich ist. Ein kostenloser TTS-Zugang allein reicht dafür nicht aus.
+
+Die lokalen Obergrenzen im Entwurf sind 25 USD für TTS, 15 USD für Streaming und 10 USD für Dateien. Bei unklarer Lage LUKAS_ASSEMBLYAI_TRIAL ungesetzt lassen. Nur bei bestätigtem, exklusivem Gratisbetrieb nach Freigabe den Wert shared-50-free-only und LUKAS_ASSEMBLYAI_LEDGER als absoluten Pfad auf einem bereits vorhandenen privaten persistenten Volume vormerken. Ein einziger Testhost mit Node ab 22.13 und einer gemeinsamen SQLite-Datei für den gesamten Zeitraum ist vorgesehen.
+
+Kein Volume anlegen, keine Datenbank initialisieren, keine bestehenden Zähler ersetzen, keinen Test starten. LUKAS_ASSEMBLYAI_SYNTHETIC bleibt auf 0. Es gibt keine automatische Umbuchung beim Anbieter.

@@ -8,6 +8,7 @@ import { wav } from './fixture.mjs';
 export const source = await readFile(new URL('./provider.mjs', import.meta.url), 'utf8');
 export async function adapter(code = source) {
   const isolated = code
+    .replace("import { reserve } from './credits.mjs';", "const reserve = () => ({ settle() {} });")
     .replace("import WebSocket from 'ws';", 'const WebSocket = null;')
     .replace("import { fixture, wav, whisper } from './fixture.mjs';",
       'const fixture = () => Buffer.alloc(6400), whisper = null; ' + wav.toString());

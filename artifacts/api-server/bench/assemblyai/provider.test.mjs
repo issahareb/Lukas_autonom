@@ -11,3 +11,9 @@ test('word errors', () => {
   assert.equal(wordErrorRate('eins zwei', 'eins drei'), 0.5);
   assert.equal(wordErrorRate('eins zwei', 'eins'), 0.5);
 });
+
+import * as trial from './credits.mjs';
+import { synthesizeSynthetic } from './tts.mjs';
+import { trialCases } from './trial-cases.mjs';
+test('synthetic TTS, shared trial gate and durable category reservations',
+  () => trialCases(trial, synthesizeSynthetic));

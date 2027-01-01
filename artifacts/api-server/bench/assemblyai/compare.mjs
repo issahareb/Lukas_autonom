@@ -26,7 +26,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       speakers: new Set(result.segments.map(s => s.speaker).filter(Boolean)).size,
       // Session duration differs from audio duration. No inferred bill after failed requests.
       estimatedUsd: result.fallback ? null : result.provider === 'whisper-cli' ? 0
-        : mode === 'stream' ? result.elapsedMs * 0.42 / 3600000 : result.audioMs * 0.17 / 3600000,
+        : mode === 'stream' ? (result.sessionSeconds ?? result.elapsedMs / 1000) * 0.42 / 3600 : result.audioMs * 0.17 / 3600000,
     }));
   } catch {
     console.error('Synthetic transcription unavailable. Check mode and local speech dependencies.');
