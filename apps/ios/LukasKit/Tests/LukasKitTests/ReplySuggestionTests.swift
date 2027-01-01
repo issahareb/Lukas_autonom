@@ -5,10 +5,10 @@ import Testing
 @testable import LukasKit
 
 struct ReplySuggestionTests {
-    private let text = "Vergleiche bitte die beiden fehlenden Belege mit der Januarabrechnung."
+    private let text = "Gleiche die Hostingrechnung und den Bahnbeleg mit der Januarabrechnung ab."
     private func answer(_ id: Int = 6, chat: Int = 1) -> Message {
         Message(id: id, conversationId: chat, role: .assistant,
-                content: "Zwei Belege fehlen.", createdAt: Date())
+                content: "Die Hostingrechnung und der Bahnbeleg fehlen.", createdAt: Date())
     }
 
     @Test func previewIsSeparateFromAnswer() throws {

@@ -71,7 +71,7 @@ import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 import { approvedCall } from "../lib/approved-call";
 import { createThoughtTranslator, thoughtLanguage, translationMessages } from "../lib/thought-language";
-import { ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
+import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
@@ -457,7 +457,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const guided = privateTurn && researchMode(content);
     const sources = privateTurn ? new ResearchSources() : null;
     const preview = new ReplyPreview(privateTurn && req.headers["x-lukas-reply-preview"] === "1");
-    let nextMessage: string | undefined;
+    let proposedReply: string | undefined;
     const basePrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
       routingTask, conversationId: convId, figures: req.body.grafiken === true,
     }) + workProgressContext()
@@ -858,7 +858,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         if (result.content) internalDraftPieces.push(result.content);
         lastRound = result.content;
-        nextMessage = parsed.text;
+        proposedReply = parsed.draft;
         stillWorking = false;
         break;
       }
@@ -1200,6 +1200,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (!inTime && saved) void translated
       .then(() => db.update(messages).set({ steps: stepsValue }).where(eq(messages.id, saved.id)))
       .catch(err => logger.warn({ err }, "Translated thoughts could not be stored"));
+    const nextMessage = groundedPreview(proposedReply, answer);
     if (saved && nextMessage && fullResponse && !interrupted && !imageMissing &&
         !stoppedValue() && !correctionPending(convId) && protectWorkspaceText(nextMessage) === nextMessage) {
       send({ replyPreview: { conversationID: convId, messageID: saved.id, text: nextMessage } });
