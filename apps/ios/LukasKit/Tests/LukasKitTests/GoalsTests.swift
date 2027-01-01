@@ -117,7 +117,7 @@ import Testing
         #expect(PageWish(["type": "leave"]) == nil && PageWish("chat") == nil && PageWish([String: Any]()) == nil)
     }
     @Test func onlyTheOwnServerIsSignedIn() throws {
-        let address = try #require(try ServerAddress("https://Lukas.example.com:443/base"))
+        let address = try ServerAddress("https://Lukas.example.com:443/base")
         #expect(address.origin == "https://lukas.example.com")
         #expect(ServerAddress.origin(of: URL(string: "http://192.168.1.5:8080/x")!) == "http://192.168.1.5:8080")
         #expect(ServerAddress.origin(of: URL(string: "http://a.example:80")!) == "http://a.example")
