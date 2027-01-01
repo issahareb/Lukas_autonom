@@ -399,11 +399,11 @@ private struct LearnFromResult: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(t("Save this workflow as a skill?", "Diesen Ablauf als Skill speichern?")).font(.headline)
                     Text(offer.title).font(.subheadline.bold()).foregroundStyle(.glowText)
-                    ForEach(offer.steps.indices, id: \.self) { Text("• " + offer.steps[$0]).font(.subheadline) }
+                    SkillLines(lines: offer.steps)
                     Text(offer.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
                     if !offer.trace.isEmpty {
                         DisclosureGroup(t("Observed actions", "Beobachtete Schritte")) {
-                            Text(offer.trace.joined(separator: " → ")).font(.caption)
+                            SkillLines(lines: offer.trace, trace: true)
                         }
                     }
                     if offer.previous != nil {

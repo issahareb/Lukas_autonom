@@ -67,7 +67,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .numbers: "chart.bar"
         case .wallet: "wallet.pass"
         case .memory: "brain"
-        case .lukas: "face.smiling"
+        case .lukas: "waveform.circle"
         case .settings: "gearshape"
         }
     }

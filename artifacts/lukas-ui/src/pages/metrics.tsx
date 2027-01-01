@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { Page, Error } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, ArrowRight, Globe, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
+import { ArrowUp, ArrowDown, AlertTriangle, ArrowRight, Globe, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -124,7 +124,8 @@ function History({
         <span>{title}</span>
         {deviation !== null && deviation !== 0 && (
           <em data-richtung={deviation > 0 ? "hoch" : "runter"}>
-            {deviation > 0 ? "▲" : "▼"} {Math.abs(deviation)} {t("% vs. usual")}
+            {deviation > 0 ? <ArrowUp className="inline-block align-middle" size={14} aria-hidden="true" /> : <ArrowDown className="inline-block align-middle" size={14} aria-hidden="true" />}
+            <span className="sr-only">{deviation > 0 ? t("Increase") : t("Decrease")}</span> {Math.abs(deviation)} {t("% vs. usual")}
           </em>
         )}
       </div>

@@ -208,7 +208,15 @@ private struct ChartedView: View {
                     GridRow {
                         Text(label).gridColumnAlignment(.leading)
                         ForEach(Array(one.series.enumerated()), id: \.offset) { _, series in
-                            if let url = series.source(at:place) { Link(amount(series.values[place],one.unit) + " ↗",destination:url) }
+                            if let url = series.source(at:place) {
+                                Link(destination: url) {
+                                    HStack(spacing: 4) {
+                                        Text(amount(series.values[place],one.unit)).monospacedDigit()
+                                        Image(systemName: "arrow.up.right").imageScale(.small).accessibilityHidden(true)
+                                    }
+                                }
+                                .accessibilityHint(t("Open source", "Quelle öffnen"))
+                            }
                             else { Text(amount(series.values[place],one.unit)).monospacedDigit() } }
                     }
                 }

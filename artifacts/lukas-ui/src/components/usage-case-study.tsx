@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ArrowRight } from "lucide-react";
 import { apiMessage } from "@/lib/api-message";
 import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from 'react';
@@ -79,8 +80,8 @@ export default function UsageCaseStudy() {
       {data.aktuell.kosten && <section className="space-y-2 border-t pt-4 text-sm">
         <h4 className="font-semibold">{t("Model cost per confirmed solution")}</h4>
         <p>{t("Reviewed tasks only. Includes unsuccessful tasks, retries and child jobs. Excludes infrastructure and external tool fees.")}</p>
-        <p className="font-medium tabular-nums">{t("Estimated USD at model rates")} · {price(data.vorher.kosten?.reviewed.estimatedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.estimatedUsdPerSolved)}</p>
-        <p className="tabular-nums">{t("Provider-reported USD, not an invoice")} · {price(data.vorher.kosten?.reviewed.reportedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.reportedUsdPerSolved)}</p>
+        <p className="font-medium tabular-nums">{t("Estimated USD at model rates")} · {price(data.vorher.kosten?.reviewed.estimatedUsdPerSolved)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {price(data.aktuell.kosten.reviewed.estimatedUsdPerSolved)}</p>
+        <p className="tabular-nums">{t("Provider-reported USD, not an invoice")} · {price(data.vorher.kosten?.reviewed.reportedUsdPerSolved)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {price(data.aktuell.kosten.reviewed.reportedUsdPerSolved)}</p>
         <p>{t("Confirmed solutions {solved}/{reviewed} · Model attempts {calls} · Failed {failed}",{
           solved:number.format(data.aktuell.kosten.reviewed.solved),reviewed:number.format(data.aktuell.kosten.reviewed.reviewed),
           calls:number.format(data.aktuell.kosten.reviewed.calls),failed:number.format(data.aktuell.kosten.reviewed.failedCalls)})}</p>
@@ -88,19 +89,19 @@ export default function UsageCaseStudy() {
         {data.aktuell.kosten.discovery.tasks>0 && <p>{t("Tasks with tool discovery · {tasks} reviewed · {compact} of {searches} results compact · estimated cost per solution {cost}",{
           tasks:number.format(data.aktuell.kosten.discovery.tasks),compact:numberValue(data.aktuell.kosten.discovery.compactResults),
           searches:numberValue(data.aktuell.kosten.discovery.searches),cost:price(data.aktuell.kosten.discovery.estimatedUsdPerSolved)})}</p>}
-        <p className="text-xs text-muted-foreground">{t("Previous period → current period. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.")}</p>
+        <p className="text-xs text-muted-foreground">{t("Previous and current periods. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.")}</p>
       </section>}
       {data.aktuell.abdeckung.ohneMesswert>0&&<p className="text-sm text-[color:var(--warn)]">{data.aktuell.abdeckung.ohneMesswert===1?t("One call lacks a complete usage record. Its cost is unknown."):t("{count} calls lack complete usage records. Their costs are unknown.",{count:numberValue(data.aktuell.abdeckung.ohneMesswert)})}</p>}
       {(!data.abgleich.aktuell.passt||!data.abgleich.vorher.passt)&&<p className="text-sm text-[color:var(--warn)]">{t("Daily totals and individual records differ. The export identifies historical or missing records.")}</p>}
       {data.vergleich.length>0&&<p className="text-xs text-muted-foreground">{t("Costs include failed attempts and exclude infrastructure. Older receipts may combine tokens and searches. Estimates can differ from invoices.")}</p>}
       {data.vergleich.length?data.vergleich.map(v=><div key={v.key} className="border-t pt-3 text-sm space-y-1">
         <p className="font-medium">{v.kanal} · {v.aufgabenart}{v.fall?` · ${v.fall}`:''} · {verdict(v.bewertung)}</p>
-        <p>{t("Tokens per confirmed success, including failed attempts")} · {numberValue(v.vorher?.tokensJeErfolg??null)} → {numberValue(v.aktuell?.tokensJeErfolg??null)}</p>
-        <p>{t("Recorded model costs per confirmed success (USD)")} · {amount(v.vorher?.anbieterUsdJeErfolg)} → {amount(v.aktuell?.anbieterUsdJeErfolg)}</p>
-        <p>{t("Estimated token costs per confirmed success (USD)")} · {amount(v.vorher?.tokenUsdJeErfolg)} → {amount(v.aktuell?.tokenUsdJeErfolg)}
+        <p>{t("Tokens per confirmed success, including failed attempts")} · {numberValue(v.vorher?.tokensJeErfolg??null)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {numberValue(v.aktuell?.tokensJeErfolg??null)}</p>
+        <p>{t("Recorded model costs per confirmed success (USD)")} · {amount(v.vorher?.anbieterUsdJeErfolg)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {amount(v.aktuell?.anbieterUsdJeErfolg)}</p>
+        <p>{t("Estimated token costs per confirmed success (USD)")} · {amount(v.vorher?.tokenUsdJeErfolg)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {amount(v.aktuell?.tokenUsdJeErfolg)}
           {v.costChangePct!=null && <span className={v.costChangePct>0?"text-[color:var(--warn)]":""}> · {v.costChangePct>0?"+":""}{number.format(v.costChangePct)} %</span>}</p>
         {(v.aktuell?.suchUsdJeErfolg != null || v.vorher?.suchUsdJeErfolg != null) &&
-          <p>{t("Recorded search fees per confirmed success (USD)")} · {amount(v.vorher?.suchUsdJeErfolg)} → {amount(v.aktuell?.suchUsdJeErfolg)}</p>}
+          <p>{t("Recorded search fees per confirmed success (USD)")} · {amount(v.vorher?.suchUsdJeErfolg)} <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /> {amount(v.aktuell?.suchUsdJeErfolg)}</p>}
         {v.aenderungProzent!==null&&<p>{t("Change in tokens per confirmed success")} · {numberValue(v.aenderungProzent)} %</p>}
         {v.gruende.map(g=><p key={g} className="text-xs text-muted-foreground">{t(g)}</p>)}
       </div>):<p className="text-sm">{t("No comparable tasks yet.")}</p>}

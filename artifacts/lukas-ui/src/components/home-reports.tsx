@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Copy, FileUp, Link2, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Copy, FileUp, Link2, X } from "lucide-react";
 import type { Feed, Snapshot } from "@workspace/lukas-core/home-metrics";
 import { useLanguage } from "@/lib/i18n";
 import { HistoryLine } from "@/components/history-line";
@@ -174,7 +174,7 @@ export function ReportDialog({ feed, reports, close }: { feed: Feed; reports: Re
       <button type="button" aria-label={t("Close")} disabled={busy} onClick={close}><X size={20}/></button>
     </header>
     {feed === "campaigns" && <p>{t("Reporting only. Lukas cannot change ads or budgets here.")}</p>}
-    {feed === "campaigns" && <a className="underline" href={import.meta.env.BASE_URL+"plugins"}>Google Ads · Meta Ads →</a>}
+    {feed === "campaigns" && <a className="underline" href={import.meta.env.BASE_URL+"plugins"}>Google Ads · Meta Ads <ArrowRight className="inline-block align-middle" size={14} aria-hidden="true" /></a>}
     {reports.failed && <button onClick={reports.refresh}>{t("Reload")}</button>}
     {source?.snapshot && !preview && <>
       <Summary report={source.snapshot} details/>

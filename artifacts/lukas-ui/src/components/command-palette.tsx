@@ -56,7 +56,7 @@ export function CommandPalette({ offen: pending, setOffen: setPending, abmelden:
             <kbd>esc</kbd>
           </div>
           <Command.List className="palette-liste">
-            <Command.Empty className="palette-leer">{t("No results. Press ↵ to ask Lukas.")}</Command.Empty>
+            <Command.Empty className="palette-leer"><CornerDownLeft size={15} aria-hidden="true" className="inline-block align-middle" /> {t("No results. Press Enter to ask Lukas.")}</Command.Empty>
             {search.trim().length > 1 && <Command.Group heading="Lukas">
               <Command.Item value={`frage ${search}`} disabled={chat?.busy} onSelect={questions} forceMount>
                 <Sparkles size={17} aria-hidden="true" /><span>{t("Ask Lukas “{question}”", { question: search.trim() })}</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />

@@ -463,7 +463,8 @@ export default function BrainPage() {
           ? [
               {
                 knoten: other,
-                beziehung: e.von === selection ? `→ ${e.art}` : `← ${e.art}`,
+                beziehung: e.art,
+                outgoing: e.von === selection,
                 key: `${other.id}-${i}`,
               },
             ]

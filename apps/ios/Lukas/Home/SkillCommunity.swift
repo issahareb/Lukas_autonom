@@ -96,7 +96,7 @@ struct RevisionPage: View {
             }
             ForEach(versions) { version in
                 DisclosureGroup("V\(version.revision) · " + version.savedAt.formatted(date: .abbreviated, time: .shortened)) {
-                    ForEach(version.steps.indices, id: \.self) { Text(version.steps[$0]) }
+                    SkillLines(lines: version.steps)
                     Button(t("Restore privately", "Privat wiederherstellen")) { restore = version; confirming = true }
                 }
             }
@@ -142,7 +142,7 @@ struct CommunityDesk: View {
                 ForEach(queue) { item in
                     DisclosureGroup(item.title) {
                         if !item.reasons.isEmpty { Text(item.reasons.joined(separator: " · ")).foregroundStyle(.orange) }
-                        ForEach(item.steps.indices, id: \.self) { Text(item.steps[$0]) }
+                        SkillLines(lines: item.steps)
                         Button(t("Approve", "Freigeben")) { decide(item, "approve") }
                         Button(t("Remove access", "Zugriff entfernen"), role: .destructive) { decide(item, "remove") }
                         Button(t("Suspend sharing", "Teilen sperren"), role: .destructive) { suspending = item; confirm = true }

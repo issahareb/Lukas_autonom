@@ -138,7 +138,7 @@ struct AccountSections: View {
             let wasApple = app.account?.signIn.contains("apple") == true
             let forgotten = try await app.deleteAccount(appleCode: code)
             app.farewell = t("Your account has been deleted.", "Dein Konto wurde gelöscht.")
-                + (wasApple && !forgotten ? t(" Apple still lists the sign-in. You remove it in the settings of your iPhone under your name → Sign in with Apple.", " Apple führt die Anmeldung noch. Du entfernst sie in den Einstellungen deines iPhones unter deinem Namen → Mit Apple anmelden.") : "")
+                + (wasApple && !forgotten ? t(" Apple still lists the sign-in. In iPhone Settings, tap your name, then Sign in with Apple to remove it.", " Apple führt die Anmeldung noch. Tippe in den iPhone-Einstellungen auf deinen Namen und dann auf „Mit Apple anmelden“, um sie zu entfernen.") : "")
         }
     }
 
@@ -236,7 +236,7 @@ private struct LearnedSkills: View {
                         }
                         steps(item.steps)
                         Text(item.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
-                        if !item.trace.isEmpty { Text(item.trace.joined(separator: " → ")).font(.caption) }
+                        if !item.trace.isEmpty { SkillLines(lines: item.trace, trace: true) }
                         if item.imported {
                             Button(item.automatic == true ? t("Use only on request", "Nur auf Anfrage nutzen") : t("Allow automatic use", "Automatische Nutzung erlauben")) {
                                 if item.automatic == true {
@@ -374,7 +374,7 @@ private struct LearnedSkills: View {
         }
     }
     private func steps(_ lines: [String]) -> some View {
-        ForEach(lines.indices, id: \.self) { Text("• " + lines[$0]).font(.subheadline) }
+        SkillLines(lines: lines)
     }
     @ViewBuilder private func copyView(_ card: LukasCloud.SharedSkill) -> some View {
         Text(card.title).font(.headline)
