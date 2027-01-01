@@ -76,6 +76,9 @@ struct ConversationView: View {
                     }
                     if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
+                    if chat.isCatchingUp, let card = chat.recoveredCard {
+                        FrontierCardView(chat: chat, card: card).id(card.id)
+                    }
                     ForEach(chat.actionReviews) { action in
                         ActionReviewCard(chat: chat, action: action)
                     }

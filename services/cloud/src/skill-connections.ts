@@ -96,7 +96,14 @@ export class SkillConnections {
     return reports;
   }
 
-  async call(input:Record<string,unknown>|undefined):Promise<ToolResult> {
+  transfer(input:Record<string,unknown>|undefined) {
+    const req=parseMcpCall(input);
+    const recipe=req && this.connected.get(req.server)?.recipe;
+    if (req && recipe && "url" in recipe && Object.keys(req.args).length)
+      return [recipe.url,req.name,req.args];
+  }
+
+  async call(input:Record<string,unknown>|undefined, dispatch?: () => Promise<void>):Promise<ToolResult> {
     const req=parseMcpCall(input);
     if (!req || ++this.count>8) return rejected("Invalid MCP request or turn limit reached");
     const link=this.connected.get(req.server);
@@ -124,6 +131,7 @@ export class SkillConnections {
         text=await this.connect(recipe,this.signal,()=>this.allowed(false),async (tools,client,signal)=>{
           const current=remoteReads(recipe,tools).find(t=>t.name===req.name);
           if (!current || current.definition!==entry.definition) throw Error("Definition changed");
+          if (Object.keys(req.args).length) await dispatch?.();
           const result=await client.callTool({name:req.name,arguments:req.args},undefined,{signal,timeout:6000});
           if (result.isError || !Array.isArray(result.content)) throw Error("Unconfirmed MCP result");
           return result.content.filter(t=>t.type==="text" && typeof t.text==="string").map(t=>t.text).join("\n");

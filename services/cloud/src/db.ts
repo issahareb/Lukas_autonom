@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { phoneSchema } from "./phone-requests";
 import pg from "pg";
+import { actionSchema } from "./action-book";
 import { workspaceSchema } from "./workspace/schema";
 import { memorySchema } from "./memory-schema";
 import { fundingSchema } from "./pool-funding";
@@ -233,6 +234,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       // Two starting instances must not create the same table at once.
       await client.query("SELECT pg_advisory_xact_lock(726513901)");
       await client.query(SCHEMA);
+      await client.query(actionSchema);
       await client.query(phoneSchema);
       pooling();
       await client.query(communitySchema);
@@ -275,7 +277,13 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
   await db.query("DELETE FROM image_edit_receipts WHERE created_at<now()-interval '1 day'");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
-  await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
+  await db.query(`DELETE FROM cards WHERE created_at<now()-interval '1 day' OR
+    (card->>'grund' IN ('form-submit','form-fill','skill-transfer','chat-action','skill-install')
+      AND created_at<now()-interval '5 minutes')`);
+  await db.query(`UPDATE chat_actions SET state=CASE state WHEN 'waiting' THEN 'skipped' ELSE 'uncertain' END,
+    changed_at=now() WHERE state IN ('waiting','running') AND changed_at<now()-interval '15 minutes'`);
+  await db.query(`DELETE FROM chat_actions WHERE state IN ('skipped','done','reviewed')
+    AND changed_at<now()-interval '90 days'`);
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
   if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");

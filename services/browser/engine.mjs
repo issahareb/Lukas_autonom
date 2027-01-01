@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { cloudForm } from './cloud-form.mjs';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -420,6 +421,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     if (['watch', 'takeover', 'control'].includes(operation)) return oversee(operation, input);
     if (operation === 'film') return film(input);
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');
+    if (operation === 'cloud-form') {
+      active++;
+      try { return await cloudForm(launch,allowed,input,configureContext); }
+      finally { active--; }
+    }
     if (operation === 'operate' && (!Array.isArray(input.schritte) || input.schritte.length < 1 || input.schritte.length > 40)) throw new Error('1 bis 40 Schritte erforderlich.');
     const name = operation === 'operate' ? input.sitzung : `read-${crypto.randomUUID()}`;
     if (typeof name !== 'string' || name.length > 200) throw new Error('Ungültige Sitzung.');

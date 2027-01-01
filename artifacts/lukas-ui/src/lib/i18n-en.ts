@@ -5,6 +5,19 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Freigabe erfasst. Das Ergebnis steht noch aus.": "Permission recorded. Awaiting the result.",
+  "Aktion abgelehnt.": "Action declined.",
+  "Diese Software auf deinem Cloud-Rechner installieren?": "Install this software on your cloud computer?",
+  "Einmal installieren": "Install once",
+  "Diese Daten an den angegebenen Dienst weitergeben?": "Share this data with the indicated service?",
+  "Einmal weitergeben": "Share once",
+  "Diese Änderung erlauben?": "Allow this change?",
+  "Einmal erlauben": "Allow once",
+  "Dieses Formular ausfüllen, ohne es abzusenden?": "Fill in this form without submitting it?",
+  "Einmal ausfüllen": "Fill in once",
+  "Dieses Formular absenden?": "Submit this form?",
+  "Einmal absenden": "Submit once",
+  "Mit dem restlichen Kontingent ein stärkeres Modell verwenden?": "Use a stronger model with the remaining allowance?",
   "Offenen Vorgang prüfen": "Review open action",
   "Du hebst die Sperre auf. Jetzt wird nichts ausgeführt. Eine spätere Wiederholung ist möglich.": "This releases the hold. Nothing runs now. A later repeat will be possible.",
   "Als erfolgt bestätigen": "Confirm it happened",

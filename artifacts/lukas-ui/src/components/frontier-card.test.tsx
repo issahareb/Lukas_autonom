@@ -47,3 +47,17 @@ it("speaks English and ignores malformed data", () => {
   expect(frontierQuestion({ ...question, modelle: [] })).toBeNull();
   expect(frontierQuestion("x")).toBeNull();
 });
+
+it("keeps a form grant separate from model choice and submission", async () => {
+  const card:FrontierQuestion={id:"f1",grund:"form-fill",status:"offen",modelle:[],bisher:"forms.example",
+    bis:new Date(Date.now()+90_000).toISOString()};
+  expect(frontierQuestion(card)).toEqual(card);
+  expect(frontierQuestion({...card,bis:undefined})).toBeNull();
+  const calls=serverMock(()=>({body:{karte:{...card,status:"erlaubt"}}}));
+  render(<FrontierCard frage={card} conversationId={3} onEntschieden={vi.fn()} />);
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Einmal absenden"})).toBeNull();
+  await userEvent.click(screen.getByRole("button",{name:"Einmal ausfüllen"}));
+  await waitFor(()=>expect(calls).toHaveLength(1));
+  expect(calls[0].body).toMatchObject({karte:"f1",erlauben:true,modell:"fill:f1"});
+});

@@ -26,6 +26,7 @@ public final class ChatModel {
     public private(set) var actionReviews: [ActionReview] = []
     public private(set) var reviewingAction: Int?
     public private(set) var lastReviewed: Int?
+    public private(set) var recoveredCard: FrontierCard?
     @ObservationIgnored private var settledReviews: Set<Int> = []
     public private(set) var turn: ChatTurn?
     /// The line is gone, Lukas keeps working. The app asks until the answer is there.
@@ -278,6 +279,8 @@ public final class ChatModel {
     }
 
     private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
+        lastReviewed = nil
+        recoveredCard = nil
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
@@ -404,6 +407,7 @@ public final class ChatModel {
 
     private func finishTurn() {
         if let live, let model = live.model { lastUsed = (model, live.depth, live.ownServer) }
+        recoveredCard = nil
         live = nil
         turn = nil
         turnKey = nil
@@ -481,7 +485,10 @@ public final class ChatModel {
                 guard !Task.isCancelled, self.conversationId == id else { return }
                 if let detail {
                     let answered = detail.messages.contains { $0.role == .assistant && $0.id > saved }
-                    if detail.laeuft != true {
+                    let pending = try? await self.service.frontierCard(in: id)
+                    guard !Task.isCancelled, self.conversationId == id else { return }
+                    self.recoveredCard = pending.flatMap { $0.isOpen && $0.bis > Date() ? $0 : nil }
+                    if detail.laeuft != true && self.recoveredCard == nil {
                         quiet += 1
                         if answered || quiet >= 3 {
                             self.take(detail)
@@ -571,11 +578,13 @@ public final class ChatModel {
         guard let id = conversationId else { return }
         do {
             let updated = try await service.decideFrontier(card, in: id, allow: allow, model: model, language: language)
+            if recoveredCard?.id == card.id { recoveredCard = nil }
             live?.update(frontier: updated)
             paint()
         } catch {
             // The turn went on without an answer.
             let current = try? await service.frontierCard(in: id)
+            if recoveredCard?.id == card.id { recoveredCard = current }
             live?.update(frontier: current ?? nil)
             paint()
         }

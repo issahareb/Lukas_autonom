@@ -86,12 +86,10 @@ public final class HTTPLukas: LukasService {
     public var isDemo: Bool { false }
     private let line: ServerLine
     private let opened = OpenedChat()
-    private let hosted: Bool
     private var transport: Transport { line.transport }
 
     /// `zone` only for the hosted Lukas. A server of one's own knows where its owner lives.
     public init(address: ServerAddress, code: String, language: String, zone: TimeZone? = nil) {
-        hosted = zone != nil
         line = ServerLine(address: address, code: code, language: language, zone: zone)
     }
 
@@ -337,14 +335,14 @@ public final class HTTPLukas: LukasService {
     // MARK: Decisions
 
     public func actionReviews(in conversation: Int) async throws -> [ActionReview] {
-        guard !hosted, conversation > 0 else { return [] }
+        guard conversation > 0 else { return [] }
         let cards: [ActionReview] = try await get("/lukas/aktionen/chat/\(conversation)")
         guard cards.allSatisfy({ $0.conversation == conversation && $0.id > 0 && !$0.revision.isEmpty }) else { throw LukasError.notLukas }
         return cards
     }
 
     public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws {
-        guard !hosted, action.id > 0, action.conversation > 0 else { throw LukasError.notLukas }
+        guard action.id > 0, action.conversation > 0 else { throw LukasError.notLukas }
         struct Receipt: Decodable { let id: Int; let conversation: Int; let outcome: ReviewOutcome }
         var body: [String: Any] = ["revision": action.revision, "tool": action.tool, "outcome": outcome.rawValue]
         if action.tool == "send_sms" {

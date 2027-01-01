@@ -393,3 +393,15 @@ Withdrawal cannot recall work already sent to processors. Logging out alone leav
 Independently verify service agreements, subprocessors, retention and deletion before launch.
 The JSON account export lists attachment metadata, not attachment bytes or a computer image.
 Do not start a store deployment with the environment of the internal invitation tests.
+
+## Chat approvals and action history
+
+Cloud uses its own `cloud.chat_actions` table. A reservation is scoped to the account and conversation. An unresolved identical operation holds across chats on that account. The original, unlocked conversation is the only place to record a review. The hold survives an interrupted handoff. A review records the observation and releases the hold without scheduling a retry. The account export includes action metadata for unlocked conversations. Deleting the conversation deletes its action history.
+
+Installations, external skill transfers with arguments, deletion of a scheduled job or memory, form previews and form submissions use expiring, single-use cards. The first valid decision wins. A preview is never a grant to submit. A missing client capability, expiry, cancellation or refusal leaves the operation unapproved. Unanswered reservations expire after 15 minutes. A dispatch without a receipt becomes uncertain. Cleanup retains unresolved actions and removes completed records after 90 days.
+
+### Optional Cloud form browser
+
+The form tool is off unless both `LUKAS_CLOUD_BROWSER_URL` and `LUKAS_CLOUD_BROWSER_TOKEN` are configured. Use an isolated browser service with the matching `LUKAS_BROWSER_TOKEN`, an HTTPS origin or a private Railway service origin, and the web module. The browser service must support `/cloud/v1/form`. There is no fallback to the unrestricted browser endpoint.
+
+Eligible interactive chats on a paid plan or using a personal model key can inspect one explicit public HTTPS URL and preview a simple HTML form. The browser uses a fresh context with site scripts disabled on each phase. It accepts a single same-origin POST form with plain text, email, phone, URL or textarea fields. Logins, payments, file uploads, embedded forms, script-driven flows and redirects are outside this initial scope. The service re-reads the form and compares its field layout and destination before sending the approved values. A click or HTTP success alone does not count as a submission receipt. An ambiguous response leaves the action open for review.

@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { chatReviews, reviewAction } from "./action-book";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -343,6 +344,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),
+      actions: await list(`SELECT a.id,a.conversation_id,a.tool,a.state,a.observation,a.created_at,a.changed_at
+        FROM chat_actions a JOIN conversations c ON c.id=a.conversation_id
+        WHERE a.account_id=$1 AND c.account_id=$1 AND c.lock_hash IS NULL ORDER BY a.id`),
       projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
       lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),
       conversations: await list(`SELECT c.id, c.title, c.created_at, c.archived, c.pinned,
@@ -418,6 +422,21 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!found) throw missing(req);
     return found;
   };
+  // Same operator-facing contract as Personal. A review can never grant a tool or enqueue work.
+  const reviews = "/api/lukas/aktionen/chat/:conversation";
+  app.get(reviews, async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation);
+    res.json(await chatReviews(pool, who(req), id));
+  });
+  app.post(reviews + "/:id", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation);
+    const action = positiveId(req.params.id);
+    if (!action) throw missing(req);
+    const receipt = await reviewAction(pool, who(req), id, action, req.body);
+    if (!receipt) throw new Declined(receipt === null ? 409 : 400,
+      language(req) === "de" ? "Bitte aktualisiere die Aktionskarte." : "Refresh the action card.");
+    res.json(receipt);
+  });
   app.get(chat, async (req, res) => {
     const { rows } = await pool.query<{ id: number; unread: boolean }>(
       `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
@@ -434,7 +453,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+    const waiting = !turn && !!await chats.card(conversation.id, who(req));
+    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || waiting, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
@@ -486,9 +506,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!chats.add(who(req), id, { key, text, priority: req.body.priority === true }, req.body.turn)) throw new Declined(409, say.tooLate);
     res.status(202).json({ ok: true });
   });
-  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });
+  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id, who(req)) }); });
   app.post(chat + "/:id/frontier", async (req, res) => {
-    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true, req.body?.modell);
+    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true, req.body?.modell, who(req));
     if (!card) throw missing(req);
     res.json({ karte: card });
   });

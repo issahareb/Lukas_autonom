@@ -25,7 +25,7 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
     if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway',walletProtocol:2,film:1,schutz:1});
     const got=Buffer.from(req.headers.authorization || ''); const expected=Buffer.from('Bearer '+token);
     if(got.length!==expected.length || !timingSafeEqual(got,expected)) return reply(401,{ok:false,fehler:'Unauthorized'});
-    const operation={'/wallet/v2/operate':'operate','/wallet/v2/control':'control','/guarded/v1/operate':'operate','/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control','/study':'study','/film':'film'}[req.url];
+    const operation={'/cloud/v1/form':'cloud-form','/wallet/v2/operate':'operate','/wallet/v2/control':'control','/guarded/v1/operate':'operate','/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control','/study':'study','/film':'film'}[req.url];
     if(req.method!=='POST'||!operation) return reply(404,{ok:false});
     try {
       let bytes=0;const chunks=[];const limit=operation==='film'?FILM_REQUEST_LIMIT:128*1024;
