@@ -131,9 +131,20 @@ def check_extension(name, info):
           f'{name}: wrong extension point')
 
 
-def check_distribution(name, bundle, team):
-    signed = plistlib.loads(subprocess.check_output(
-        ['codesign', '--display', '--entitlements', '-', str(bundle)]))
+def signed_entitlements(name, bundle):
+    # On current macOS the default display is a human-readable [Dict], not a plist.
+    # Exercise the identical reader on CI's ad hoc archive and the distribution IPA.
+    raw = subprocess.check_output(
+        ['codesign', '--display', '--entitlements', '-', '--xml', str(bundle)])
+    try:
+        rights = plistlib.loads(raw)
+    except (plistlib.InvalidFileException, ValueError):
+        raise SystemExit(f'{name}: codesign did not return valid entitlement XML') from None
+    check(isinstance(rights, dict) and rights, f'{name}: missing signed entitlements')
+    return rights
+
+
+def check_distribution(name, bundle, team, signed):
     profile = plistlib.loads(subprocess.check_output(
         ['security', 'cms', '-D', '-i', str(bundle/'embedded.mobileprovision')]))
     allowed = profile['Entitlements']
@@ -183,8 +194,11 @@ def check_package(app, team=None):
             check_extension(name, item)
         # The archive has an ad hoc signature. Only the exported IPA has distribution profiles.
         subprocess.run(['codesign', '--verify', '--strict', str(bundle)], check=True)
+        signed = signed_entitlements(name, bundle)
         if team:
-            check_distribution(name, bundle, team)
+            check_distribution(name, bundle, team, signed)
+        else:
+            check_rights(name, signed, 'archive')
 
 
 check_sources()
