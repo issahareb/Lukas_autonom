@@ -42,7 +42,7 @@ export async function whisper(pcm, model) {
   const cwd = await mkdtemp(join(tmpdir(), 'lukas-synthetic-'));
   try {
     await writeFile(join(cwd, 'speech.wav'), wav(pcm), { mode: 0o600 });
-    run('whisper-cli', ['-m', model, '-l', 'de', '-f', 'speech.wav', '-otxt', '-of', 'result'], undefined, cwd);
+    run('whisper-cli', ['-m', model, '-t', '2', '-l', 'de', '-f', 'speech.wav', '-otxt', '-of', 'result'], undefined, cwd);
     const text = (await readFile(join(cwd, 'result.txt'), 'utf8')).trim();
     if (!text) throw new Error('Empty local transcript');
     return { text, segments: [] };

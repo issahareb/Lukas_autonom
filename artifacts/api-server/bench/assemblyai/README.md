@@ -65,3 +65,60 @@ GPT Live continues to own WebRTC and SIP audio, full duplex and interruptions. A
 - Classic widget playback reuses up to eight completed MP3 clips for one minute inside one open widget. Closing the panel or leaving the page clears this memory. No server-wide cache of private replies.
 
 Prepared test entry points in artifacts/api-server/scripts are voice-efficiency.test.mjs and check-live-session.mjs. No latency or savings claim follows from synthetic fixtures alone.
+
+## Railway one-shot runner
+
+Use this folder alone as the build context, with Railway Root Directory
+`/artifacts/api-server/bench/assemblyai` and Dockerfile Path `Dockerfile`.
+Leave build and start overrides empty. Keep one replica, restart policy NEVER,
+no public networking, cron, health endpoint or pre-deploy command. Confirm
+2 vCPU and 2 GB RAM before authorizing a run. Keep automatic deployment off.
+
+The container runs as UID/GID 1000. An absent or disabled LUKAS_SPEECH_JOB exits
+without work. The image command limits each job to 300 seconds with a five-second
+kill grace period. No model or package downloads happen at startup.
+
+- The build uses a pinned Node image and npm ci with ws 8.23.4 and integrity
+  copied from the repository root lock. Build tools and Git stay in build stages.
+  Debian system packages follow the Bookworm repositories at build time.
+- CPU-only [whisper.cpp v1.8.2](https://github.com/ggml-org/whisper.cpp/tree/4979e04f5dcaccb36057e059bbaed8a2f5288315)
+  builds just whisper-cli and its dependencies. The multilingual
+  [base model](https://huggingface.co/ggerganov/whisper.cpp/blob/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin)
+  is checked against SHA-256 from the model repository and SHA-1 from the
+  [upstream list](https://github.com/ggml-org/whisper.cpp/blob/4979e04f5dcaccb36057e059bbaed8a2f5288315/models/README.md)
+  before copying to /opt/models/ggml-base.bin (root-owned, 0444).
+- Temporary audio stays under /tmp/speech. Only the ledger and spent run IDs
+  belong on the private 100 MB mount at /data/assemblyai. The mount hides any
+  image directory ownership. Before ledger initialization, ensure the mounted
+  directory is private and writable by UID 1000. If permissions are unavailable,
+  stop and resolve volume ownership separately. Do not run this service as root.
+  Never initialize a second ledger, delete spent tickets or use ephemeral storage.
+
+### Modes for separately authorized runs only
+
+Keep NODE_ENV=test and the staged model and ledger paths. Select exactly one
+LUKAS_SPEECH_JOB value for a later approved execution, then clear the job.
+Do not place keys in build arguments, source files, command lines or logs.
+
+| Job | Effect |
+| --- | --- |
+| disabled or unset | Exit successfully without a job |
+| tests / mutations | Run the selected isolated suite only with SYNTHETIC off |
+| offline | Generate the fixed German dialogue and transcribe locally with Whisper |
+| init | Initialize the ledger exactly once on the mount with confirmed trial and remote use off |
+| batch / speaker-labels | Submit one synthetic recording via the existing batch adapter |
+| read-aloud | Generate the fixed synthetic speech sample, log metadata only |
+
+For tests, mutations, offline and init use LUKAS_ASSEMBLYAI_SYNTHETIC=0.
+Local runs need no key. Remote modes require the confirmed trial, a dedicated
+secret, existing ledger, LUKAS_ASSEMBLYAI_SYNTHETIC=1 and a fresh
+LUKAS_SPEECH_RUN_ID (12–64 lowercase letters, digits or hyphens). The runner
+consumes the ID before dispatch, including on failure. No streaming job is
+exposed. The runner reports a nonzero exit if the requested remote provider
+was unavailable, even when local fallback succeeded. Restore the off switch,
+remove the job and reconcile usage after each run. Never retry automatically.
+
+No execution is authorized by this document. The shared credit pool alone
+does not establish that overages cannot be charged. Confirm account terms,
+EU prices and parameters before enabling remote modes. Validate the build,
+mount, CPU time, Whisper timeout and accuracy only under separate approval.
