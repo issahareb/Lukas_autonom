@@ -62,8 +62,17 @@ export function split(source) {
 /** What each test did in the log of one walk. */
 export function results(log) {
   const found = new Map();
-  for (const [, type, name, end] of log.matchAll(/Test Case '-\[LukasUITests\.(\w+) (\w+)\]' (passed|failed)/g)) found.set(`${type}/${name}`, end === "passed");
+  for (const [, type, name, end] of log.matchAll(/Test Case '-\[LukasUITests\.(\w+) (\w+)\]' (passed|failed|skipped)/g)) found.set(`${type}/${name}`, end === "passed");
   return found;
+}
+
+/** XCTest can exit successfully even if a fixture was missing and a test skipped. */
+export function requirePasses(log, selected) {
+  const found = results(log);
+  if (!selected.length) throw Error("No iPhone tests selected");
+  const missing = selected.filter(name => found.get(name) !== true);
+  if (missing.length) throw Error("No passing result for " + missing.join(", "));
+  console.log("Confirmed " + selected.length + " passing iPhone tests");
 }
 
 /**
@@ -119,6 +128,13 @@ function history(repository) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.chdir(fileURLToPath(new URL("../../../", import.meta.url)));
+  if (process.argv[2] === "--verify") {
+    const walk = process.argv[3];
+    if (!Object.hasOwn(walks, walk)) throw Error("Unknown walk");
+    const selected = (process.env.TESTS ?? "").split(/\s+/).filter(Boolean);
+    requirePasses(readFileSync(join("build/results", walk + ".log"), "utf8"), selected);
+    process.exit(0);
+  }
   const now = Object.fromEntries(files.map((file) => [file, readFileSync(file, "utf8")]));
   let runs = [];
   // Without a history everything runs. That takes longer, but nothing is missed.
