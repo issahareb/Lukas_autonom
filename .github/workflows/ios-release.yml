@@ -22,13 +22,15 @@ jobs:
   upload:
     if: github.ref == 'refs/heads/main'
     # The same image as in ios.yml, where the build is known to work.
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 75
     environment: app-store
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select the tested Xcode and verify both SDKs
+        run: bash apps/ios/scripts/ci-xcode.sh
       # App Store Connect knows which numbers are taken. The same build is never uploaded twice.
       - name: Is this build number free?
         env:

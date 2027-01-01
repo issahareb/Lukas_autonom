@@ -4,7 +4,7 @@
 # Export and inspect the distribution IPA before sending it to TestFlight.
 # Local option: --export-only /path/to/new.ipa signs and checks without uploading.
 # Xcode creates certificate and profile itself at the export. No iPhone has to be registered for that.
-# Runs on a Mac with Xcode 26.
+# Requires Xcode 27 or later and the iOS 27 or later SDK.
 # LUKAS_CLOUD is another host of the hosted Lukas than the one in the project.
 # TestFlight targets hosted accounts. A local Personal-only release must be explicit.
 set -euo pipefail

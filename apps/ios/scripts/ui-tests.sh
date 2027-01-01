@@ -14,8 +14,7 @@ mkdir -p build/results "build/pictures/$folder"
 # What build.sh wrote, here or on another Mac. The paths in it are relative.
 plan="$(find build/ios/Build/Products -maxdepth 1 -name "*.xctestrun" 2>/dev/null | head -1 || true)"
 [ -n "$plan" ] || { echo "Run build.sh simulator first."; exit 2; }
-device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
-bash "$(dirname "$0")/simulator.sh"
+device="$(bash "$(dirname "$0")/simulator.sh")"
 # The status bar as Apple shows it: 9:41, full signal, full battery. Without it the pictures still count.
 xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
@@ -44,7 +43,7 @@ walk() {
   rm -rf "$results"
   TEST_RUNNER_LUKAS_LANGUAGE="$language" \
   xcodebuild test-without-building -xctestrun "$plan" \
-  -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
   -collect-test-diagnostics never \
   "${chosen[@]}" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 &
