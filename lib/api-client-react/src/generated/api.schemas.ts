@@ -2155,6 +2155,57 @@ export type SetSkillStatusBody = {
   restorePrevious?: boolean;
 };
 
+export type ListChatActionReviews200Item = {
+  id: number;
+  conversation: number;
+  tool: string;
+  revision: string;
+  createdAt: string;
+  smsId: number | null;
+};
+
+export type ReviewChatActionBodyOutcome = typeof ReviewChatActionBodyOutcome[keyof typeof ReviewChatActionBodyOutcome];
+
+
+export const ReviewChatActionBodyOutcome = {
+  done: 'done',
+  absent: 'absent',
+} as const;
+
+export type ReviewChatActionBody = {
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  revision: string;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  tool: string;
+  outcome: ReviewChatActionBodyOutcome;
+  /**
+     * Required only for SMS
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  reviewedSmsId?: number | null;
+};
+
+export type ReviewChatAction200Outcome = typeof ReviewChatAction200Outcome[keyof typeof ReviewChatAction200Outcome];
+
+
+export const ReviewChatAction200Outcome = {
+  done: 'done',
+  absent: 'absent',
+} as const;
+
+export type ReviewChatAction200 = {
+  id: number;
+  conversation: number;
+  outcome: ReviewChatAction200Outcome;
+};
+
 export type ListAktionenParams = {
 status?: ListAktionenStatus;
 /**

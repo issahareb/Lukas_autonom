@@ -1442,6 +1442,64 @@ export const SetSkillStatusResponse = zod.unknown()
 
 
 /**
+ * @summary Unresolved actions of one private conversation, without payloads
+ */
+export const listChatActionReviewsPathConversationMax = 2147483647;
+
+
+
+export const ListChatActionReviewsParams = zod.object({
+  "conversation": zod.coerce.number().int().min(1).max(listChatActionReviewsPathConversationMax)
+})
+
+export const ListChatActionReviewsResponseItem = zod.object({
+  "id": zod.int(),
+  "conversation": zod.int(),
+  "tool": zod.string(),
+  "revision": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "smsId": zod.int().nullable()
+})
+export const ListChatActionReviewsResponse = zod.array(ListChatActionReviewsResponseItem)
+
+
+/**
+ * @summary Record an operator observation without executing the action
+ */
+export const reviewChatActionPathConversationMax = 2147483647;
+
+export const reviewChatActionPathIdMax = 2147483647;
+
+
+
+export const ReviewChatActionParams = zod.object({
+  "conversation": zod.coerce.number().int().min(1).max(reviewChatActionPathConversationMax),
+  "id": zod.coerce.number().int().min(1).max(reviewChatActionPathIdMax)
+})
+
+export const reviewChatActionBodyRevisionMax = 64;
+
+export const reviewChatActionBodyToolMax = 256;
+
+export const reviewChatActionBodyReviewedSmsIdMax = 2147483647;
+
+
+
+export const ReviewChatActionBody = zod.object({
+  "revision": zod.string().min(1).max(reviewChatActionBodyRevisionMax),
+  "tool": zod.string().min(1).max(reviewChatActionBodyToolMax),
+  "outcome": zod.enum(['done', 'absent']),
+  "reviewedSmsId": zod.int().min(1).max(reviewChatActionBodyReviewedSmsIdMax).nullish().describe('Required only for SMS')
+})
+
+export const ReviewChatActionResponse = zod.object({
+  "id": zod.int(),
+  "conversation": zod.int(),
+  "outcome": zod.enum(['done', 'absent'])
+})
+
+
+/**
  * @summary List ledger entries for tools with external effects
  */
 export const listAktionenQueryLimitDefault = 50;
