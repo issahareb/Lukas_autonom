@@ -9,6 +9,9 @@ import { Rejected, uuid, line, projects, projectAction, type Data } from "./room
 import { marketAction, offers, photo } from "./market";
 import { flows,libraryAction } from "./library";
 import type { AppleStore } from "../apple-store";
+import { catalogue,estimate } from "./checkout";
+import { buySkill,refreshPurchases } from "./shop";
+import { launch,minor,regularFrom } from "./pricing";
 import { receive,storeMode } from "./store";
 
 const base="/api/cloud/workspace";
@@ -57,12 +60,17 @@ async function summary(db:PoolClient,a:string,owner:boolean) {
   const days=(await rows(`SELECT max(m.created_at) AS active_hour FROM messages m JOIN conversations c ON m.conversation_id=c.id
     WHERE c.account_id=$1 AND m.role='user' AND m.interactive AND m.created_at>=now()-interval '366 days'
     GROUP BY date_trunc('hour',m.created_at) ORDER BY active_hour DESC LIMIT 2000`)).map(x=>x.active_hour);
-  return {settings,days,mode:storeMode(),trial:settings.research ? await assignment(db,a) : null,
+  const start=await launch(db);
+  return {settings,days,mode:storeMode(),marketStart:start,regularFrom:start?regularFrom(start):null,
+    salesOpen:!!start && new Date().toISOString().slice(0,10)>=start,trial:settings.research ? await assignment(db,a) : null,
     metrics:owner?await metrics(db):[],projects:await projects(db,a),
     links:await rows("SELECT id,title,expires FROM desk_links WHERE person=$1 AND expires>now() ORDER BY expires DESC"),
     feed:(await db.query("SELECT id,title,topic,summary,posted FROM desk_feed ORDER BY posted DESC LIMIT 100")).rows,
     archive:await rows("SELECT id,text FROM desk_archive WHERE person=$1 AND archived>=now()-interval '30 days' ORDER BY archived DESC LIMIT 100"),
     offers:await offers(db,a,owner), flows:await flows(db,a,owner),
+    webEarnings:await rows(`SELECT count(DISTINCT w.id)::int sales,sum(m.gross_delta)::text gross,
+      sum(m.fee_delta)::text commission FROM desk_web_orders w JOIN desk_web_movements m ON m.order_id=w.id
+      WHERE w.seller=$1 GROUP BY w.seller`),
     proceeds:await rows(`SELECT currency,sum(creator_minor)::text AS minor FROM desk_revenue r
       JOIN desk_offers o ON o.id=r.offer WHERE creator=$1 GROUP BY currency`)};
 }
@@ -77,7 +85,9 @@ export async function exportWorkspace(db:Pool,a:string) {
     flows:await mine("SELECT title,graph,published FROM desk_flows WHERE person=$1"),
     editions:await mine("SELECT title,summary,steps,state,submitted FROM desk_editions e JOIN desk_offers o ON o.id=e.offer WHERE creator=$1"),
     purchases:await mine("SELECT offer,environment,revoked FROM desk_sales WHERE buyer=$1"),
-    revenue:await mine("SELECT currency,creator_minor,booked FROM desk_revenue r JOIN desk_offers o ON o.id=r.offer WHERE creator=$1")};
+    webPurchases:await mine("SELECT offer,environment,gross,reversed,state,created FROM desk_web_orders WHERE buyer=$1"),
+    webSales:await mine("SELECT offer,environment,gross,platform,commission_bps,processor_estimate,reversed,state,created FROM desk_web_orders WHERE seller=$1"),
+    revenue:await mine("SELECT currency,creator_minor,booked,commission_bps,sale_day FROM desk_revenue r JOIN desk_offers o ON o.id=r.offer WHERE creator=$1")};
 }
 
 export function workspaceRoutes(app:Express,pool:Pool,who:(r:Request)=>string,owner:(a:string)=>Promise<boolean>,
@@ -118,6 +128,10 @@ export function workspaceRoutes(app:Express,pool:Pool,who:(r:Request)=>string,ow
     if(!data)throw new Rejected(404);
     return data;
   }));
+  app.get(base+"/shop",guarded((_,db,a)=>catalogue(db,a)));
+  app.post(base+"/shop/refresh",refreshPurchases(pool,who));
+  app.post(base+"/shop/checkout",buySkill(pool,who));
+  app.get(base+"/quote/:target",guarded((req,db,a)=>estimate(db,a,minor(req.params.target))));
   app.post(base+"/:group",guarded(async(req,db,a,admin)=>{
     const b:Data=req.body??{};
     switch(req.params.group) {

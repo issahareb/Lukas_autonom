@@ -36,7 +36,61 @@ Nur die vorhandenen StoreKit-Preise und Laufzeiten verwenden. Kein neues Probeab
 
 Kostenlos ist die Vorgabe. Für jeden zu verkaufenden Skill muss der Betreiber ein eigenes von Apple freigegebenes, nicht verbrauchbares Einmalkaufprodukt mit dem Präfix digital.hareb.lukas.skill. hinterlegen. Die Zuordnung ist eindeutig und bleibt bei späteren Fassungen stabil. Abos laufen getrennt. LUKAS_SKILL_STORE ist standardmäßig off. Sandbox und Production sind getrennte Konfigurationen und müssen getrennte Datenbanken verwenden. Produkt und Umgebung müssen zur tatsächlichen App passen. Die App liest den Preis von StoreKit. Der Server prüft signierte Transaktionen, Konto, Produkt, Umgebung, Rückerstattung und ältere Wiederholungen. Wiederherstellung ist an das ursprüngliche LUKAS-Konto gebunden. Die Verarbeitung von Apple-Benachrichtigungen muss vor dem Verkaufsstart funktionieren.
 
-Die Aufteilung beträgt 90 Prozent für den Ersteller und 10 Prozent für Hareb Digital. Ausschlaggebend ist der tatsächlich abgerechnete Nettoerlös. [src/workspace/settlement.ts](src/workspace/settlement.ts) verarbeitet eindeutig referenzierte, bereits abgeglichene Abrechnungszeilen in kleinsten Währungseinheiten je Produkt und Währung. Korrekturen und Erstattungen werden als negative Zeilen mit eigener Referenz gebucht. Rundung erfolgt kumuliert. Gemeldete Ladenpreise erzeugen keine Gutschrift. Eine Überweisung, Identitätsprüfung und automatische Anbindung der Apple-Finanzberichte sind nicht enthalten. Vor realem Betrieb die Auszahlungsabwicklung und Bedingungen freigeben.
+Ab dem gemeinsamen Marktplatzstart erhält Hareb Digital sechs Kalendermonate lang 0 %, anschließend 3 %. Die Frist gilt für alle Ersteller zusammen. Der Server speichert den ersten konfigurierten Starttag dauerhaft. Beim Einreichen eines kostenpflichtigen Skills kann der Ersteller je Fassung einen Wunscherlös in Euro nach Gebühren und vor eigenen Steuern angeben. Die iPhone-App zeigt eine Kalkulation. Die Moderation ordnet wie bisher das passende StoreKit-Produkt zu. Eine genehmigte neue Fassung ersetzt das bisherige Ziel. Altversionen ohne Ziel bleiben ausschließlich bei StoreKit.
+
+### Apple-Abrechnung
+
+[settlement.ts](src/workspace/settlement.ts) erhält allein bereits abgeglichene Finanzzeilen. Basis bleibt der von Apple abgerechnete Nettoerlös, nicht der Endkundenpreis. Zusammengesetzte Referenz aus Periode, Bericht und Zeile beibehalten. Für neue Verkäufe ist soldOn im Format YYYY-MM-DD als belegter ursprünglicher Verkaufstag erforderlich. Bei einer verspäteten Meldung wird der damalige Satz angewandt. Berichte an der Aktionsgrenze nach Verkaufsdaten trennen. Fehlt die belegbare Zuordnung, die Position zurückstellen. Kein Ersatz durch Importzeit oder Monatsanfang.
+
+Für eine Rückgabe oder die Rücknahme einer Rückgabe eine eigene Referenz und correctionOf mit der vollständigen Referenz der positiven Ausgangszeile liefern, ohne soldOn. Sammelrückgaben ggf. auf mehrere belegte Ursprünge aufteilen. Erstattungen werden auf den Ausgangsbetrag begrenzt. Je Produkt, Währung und Satz wird kumulativ gerundet. Historische Buchungen ohne Tarifspalte bleiben unverändert in ihrem früheren 10-%-Topf. Schon verarbeitete Referenzen dürfen nicht mit anderen Werten erneut verwendet werden.
+
+Der Apple-Richtpreis kalkuliert beispielhaft mit 19 % deutscher Endkunden-USt. und 30 % Apple-Gebühr, optional 15 % bei tatsächlich geltenden Sonderkonditionen. Storefront, Steuerkategorie, Gebühren und verfügbare Preispunkte können abweichen. Die App ändert nie selbst die Apple-Preisstufen. Zum Aktionsende müssen die Preisstufen separat geplant werden. Die Apple-Finanzberichte und Überweisungen für Apple-Erlöse bleiben administrative Vorgänge. Ein Webkauf erzeugt keine Apple-Finanzzeile.
+
+### Eigener Web-Marktplatz
+
+Die Cloud liefert unter /skills auf derselben HTTPS-Domain einen Marktplatz mit E-Mail-Code-Anmeldung, Suche, Angebotsdetails und Bestellübersicht vor der Zahlung. Für die geräteübergreifende Nutzung dieselbe bei LUKAS hinterlegte Identität verwenden. Die Websitzung hält das Token ausschließlich im Arbeitsspeicher. Nach der Rückkehr kann man sich erneut anmelden. Im iPhone-Kaufdialog bleibt ausschließlich StoreKit. Es gibt dort keine externen Zahlungslinks.
+
+[pricing.ts](src/workspace/pricing.ts) berechnet für den Webverkauf den kleinsten Centpreis ab 1 €, bei dem nach geschätzter Zahlungsgebühr und Provision mindestens der Wunschbetrag bleibt. Der Webtarif wird bei Bestellerstellung fixiert. Ab dem Stichtag wird der Preis für neue Aufträge automatisch neu ermittelt. Die 3 % beziehen sich hier auf den Web-Endpreis. Das Zahlungsentgelt trägt der Ersteller. Je Zahlart, Bank und Steuerstatus kann der tatsächlich verfügbare Betrag abweichen. Beispiel mit frei gewählten Testkosten von 1,5 % plus 25 Cent und 100 € Wunschbetrag ergibt 101,78 € zum Start und 104,97 € danach. Diese Testkosten sind kein Anbieterangebot.
+
+[checkout.ts](src/workspace/checkout.ts) verknüpft die Bestellung mit Käufer, festem Anbieterprofil, Fassung, Tarif und Betrag. Die Plattform behält die Verwaltung von Preisen, Kaufrechten und Erstattungen. [payments.ts](src/workspace/payments.ts) nutzt als ersten Adapter Mollie Connect mit direkt angebundenen Verkäuferkonten. Der Dienst übernimmt Zahlungsdaten, Wallet-Oberfläche und Auszahlung auf das Verkäuferkonto. Im gehosteten Checkout erscheinen die originalen Wallet-Buttons bei unterstütztem Gerät, Browser und freigeschaltetem Profil. Karten, PayPal und weitere Zahlungsmethoden hängen von der jeweiligen Freischaltung ab. Die Plattform erhebt während der Aktion keine Application Fee. Später wird der berechnete Centbetrag an den Abwickler übermittelt. Auf der Zielseite oder durch Clientdaten wird kein Kauf bestätigt.
+
+Vor einer späteren Aktivierung separat konfigurieren. Der Entwurf selbst hinterlegt weder Geheimnisse noch einen Starttermin.
+
+| Variable | Verwendung |
+|---|---|
+| LUKAS_SKILL_LAUNCH_UTC | Gemeinsamer erster Verkaufstag, YYYY-MM-DD um 00:00 UTC. Erster Zugriff speichert das Datum je Datenbank. Das Monatsende wird auf den letzten gültigen Tag begrenzt. Eine geänderte Konfiguration darf das Fenster nicht zurücksetzen. |
+| LUKAS_SKILL_APPLE_BPS | Optional 1500 statt der kalkulatorischen 3000 Basispunkte. |
+| LUKAS_SKILL_WEB | Standard aus. Für neue Webbestellungen explizit Sandbox oder Production, passend zu LUKAS_SKILL_STORE. |
+| LUKAS_SKILL_WEB_ORIGIN | Exakter öffentlicher HTTPS-Origin der Cloud ohne Pfad oder abschließenden Schrägstrich. |
+| LUKAS_SKILL_MOLLIE_ID und LUKAS_SKILL_MOLLIE_SECRET | Zugang der Connect-Anwendung im Secret Store. Getrennte Zugänge je Umgebung einsetzen. |
+| LUKAS_SKILL_MOLLIE_SELLERS | Geschütztes JSON-Objekt, dessen Schlüssel die Account-UUID des Erstellers ist. Pro UUID eine Liste freigegebener bzw. archivierter Profile. |
+
+Struktur eines rein fiktiven Profils für die manuelle Pilotanbindung
+
+```json
+{
+  "00000000-0000-4000-8000-000000000001": [
+    {
+      "profile": "pfl_example",
+      "name": "Beispielanbieter",
+      "approved": false,
+      "refreshToken": "<secret-store>",
+      "costs": {"bps":150,"fixed":25}
+    }
+  ]
+}
+```
+
+Der Betreiber muss die Verkäufer nach Identitäts-, Steuer- und Vertragsfreigabe dem richtigen Connect-Profil zuordnen. Das OAuth-Onboarding und die sichere Hinterlegung der Refresh-Tokens erfolgen im Pilot außerhalb der App. Benötigt werden onboarding.read, payments.read und payments.write. Alte Profile für spätere Erstattungen erhalten und auf approved=false setzen. Pro Konto genau ein aktives Profil vorsehen. Der Server fragt vor einer neuen Zahlung die Empfangs- und Auszahlungsfreigabe des Dienstleisters ab. Produktionsfreigabe erst nach Klärung von Vertragsrolle, Umsatzsteuer, Kundendokumenten, Widerruf, Anbieterbedingungen und Wallet-Verfügbarkeit.
+
+### Abgleich und Fehlerfälle
+
+- POST /skills/events/:id ist ein Wecksignal. Der Server prüft die gespeicherte Zahlungs-ID und ruft anschließend den Status direkt beim Anbieter ab. Profil, Bestell-ID, Betrag, EUR und Umgebung müssen übereinstimmen. Bei abgeschaltetem Webverkauf die alte Store-Umgebung und Zugangsdaten für Rückmeldungen erhalten.
+- Eine eindeutige offene Bestellung verhindert doppelte Aufträge. Bei unbekanntem Ergebnis von creating oder review niemals blind eine zweite Zahlung eröffnen. Die Bestellung über die UUID in den Zahlungsmetadaten beim Anbieter klären, eine gefundene Zahlung erst nach Zuordnungsprüfung verknüpfen und abgleichen. Nur nach dokumentiertem Nichtzustandekommen den Auftrag als fehlgeschlagen schließen.
+- Die Webansicht aktualisiert eigene offene Bestellungen zusätzlich zur Anbieterbenachrichtigung. Ein kompletter Refund oder Chargeback widerruft nur das betroffene Kaufrecht. Teilrückgaben reduzieren die erfassten Beträge. Die Differenzen im Webjournal sind Sollwerte für die Provisionsabrechnung. Bei fehlender automatischer Gebührenrückgabe beim Anbieter muss der Betreiber die Differenz separat gutschreiben. Kein automatischer Geldversand aus dem Journal.
+- Keine Vermischung von Webzahlungen mit Apple-Auszahlungen, Abo-Budgets oder Gratis-Skills. Die eigentliche Zahlungsgebühr kann vom Schätzwert abweichen. Bei der Abrechnung zählt der Anbieterbeleg.
+
+Anbieterdokumentation für [Application Fees](https://docs.mollie.com/docs/application-fees), [Apple Pay](https://docs.mollie.com/docs/apple-pay), [Google Pay](https://docs.mollie.com/docs/google-pay) und [Zahlungsstatus](https://docs.mollie.com/reference/get-payment).
 
 ## Lokal prüfen
 

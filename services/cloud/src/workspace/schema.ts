@@ -73,6 +73,31 @@ CREATE TABLE IF NOT EXISTS desk_revenue(
  reference text PRIMARY KEY, offer uuid NOT NULL REFERENCES desk_offers, currency text NOT NULL,
  net_minor bigint NOT NULL, creator_minor bigint NOT NULL, platform_minor bigint NOT NULL,
  booked timestamptz NOT NULL DEFAULT now(), CHECK(net_minor=creator_minor+platform_minor));
+-- NULL commission on pre-migration rows is the immutable historical 90/10 cohort.
+CREATE TABLE IF NOT EXISTS desk_market_clock(
+ singleton boolean PRIMARY KEY CHECK(singleton), launch_day text NOT NULL);
+ALTER TABLE desk_revenue ADD COLUMN IF NOT EXISTS sale_day text;
+ALTER TABLE desk_revenue ADD COLUMN IF NOT EXISTS commission_bps int CHECK(commission_bps IN (0,300,1000));
+ALTER TABLE desk_revenue ADD COLUMN IF NOT EXISTS correction_of text REFERENCES desk_revenue(reference);
+CREATE INDEX IF NOT EXISTS desk_revenue_cohort ON desk_revenue(offer,currency,commission_bps);
+ALTER TABLE desk_editions ADD COLUMN IF NOT EXISTS target_eur int CHECK(target_eur BETWEEN 1 AND 99999999);
+CREATE TABLE IF NOT EXISTS desk_web_orders(
+ id uuid PRIMARY KEY, offer uuid NOT NULL REFERENCES desk_offers, edition uuid NOT NULL REFERENCES desk_editions,
+ buyer uuid REFERENCES accounts ON DELETE SET NULL, seller uuid NOT NULL, profile text NOT NULL,
+ environment text NOT NULL CHECK(environment IN ('Sandbox','Production')),
+ created timestamptz NOT NULL DEFAULT now(), sale_day text NOT NULL,
+ gross int NOT NULL CHECK(gross>0), commission_bps int NOT NULL CHECK(commission_bps IN (0,300)),
+ platform int NOT NULL CHECK(platform>=0 AND platform<gross), processor_estimate int NOT NULL,
+ polled timestamptz, provider text NOT NULL, payment text, checkout text, version int NOT NULL DEFAULT 0,
+ state text NOT NULL CHECK(state IN ('creating','open','paid','failed','reversed','review')),
+ reversed int NOT NULL DEFAULT 0 CHECK(reversed>=0 AND reversed<=gross),
+ UNIQUE(provider,environment,payment));
+CREATE UNIQUE INDEX IF NOT EXISTS desk_web_once ON desk_web_orders(environment,buyer,offer)
+ WHERE state IN ('creating','open','paid','review');
+CREATE TABLE IF NOT EXISTS desk_web_movements(
+ order_id uuid NOT NULL REFERENCES desk_web_orders, version int NOT NULL,
+ gross_delta int NOT NULL, fee_delta int NOT NULL, reason text NOT NULL,
+ created timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(order_id,version));
 CREATE TABLE IF NOT EXISTS desk_installs(
  person uuid REFERENCES accounts ON DELETE CASCADE, offer uuid REFERENCES desk_offers ON DELETE CASCADE,
  edition uuid NOT NULL REFERENCES desk_editions ON DELETE CASCADE,
@@ -93,7 +118,8 @@ CREATE OR REPLACE FUNCTION desk_remove_creator() RETURNS trigger LANGUAGE plpgsq
 BEGIN
  UPDATE desk_offers SET author_hidden=true WHERE creator=OLD.id;
  DELETE FROM desk_offers WHERE creator=OLD.id AND NOT EXISTS(SELECT FROM desk_sales WHERE offer=desk_offers.id)
-   AND NOT EXISTS(SELECT FROM desk_revenue WHERE offer=desk_offers.id);
+   AND NOT EXISTS(SELECT FROM desk_revenue WHERE offer=desk_offers.id)
+   AND NOT EXISTS(SELECT FROM desk_web_orders WHERE offer=desk_offers.id);
  DELETE FROM desk_offers WHERE creator=OLD.id AND NOT paid;
  DELETE FROM desk_editions WHERE offer IN (SELECT id FROM desk_offers WHERE creator=OLD.id)
    AND state IN ('pending','rejected');

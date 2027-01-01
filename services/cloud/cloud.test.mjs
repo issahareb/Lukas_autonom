@@ -168,7 +168,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -4493,7 +4493,7 @@ test("skill purchases require a reviewed edition, verified buyer and current sig
   assert.equal((await buyer.get(path + "/start")).status, 200);
   await pool.query(`INSERT INTO learned_skills(id,account_id,title,keywords,items,shared_title,shared_items)
     VALUES($1,$2,'Private','{test}','{private}','Test Offer','{template}')`,[skill,author.id]);
-  const submit = {skill, paid:true, summary:"Sample", confirmed:true, photos:[]};
+  const submit = {skill, paid:true, summary:"Sample", confirmed:true, targetEUR:"10000", photos:[]};
   assert.equal(await act(buyer, "submit", submit), 403);
   assert.equal(await act(author, "submit", submit), 200);
   assert.equal((await list(buyer)).length, 0);
@@ -4523,11 +4523,57 @@ test("skill purchases require a reviewed edition, verified buyer and current sig
     assert.equal((await list(buyer))[0].entitled, false);
     assert.equal(await act(buyer,"install",{edition}), 403);
     assert.equal((await pool.query("SELECT FROM learned_skills WHERE id=$1",[copy])).rowCount,0);
-    const line = {product,line:"1",currency:"EUR",netMinor:"1000"};
+    await pool.query("INSERT INTO desk_market_clock(singleton,launch_day) VALUES(true,'2025-01-31')");
+    const line = {product,line:"1",currency:"EUR",netMinor:"1000",soldOn:"2025-07-30"};
     const statement = {report:"test",period:"2026-12",rows:[line]};
     for(let i=0;i<2;i++) await m.postStatement(pool,statement);
     await assert.rejects(m.postStatement(pool,{...statement,rows:[{...line,netMinor:"1001"}]}));
-    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"900"}]);
+    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"1000"}]);
+    await m.postStatement(pool,{...statement,rows:[{...line,line:"2",soldOn:"2025-07-31"}]});
+    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"1970"}]);
+    const correction={product,line:"3",currency:"EUR",netMinor:"-1000",correctionOf:"2026-12/test/1"};
+    await m.postStatement(pool,{...statement,rows:[correction]});
+    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"970"}]);
+    await assert.rejects(m.postStatement(pool,{...statement,rows:[{...correction,line:"4"}]}));
+    assert.equal((await list(buyer))[0].targetEUR,null);
+    assert.equal((await list(author))[0].targetEUR,10000);
+    const quote=(await author.get(path+"/quote/10000")).data;
+    assert.equal(quote.regular.bps,300);
+    assert.equal(quote.regularFrom,"2025-07-31");
+    assert.equal((await buyer.get(path+"/shop")).status,404);
+    const vars={LUKAS_SKILL_WEB:"Sandbox",LUKAS_SKILL_WEB_ORIGIN:"https://shop.invalid",
+      LUKAS_SKILL_MOLLIE_ID:"fake",LUKAS_SKILL_MOLLIE_SECRET:"fake",
+      LUKAS_SKILL_MOLLIE_SELLERS:JSON.stringify({[author.id]:[{approved:true,profile:"pfl_fake",name:"Test",
+        refreshToken:"fake",costs:{bps:150,fixed:25}}]})};
+    const old=Object.fromEntries(Object.keys(vars).map(k=>[k,process.env[k]]));
+    Object.assign(process.env,vars);
+    try{
+      const [entry]=(await buyer.get(path+"/shop")).data;
+      let creates=0,state="paid",reversed=0;
+      const rail={create:async()=>{creates++;return {payment:"tr_fake",checkout:"https://test.invalid"}},
+        status:async()=>({state,reversed})};
+      await assert.rejects(m.checkout(pool,buyer.id,edition,"wrong",rail));
+      const buy=()=>m.checkout(pool,buyer.id,edition,entry.digest,rail);
+      await Promise.allSettled([buy(),buy()]);
+      assert.equal(creates,1);
+      const order=(await pool.query("SELECT * FROM desk_web_orders WHERE buyer=$1",[buyer.id])).rows[0];
+      assert.equal(order.gross,10497);
+      await assert.rejects(m.syncOrder(pool,order.id,"tr_wrong",undefined,rail));
+      const sync=()=>m.syncOrder(pool,order.id,"tr_fake",undefined,rail);
+      await sync();await sync();
+      assert.equal((await list(buyer))[0].entitled,true);
+      assert.equal(await act(buyer,"install",{edition}),200);
+      reversed=2500;await sync();
+      assert.equal((await list(buyer))[0].entitled,true);
+      state="reversed";reversed=order.gross;await sync();await sync();
+      assert.equal((await list(buyer))[0].entitled,false);
+      assert.equal((await list(buyer))[0].installed,null);
+      const total=(await pool.query("SELECT sum(gross_delta) gross,sum(fee_delta) fees,count(*) n FROM desk_web_movements WHERE order_id=$1",[order.id])).rows[0];
+      assert.deepEqual(total,{gross:"0",fees:"0",n:"3"});
+    }finally{
+      for(const [key,value] of Object.entries(old))if(value===undefined)delete process.env[key];else process.env[key]=value;
+      await pool.query("DELETE FROM desk_market_clock");
+    }
     assert.deepEqual((await buyer.get(path)).data.proceeds,[]);
   } finally { delete process.env.LUKAS_SKILL_STORE; }
 });

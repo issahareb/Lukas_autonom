@@ -26,6 +26,7 @@ import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
 import { skillNotice } from "./workspace/store";
+import { shopPages } from "./workspace/shop";
 import { workspaceRoutes, sharedResults, exportWorkspace } from "./workspace/workspace";
 import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
@@ -148,6 +149,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   sharePages(app, pool, limit(90, MINUTE, "skill-view"));
 
   // --- From here on somebody is signed in -------------------------------------------------------
+  shopPages(app,pool,limit(90,MINUTE,"skill-shop"));
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
