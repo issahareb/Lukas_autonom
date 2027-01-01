@@ -2962,7 +2962,7 @@ test("in the middle of the work the money runs out: a short end from what is the
 
 test("what a provider says it cost counts, unless the server is the operator's own", () => {
   const price = (attempt) => chats.price({ status: "ok", cacheRead: 0, cacheWrite: 0, input: 100, output: 10, ...attempt }, [], false, 0);
-  assert.deepEqual(price({ model: "openrouter:x/y", costUsd: 0.25 }), { model: "openrouter:x/y", micros: 250_000, pot: "strong", paid: true, input: 100, cached: 0, output: 10 });
+  assert.deepEqual(price({ model: "openrouter:x/y", costUsd: 0.25 }), { model: "openrouter:x/y", micros: 250_000, estimated: false, pot: "strong", paid: true, input: 100, cached: 0, output: 10 });
   assert.equal(price({ model: "openai:gpt-6-luna" }).pot, "instant");
   assert.equal(price({ model: "openai:gpt-6-luna", status: "error", input: null, output: null }), undefined, "refused before the first word");
 });

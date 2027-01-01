@@ -5,12 +5,12 @@ import type { Language } from "./texts";
 // A memory can select a wording preference, never supply instruction text. Only recognise
 // standalone statements. A quote, a customer brief or an arbitrary suffix is not a setting.
 const choices = [
+  ["address", /^(?:duzen|duze? mich|dass du mich duzt|geduzt werden|die du-form)$/, "Duze mich.", "Use informal address in German."],
+  ["address", /^(?:siezen|sieze? mich|dass du mich siezt|gesiezt werden|die sie-form)$/, "Sieze mich.", "Use formal address in German."],
   ["length", /^(?:kurz|knapp|kurze antworten|kurz und knapp|antworte kurz|fass dich kurz|kurz antworten|short (?:answers|replies)|concise answers|keep it short)$/, "Kurz und direkt.", "Keep it brief."],
   ["length", /^(?:ausführlich|ausführliche antworten|antworte ausführlich|ausführlich antworten|detailed (?:answers|replies)|explain in detail)$/, "Erkläre ausführlich, wenn es hilft.", "Give detail where useful."],
   ["tone", /^(?:locker|lockere[rn]? (?:ton|sprache|antworten)|schreib locker|antworte locker|casual (?:tone|replies)|keep it casual)$/, "Schreib locker.", "Use a casual tone."],
   ["tone", /^(?:sachlich|sachliche[rn]? (?:ton|sprache|antworten)|antworte sachlich|schreib sachlich|formelle[rn]? (?:ton|sprache|antworten)|formal tone|professional tone)$/, "Schreib sachlich.", "Use a professional tone."],
-  ["address", /^(?:duzen|duze? mich|dass du mich duzt|geduzt werden|die du-form)$/, "Duze mich.", "Use informal address in German."],
-  ["address", /^(?:siezen|sieze? mich|dass du mich siezt|gesiezt werden|die sie-form)$/, "Sieze mich.", "Use formal address in German."],
   ["emoji", /^(?:keine emojis?(?: mehr)?|ohne emojis?|without emojis?|keine emojis? verwenden|verzichte auf emojis?|no emojis?|no more emojis?|avoid emojis?|do not use emojis?|don't use emojis?)$/, "Keine Emojis.", "No emojis."],
   ["emoji", /^(?:emojis?|wenige? emojis?|sparsam emojis? (?:nutzen|verwenden)|gelegentlich emojis?|occasional emojis?|use emojis? sparingly)$/, "Gelegentlich ein Emoji.", "An occasional emoji is welcome."],
   ["humour", /^(?:trockene[nr]? humor|dry humo[u]?r)$/, "Trockener Humor ist willkommen.", "Dry humour is welcome."],
@@ -55,5 +55,5 @@ export function conversationStyle(facts: readonly { text: string }[], language: 
       style.set(key, language === "de" ? de : en);
     }
   }
-  return style.size ? (language === "de" ? "Gesprächsstil, sofern heute passend: " : "Conversation preferences where appropriate: ") + [...style.values()].join(" ") : "";
+  return style.size ? (language === "de" ? "Gesprächsstil, sofern heute passend: " : "Conversation preferences where appropriate: ") + styleDimensions.map(key => style.get(key)).filter(Boolean).join(" ") : "";
 }
