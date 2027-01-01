@@ -137,19 +137,19 @@ export function validateToolCall(
   call: { name: string; arguments: string },
   tools: readonly OpenAI.Chat.Completions.ChatCompletionTool[],
   attempts?: FailedAttempts,
-): { input: Record<string, unknown>; hinweis?: string } | { error: string } {
+): { input: Record<string, unknown>; hinweis?: string } | { error: string; invalidArguments?: true } {
   const tool = tools.find(t => t.type === "function" && t.function.name === call.name);
   if (!tool || tool.type !== "function")
     return { error: localizedCopy.validateToolCallErrorToolNotReleasedRound };
   const refusal = attempts?.reason(call);
   if (refusal) return { error: refusal };
   const input = toolArguments(call.arguments);
-  if (!input) return { error: localizedCopy.validateToolCallErrorToolArgumentsMustValid };
+  if (!input) return { error: localizedCopy.validateToolCallErrorToolArgumentsMustValid, invalidArguments: true };
   // Enforce schema: unknown fields do not reach the tool, wrong types, foreign status values and
   // names in identifier fields stop it.
   const checked = validateArguments(input, tool.function.parameters);
   const hint = schemaHint(checked);
-  if (checked.fehler.length) return { error: hint! };
+  if (checked.fehler.length) return { error: hint!, invalidArguments: true };
   return hint ? { input: checked.input, hinweis: hint } : { input: checked.input };
 }
 

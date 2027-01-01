@@ -4,6 +4,7 @@ import { modelModelRouterMessages as localizedCopy } from "../locales/de.ts";
 import { logger } from "../logger";
 import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode";
 import { modelChoiceNow } from "./model-selection";
+import { onlyTextModel } from "./media";
 import { reviewedRoutine } from "./routine-routing";
 import { preferred } from "./reviewed-routing";
 import { autoChoiceNow, tier } from "./auto-selection";
@@ -33,6 +34,8 @@ export type RouteInput = {
   previousUserText?: string;
   /** The model at this level is stuck: take the next larger one (ModelSteps in escalation.ts). */
   stuck?: boolean;
+  /** A writing field can inform normal routing, never premium consent. */
+  formQuestion?: boolean;
   /** A person waits for a quick answer: small tasks may go to the operator's own servers. */
   quick?: { category: string; conversation?: string };
 };
@@ -190,6 +193,16 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   const reason: string = visual ? "Bild/Video/PDF im aktuellen Kontext"
     : localizedCopy.demandReason(demand.kind) + ` (${demand.points})`;
   let route = resolve(configured(profile, reason));
+  // Browser screenshots ordinarily keep the vision route. When reasoning is
+  // needed, use the larger normal model only if it can keep the image context.
+  const writing = input.formQuestion && demand.browser === "routine" && input.quick?.category === "chat";
+  if ((writing || (visual && demand.browser && demand.profile === "reasoning")) &&
+      ["standard", "automatisch"].includes(profileField(profile).quelle)) {
+    const larger = resolve(configured("reasoning", reason));
+    if (larger.provider === route.provider && tier(larger.model) === "gross" &&
+        (!visual || !onlyTextModel(larger)) && canTakeOver(larger, input.quick?.category ?? "chat"))
+      route = { ...larger, profile: visual ? "vision" : "reasoning" };
+  }
   if (process.env.LUKAS_REVIEWED_ROUTES && !visual && !input.stuck && !route.base && !route.backup &&
       ["automatisch","standard"].includes(profileField(profile).quelle) &&
       !nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + profile.toUpperCase()]) &&

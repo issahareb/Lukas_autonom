@@ -234,12 +234,13 @@ export type OperationResult = {
   ok: boolean;
   /** The operator has the wheel. None of the steps ran. */
   uebernommen?: boolean;
+  humanCheck?: boolean;
   fehler?: string;
   url?: string;
   titel?: string;
   /** A step was left out because the person decides about it alone. Everything before it ran. */
   einzeln?: boolean;
-  schritte?: Array<{ nummer: number; art: string; ok: boolean; info: string }>;
+  schritte?: Array<{ nummer: number; art: string; ok: boolean; info: string; reason?: "ambiguous_target" }>;
   felder?: string[];
   text?: string;
   /** Base64-encoded JPEG of the viewport shown to L.U.K.A.S. */

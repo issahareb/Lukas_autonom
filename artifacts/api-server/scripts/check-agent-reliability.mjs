@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { selectTools } from "../src/lib/tool-selection.ts";
 import { LUKAS_TOOLS } from "../src/lib/lukas-tool-catalog.ts";
-import { completedBrowserPlan } from "../src/lib/browser-receipt.ts";
+import { ambiguousFirstTarget, completedBrowserPlan, hasApplicationQuestion } from "../src/lib/browser-receipt.ts";
 import { FailedAttempts } from "../src/lib/tool-batch.ts";
 import { merkeBild, nimmBilder } from "../src/lib/image-storage.ts";
 
@@ -14,6 +14,8 @@ const examples = [
   ["web_search","Wie ist das Wetter in Essen?","What is the weather in Essen?"],
   ["fetch_url","Lies https://example.org","Read https://example.org"],
   ["browse_page","Öffne die Seite im Browser","Open the page in the browser"],
+  ["browser_do","Fülle das Partnerformular aus","Fill the partner form"],
+  ["query_memory","Öffne das Formular und fülle es aus","Fill out the form"],
   ["browser_do","Klicke im Browser auf Weiter","Click Next in the browser"],
   ["email_search","Suche in meinem Posteingang nach Rechnungen","Search my inbox for invoices"],
   ["email_send","Sende eine E-Mail an Lea","Send an email to Lea"],
@@ -118,4 +120,26 @@ test("unchanged read cycles advise once and never block new evidence", () => {
   state.record([{name: "email_send", arguments: "{}"}], [false], ["ok"]);
   assert.deepEqual(step("a"), []);
   assert.deepEqual(step("b"), []);
+});
+
+
+test("only the service's explicit first-step ambiguity proves no dispatch", () => {
+  const plan = [{ art: "klicke", wahl: "Details" }];
+  const first = { nummer: 1, art: "klicke", ok: false, info: "Mehrere Treffer", reason: "ambiguous_target" };
+  const failed = { ok: false, schritte: [first] };
+  assert.equal(ambiguousFirstTarget(plan, failed), true);
+  for (const change of [{ ok: true }, { einzeln: true }, { uebernommen: true }, { fehler: "timeout" },
+    { schritte: [] }, { schritte: [first, first] }, { schritte: [{ ...first, reason: undefined }] },
+    { schritte: [{ ...first, art: "tippe" }] }, { schritte: [{ ...first, nummer: 2 }] },
+    { schritte: [{ ...first, ok: true }] }])
+    assert.equal(ambiguousFirstTarget(plan, { ...failed, ...change }), false);
+  assert.equal(ambiguousFirstTarget([], failed), false);
+  assert.equal(ambiguousFirstTarget([{ art: "oeffne" }], failed), false);
+});
+
+test("an application writing field is distinct from a link or ordinary note", () => {
+  assert.equal(hasApplicationQuestion(["textarea:textarea #project_description"]), true);
+  assert.equal(hasApplicationQuestion(["textarea Motivation"]), true);
+  for (const fields of [undefined, [], [null], ["a motivation", "input:text #name", "textarea:textarea #notes"]])
+    assert.equal(hasApplicationQuestion(fields), false);
 });

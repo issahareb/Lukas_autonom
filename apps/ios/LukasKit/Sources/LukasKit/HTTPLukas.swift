@@ -345,6 +345,26 @@ public final class HTTPLukas: LukasService {
 
     // MARK: Decisions
 
+    public func actionReviews(in conversation: Int) async throws -> [ActionReview] {
+        guard conversation > 0 else { return [] }
+        let cards: [ActionReview] = try await get("/lukas/aktionen/chat/\(conversation)")
+        guard cards.allSatisfy({ $0.conversation == conversation && $0.id > 0 && !$0.revision.isEmpty }) else { throw LukasError.notLukas }
+        return cards
+    }
+
+    public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws {
+        guard action.id > 0, action.conversation > 0 else { throw LukasError.notLukas }
+        struct Receipt: Decodable { let id: Int; let conversation: Int; let outcome: ReviewOutcome }
+        var body: [String: Any] = ["revision": action.revision, "tool": action.tool, "outcome": outcome.rawValue]
+        if action.tool == "send_sms" {
+            if let sms = action.smsId { body["reviewedSmsId"] = sms }
+            else { body["reviewedSmsId"] = NSNull() }
+        }
+        let data = try await call("POST", "/lukas/aktionen/chat/\(action.conversation)/\(action.id)", body: body)
+        let saved = try decoded(Receipt.self, data)
+        guard saved.id == action.id, saved.conversation == action.conversation, saved.outcome == outcome else { throw LukasError.notLukas }
+    }
+
     public func approvals(conversation: Int?) async throws -> [Approval] {
         try await get("/lukas/approvals", query: conversation.map { ["conversation": String($0)] } ?? [:])
     }

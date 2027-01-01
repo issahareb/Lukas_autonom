@@ -9,6 +9,7 @@
  * somewhere already: in the message, in the search results or as a link on a page. An address he
  * put together himself is refused. For the same reason he then remembers only on request.
  */
+import type { Dispatch } from "./action-book";
 import { available } from "./modules";
 import { pdfCommand, pdfInput } from "./pdf";
 import type OpenAI from "openai";
@@ -229,7 +230,7 @@ export async function read(web: Outside, url: string, signal: AbortSignal, purpo
   return /html|xml/i.test(type) ? readable(raw, url) : { text: raw, links: [] };
 }
 
-export type ToolResult = { ok: boolean; text: string; micros?: number; };
+export type ToolResult = { ok: boolean; text: string; micros?: number; invalidArguments?: true; noEffect?: true };
 /** Takes money from the account before a fee arises. undefined: it does not fit any more. */
 export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
@@ -315,7 +316,7 @@ export class Toolbox {
   }
   private say(de: string, en: string) { return this.language === "de" ? de : en; }
 
-  async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal): Promise<ToolResult> {
+  async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal, dispatch?: Dispatch): Promise<ToolResult> {
     if (!available(name)) return { ok: false, text: "Unknown tool" };
     // The providers read pages before they answer.
     const timeout = name === "web_search" && this.web.nimble && (args?.thorough === true || args?.purpose === "corroborate") ? 240_000
@@ -326,7 +327,7 @@ export class Toolbox {
       switch (name) {
         case "web_search": {
           const query = value("query");
-          if (!query) return { ok: false, text: "query is missing" };
+          if (!query) return { ok: false, invalidArguments: true, text: "query is missing" };
           const kind = oneOf(SEARCH_KINDS, args?.kind), age = oneOf(SEARCH_AGES, args?.age), thorough = args?.thorough === true;
           const message = this.message, country = countryOf(this.searching.zone);
           const purpose = this.web.nimble ? searchPurpose(args?.purpose, message) : undefined;
@@ -367,7 +368,7 @@ export class Toolbox {
         }
         case "fetch_url": {
           const url = normal(value("url"));
-          if (!url) return { ok: false, text: "This is not an address." };
+          if (!url) return { ok: false, invalidArguments: true, text: "This is not an address." };
           if (this.foreign && !this.known.has(url)) return { ok: false, text: "This address did not appear in the message, the search results or on a page that was read. Search for it first." };
           const page = await read(this.web, url, timed, pagePurpose(args?.purpose, this.message));
           if ("problem" in page) return { ok: false, text: page.problem };
@@ -389,7 +390,8 @@ export class Toolbox {
               (intent !== "requested" && !durableFact(fact)))
             return { ok: false, text: this.say("Bleibt nur im Gespräch.", "Kept in this conversation only.") };
           const entry = space === "document" ? fact : fact.trim().replace(/\s+/gu, " ");
-          return await remember(this.db, this.account, [entry]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, text: this.say("Das weiß ich schon.", "Already known.") };
+          await dispatch?.();
+          return await remember(this.db, this.account, [entry]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, noEffect:true, text: this.say("Das weiß ich schon.", "Already known.") };
         }
         case "search_memory": {
           const found = await searchMemory(this.db, this.account, value("query"), this.memory);
@@ -397,11 +399,12 @@ export class Toolbox {
         }
         case "forget_memory": {
           if (this.alone) return { ok: false, text: "Unknown tool" };
+          await dispatch?.();
           const gone = await this.db.query("DELETE FROM facts WHERE account_id=$1 AND id=$2", [this.account, Number.isSafeInteger(args?.id) ? args!.id : 0]);
-          return gone.rowCount ? { ok: true, text: this.say("Vergessen.", "Forgotten.") } : { ok: false, text: "No such fact." };
+          return gone.rowCount ? { ok: true, text: this.say("Vergessen.", "Forgotten.") } : { ok: false, noEffect:true, text: "No such fact." };
         }
-        case "computer_pdf_inspect": case "computer_pdf_revise": case "computer_pdf_create": case "computer_pdf_edit": case "computer_run": case "computer_write": case "computer_download": case "computer_install": case "computer_give": return await this.compute(name, args, value, signal);
-        case "plan_job": case "list_jobs": case "delete_job": return await this.job(name, args, value);
+        case "computer_pdf_inspect": case "computer_pdf_revise": case "computer_pdf_create": case "computer_pdf_edit": case "computer_run": case "computer_write": case "computer_download": case "computer_install": case "computer_give": return await this.compute(name, args, value, signal, undefined, dispatch);
+        case "plan_job": case "list_jobs": case "delete_job": return await this.job(name, args, value, dispatch);
         default: return { ok: false, text: "Unknown tool" };
       }
     } catch (error) {
@@ -424,7 +427,7 @@ export class Toolbox {
     }
   }
 
-  private async compute(name: string, args: Record<string, unknown> | undefined, value: (key: string) => string, signal: AbortSignal, check?: { probe:string; keys:string[] }): Promise<ToolResult> {
+  private async compute(name: string, args: Record<string, unknown> | undefined, value: (key: string) => string, signal: AbortSignal, check?: { probe:string; keys:string[] }, dispatch?: Dispatch): Promise<ToolResult> {
     const desk = this.desk;
     if (!desk) return { ok: false, text: "Unknown tool" };
     let micros = 0, note = "";
@@ -454,6 +457,7 @@ export class Toolbox {
       if (!await desk.approveInstall?.(source,packages))
         return done(false, "Installation not approved. Do not retry or use another path.");
       signal.throwIfAborted();
+      await dispatch?.();
       const ran = await run(command, COMMAND_SECONDS);
       return done(ran.code === 0, ran.code === 0 ? "Installed: " + packages.join(", ") : shortened(ran.out.toString()));
     }
@@ -518,11 +522,13 @@ export class Toolbox {
         if (!command || command.length > 50_000) return done(false, note + "command is missing or too long. Write long code to a file with computer_write.");
         // It may print what was downloaded before, so it counts as foreign text.
         this.foreign = true;
+        await dispatch?.();
         const ran = await run(offline(command, COMMAND_SECONDS) + " 2>&1", COMMAND_SECONDS), text = ran.out.toString();
         this.learn(text);
         return done(ran.code === 0, `${note}${ran.late || ran.code === 124 ? `Stopped after ${COMMAND_SECONDS} seconds` : "Exit code " + ran.code}\n${shortened(text) || "(no output)"}`);
       }
       case "computer_write": {
+        await dispatch?.();
         const problem = await write(path, Buffer.from(typeof args?.content === "string" ? args.content : ""));
         return done(!problem, note + (problem ?? "Written: " + path));
       }
@@ -535,6 +541,7 @@ export class Toolbox {
         if (!response.ok) { await response.body?.cancel().catch(() => undefined); return done(false, `${note}The page answered ${response.status}`); }
         const data = await bytesOf(response, DOWNLOAD_BYTES + 1);
         if (data.length > DOWNLOAD_BYTES) return done(false, note + "The file is larger than 50 MB.");
+        await dispatch?.();
         const problem = await write(path, data);
         return done(!problem, note + (problem ?? `Downloaded: ${path} (${data.length} bytes, ${response.headers.get("content-type") ?? "unknown type"})`));
       }
@@ -547,7 +554,7 @@ export class Toolbox {
     }
   }
 
-  private async job(name: string, args: Record<string, unknown> | undefined, value: (key: string) => string): Promise<ToolResult> {
+  private async job(name: string, args: Record<string, unknown> | undefined, value: (key: string) => string, dispatch?: Dispatch): Promise<ToolResult> {
     if (!this.planned) return { ok: false, text: "Unknown tool" };
     const { jobs, zone, most } = this.planned;
     if (name === "list_jobs") {
@@ -556,8 +563,9 @@ export class Toolbox {
     }
     // A page must not be able to keep Lukas busy every day, or to end what the person planned.
     if (this.foreign && !PLANNING.test(this.message)) return { ok: false, text: "After reading foreign content only on request. Ask the person first." };
-    if (name === "delete_job") return await jobs.remove(this.account, Number.isSafeInteger(args?.id) ? Number(args!.id) : 0) ? { ok: true, text: this.say("Gelöscht.", "Deleted.") } : { ok: false, text: "No such job." };
+    await dispatch?.();
+    if (name === "delete_job") return await jobs.remove(this.account, Number.isSafeInteger(args?.id) ? Number(args!.id) : 0) ? { ok: true, text: this.say("Gelöscht.", "Deleted.") } : { ok: false, noEffect:true, text: "No such job." };
     const made = await jobs.add(this.account, this.language, zone, most, { title: value("title"), instruction: value("instruction"), time: value("time"), date: value("date"), days: args?.days });
-    return typeof made === "string" ? { ok: false, text: made } : { ok: true, text: this.say(`Geplant (Nummer ${made.id}). Das nächste Mal: ${clock(made.next, "de", zone)} Uhr.`, `Planned (number ${made.id}). Next time: ${clock(made.next, "en", zone)}.`) };
+    return typeof made === "string" ? { ok: false, noEffect:true, text: made } : { ok: true, text: this.say(`Geplant (Nummer ${made.id}). Das nächste Mal: ${clock(made.next, "de", zone)} Uhr.`, `Planned (number ${made.id}). Next time: ${clock(made.next, "en", zone)}.`) };
   }
 }

@@ -4,6 +4,8 @@
 // German production copy. Keep protocol tokens and section anchors stable.
 
 export const agentActionLedgerMessages = {
+  chatReviewLocation: "auf der Aktionskarte direkt in diesem Chat",
+  unresolvedBrowser: (ref: string, where: string) => `NICHT AUSGEFUEHRT: Frühere Browseraktion${ref} mit unklarem Ausgang. Die Freigabe bestätigt keinen Versand. Prüfe zuerst die vorhandenen Schrittbelege und den zuletzt belegten Seitenstand. Ohne Empfangsbestätigung bleibt der Versand offen. Weder erneut ausführen noch auf einem anderen Weg absenden. Wenn der Beleg fehlt, benenne genau die fehlende Bestätigung und die betroffene Aktion ${where}. Erst nach unabhängiger Klärung als geklärt markieren.`,
   ortWithActionDashboardUnderActions: "im Dashboard unter Aktionen",
   withActionLedgerNotExpectedEarlierAttemptAction: (value0: string) => `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${value0}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. `,
   withActionLedgerDonTRepeatDonT: (value0: string, value1: string) => `Nicht wiederholen und keinen Umweg suchen. Sag ${value0}, dass der Stand geprueft und die Aktion ${value1} als geklaert markiert werden muss.`,

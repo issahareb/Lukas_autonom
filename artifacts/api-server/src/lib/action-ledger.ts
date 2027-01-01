@@ -114,7 +114,7 @@ function sqlStore(lease: ActionLease, order?: Purchase, priorMailKey?: string): 
   return {
     async findUnresolved(tool, fp) {
       return db
-        .select({ id: actionsTable.id })
+        .select({ id: actionsTable.id, conversation: actionsTable.unterhaltung })
         .from(actionsTable)
         .where(
           and(
@@ -337,15 +337,37 @@ export async function listActions(status?: string, limit = 50) {
   });
 }
 
+/** No arguments, receipt text, fingerprints or other conversations on a chat card. */
+export async function chatReviews(conversation: number) {
+  const result = await pool.query<{
+    id: number; conversation: number; tool: string; createdAt: Date; revision: string; smsId: number | null;
+  }>(`SELECT a.id, a.unterhaltung AS conversation, a.werkzeug AS tool,
+        a.created_at AT TIME ZONE 'UTC' AS "createdAt", a.updated_at::text AS revision,
+        CASE WHEN a.werkzeug='send_sms' THEN (
+          SELECT s.id FROM lukas_sms s WHERE s.action_id=a.id AND s.richtung='raus' ORDER BY s.id DESC LIMIT 1
+        ) END AS "smsId"
+      FROM lukas_aktionen a JOIN lukas_conversations c ON c.id=a.unterhaltung
+      WHERE a.unterhaltung=$1 AND a.status='unklar'
+      ORDER BY a.id DESC LIMIT 50`, [conversation]);
+  return result.rows;
+}
+
+type ChatReview = { conversation: number; tool: string; revision: string; outcome: "done" | "absent" };
+
 /** Undefined is a normal non-SMS review. Null means the operator explicitly
  * checked a historical or interrupted SMS without a linked provider record. */
-export async function reviewOutcome(id: number, reviewedSmsId?: number | null) {
+export async function reviewOutcome(id: number, reviewedSmsId?: number | null, chat?: ChatReview) {
   const result = await pool.query<{ matched: boolean; done: boolean }>(
     `WITH pending AS (
       SELECT a.id FROM lukas_aktionen a
-      WHERE a.id=$1 AND a.status='unklar' FOR UPDATE
+      WHERE a.id=$1 AND a.status='unklar'
+        AND ($4::integer IS NULL OR (a.unterhaltung=$4 AND a.werkzeug=$5 AND a.updated_at::text=$6
+          AND EXISTS (SELECT 1 FROM lukas_conversations c WHERE c.id=a.unterhaltung)))
+      FOR UPDATE
     ), reviewed AS (
-      UPDATE lukas_aktionen a SET status='geklaert', updated_at=now()
+      UPDATE lukas_aktionen a SET status='geklaert', updated_at=now(),
+        ergebnis=CASE WHEN $7::text IS NULL THEN a.ergebnis
+          ELSE jsonb_build_object('operatorReview',$7::text,'original',a.ergebnis)::text END
       FROM pending p
       WHERE a.id=p.id AND a.status='unklar' AND (
         (a.werkzeug<>'send_sms' AND NOT $2::boolean)
@@ -361,7 +383,8 @@ export async function reviewOutcome(id: number, reviewedSmsId?: number | null) {
       AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
     ) SELECT EXISTS (SELECT 1 FROM pending) AS matched,
       EXISTS (SELECT 1 FROM reviewed WHERE id=$1 AND status='geklaert') AS done`,
-    [id, reviewedSmsId !== undefined, reviewedSmsId ?? null],
+    [id, reviewedSmsId !== undefined, reviewedSmsId ?? null,
+      chat?.conversation ?? null, chat?.tool ?? null, chat?.revision ?? null, chat?.outcome ?? null],
   );
   return result.rows[0]?.done ? "reviewed" : result.rows[0]?.matched ? "conflict" : "missing";
 }

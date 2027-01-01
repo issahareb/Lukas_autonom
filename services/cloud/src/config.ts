@@ -51,6 +51,7 @@ export type Config = {
   premiumModels: string[];
   nimble?: boolean;
   braveKey?: string;
+  formBrowser?: { origin: string; token: string };
   /** Where the computers of the paying accounts run: a Railway environment for them alone, and a token that is only valid there. */
   ide?: boolean;
   computers?: { token: string; environment: string; region: string };
@@ -73,6 +74,10 @@ export function readConfig(env: Env = process.env): Config {
     if (missing.length) throw Error("Incomplete configuration, missing: " + missing.join(", "));
     return values as string[];
   };
+  const formService = group("LUKAS_CLOUD_BROWSER_URL", "LUKAS_CLOUD_BROWSER_TOKEN");
+  const formBrowser = formService && {origin:formService[0].replace(/\/$/,""),token:formService[1]};
+  if (formBrowser && (!/^(?:https:\/\/[a-z0-9.-]+|http:\/\/[a-z0-9.-]+\.railway\.internal)(?::\d+)?$/i.test(formBrowser.origin)
+      || formBrowser.token.length < 32)) throw Error("Invalid cloud form browser configuration");
   const apple = group("LUKAS_CLOUD_APPLE_TEAM", "LUKAS_CLOUD_APPLE_KEY_ID", "LUKAS_CLOUD_APPLE_KEY");
   const smtp = text("LUKAS_CLOUD_SMTP_URL"), resend = text("LUKAS_CLOUD_RESEND_KEY");
   if (smtp && resend) throw Error("Set LUKAS_CLOUD_SMTP_URL or LUKAS_CLOUD_RESEND_KEY, not both");
@@ -140,6 +145,7 @@ export function readConfig(env: Env = process.env): Config {
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(nimbleEnabled(env) && cloudModules(env.LUKAS_CLOUD_MODULES).has("web") ? { nimble: true } : {}),
+    ...(formBrowser ? {formBrowser} : {}),
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
     ...(text("LUKAS_CLOUD_IDE") === "on" ? { ide: true } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),

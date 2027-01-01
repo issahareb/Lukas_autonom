@@ -419,3 +419,21 @@ The iPhone settings page under Plugins connects one inbox per signed-in, non-gue
 - Gmail uses the Gmail plugin provider with a separate web OAuth registration. Set `LUKAS_CLOUD_GMAIL_CLIENT`, `LUKAS_CLOUD_GMAIL_SECRET` and `LUKAS_CLOUD_GMAIL_ORIGIN` (public HTTPS origin of Cloud, no path). Enable the Gmail API and register the exact redirect `<origin>/api/plugins/google/callback`. Exclude callback query strings and request bodies from logs. The iOS Google sign-in client does not grant mail access.
 - The callback returns to the phone. The original signed-in session must finish the one-use PKCE exchange within ten minutes. The Gmail plugin requests only `gmail.metadata` and reads `messagesUnread` for INBOX. IMAP uses only STATUS UNSEEN. No message bodies or subjects are returned or fed to a model.
 - The app shows available providers from GET /api/cloud/mailbox. A missing Gmail registration hides Gmail. A failed provider, an absent connection or a zero count leaves the slot to other home content.
+
+## Chat approvals and action history
+
+Cloud uses its own `cloud.chat_actions` table. A reservation is scoped to the account and conversation. An unresolved identical operation holds across chats on that account. The original, unlocked conversation is the only place to record a review. The hold survives an interrupted handoff. A review records the observation and releases the hold without scheduling a retry. The account export includes action metadata for unlocked conversations. Deleting the conversation deletes its action history.
+
+Installations, external skill transfers with arguments, deletion of a scheduled job or memory, form previews and form submissions use expiring, single-use cards. The first valid decision wins. A preview is never a grant to submit. A missing client capability, expiry, cancellation or refusal leaves the operation unapproved. Unanswered reservations expire after 15 minutes. A dispatch without a receipt becomes uncertain. Cleanup retains unresolved actions and removes completed records after 90 days.
+
+### Optional Cloud form browser
+
+The form tool is off unless both `LUKAS_CLOUD_BROWSER_URL` and `LUKAS_CLOUD_BROWSER_TOKEN` are configured. Use an isolated browser service with the matching `LUKAS_BROWSER_TOKEN`, an HTTPS origin or a private Railway service origin, and the web module. The browser service must support `/cloud/v1/form` and `/cloud/v1/live`. Route a live session to the same browser instance for its lifetime. A missing session stops the operation. There is no fallback to the unrestricted browser endpoint.
+
+Eligible interactive chats on a paid plan or using a personal model key can inspect one explicit public HTTPS URL and preview a simple HTML form. The static path uses a fresh context with site scripts disabled on each phase. It accepts a single same-origin POST form with plain text, email, phone, URL or textarea fields. Logins, payments, file uploads, embedded forms and cross-origin entry are outside this scope. The service re-reads the form and compares its field layout and destination before sending the approved values. A click or HTTP success alone does not count as a submission receipt. An ambiguous response leaves the action open for review.
+
+### Dynamic forms and site verification
+
+A read-only inspection that finds no supported static form can open the same URL in a temporary Chromium session. On a landing page it can follow one clearly labeled same-origin application link. Detected verification stops static inspection. A live page can clear its own check during a short passive wait. An outstanding check ends the turn without interaction, handover, retries or an upgrade request.
+
+Live entry requires approval of the destination and values in chat. The site may save input immediately. Sending requires a separate one-time approval. Only a single, unambiguous same-origin POST form with a matching layout, original submitter and unchanged entries is supported. A successful response and a visible confirmation are required. If the result is uncertain, the chat action stays open for review. Closing the turn releases the temporary browser.

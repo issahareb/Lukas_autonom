@@ -11,7 +11,7 @@ enum BentoPalette {
 
 @MainActor extension ChatModel {
     var quietForHome: Bool {
-        !isBusy && problem == nil && openApprovals.isEmpty && clarification == nil && handover == nil
+        !isBusy && problem == nil && openApprovals.isEmpty && actionReviews.isEmpty && clarification == nil && handover == nil
     }
     var showsBento: Bool { messages.isEmpty && quietForHome && !isLoading && !isCatchingUp }
 }
@@ -82,6 +82,16 @@ struct ConversationView: View {
                     }
                     if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
+                    if chat.isCatchingUp, let card = chat.recoveredCard {
+                        FrontierCardView(chat: chat, card: card).id(card.id)
+                    }
+                    ForEach(chat.actionReviews) { action in
+                        ActionReviewCard(chat: chat, action: action)
+                    }
+                    if let id = chat.lastReviewed {
+                        Label(t("Action #\(id) reviewed. Nothing was repeated.", "Aktion #\(id) geklärt. Nichts wurde wiederholt."), systemImage: "checkmark.circle")
+                            .font(.footnote).foregroundStyle(.muted)
+                    }
                     ForEach(chat.openApprovals) { approval in
                         ApprovalCard(approval: approval, isBusy: false) { await chat.decide(approval, $0) }
                             .transition(.offset(y: 18).combined(with: .opacity))
@@ -946,5 +956,55 @@ private struct LearnFromResult: View {
         app.diagnostics.record(.workflowOffered)
         offer = value
         note = value.note
+    }
+}
+
+
+private struct ActionReviewCard: View {
+    let chat: ChatModel
+    let action: ActionReview
+    @State private var choice: ReviewOutcome?
+    @State private var deferred = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                RowSymbol(name: ToolLabels.symbol(action.tool))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ToolLabels.label(action.tool, .request, language: AppLanguage.code)).font(.headline)
+                    Text(t("Action #\(action.id) · \(action.createdAt.full)", "Aktion #\(action.id) · \(action.createdAt.full)"))
+                        .font(.caption).foregroundStyle(.muted)
+                }
+            }
+            if deferred {
+                Button(t("Review open action", "Offenen Vorgang prüfen")) { deferred = false }.buttonStyle(.quietWide)
+            } else {
+                if action.tool == "send_sms" {
+                    Text(action.smsId.map { t("Check SMS #\($0) with the provider.", "Prüfe SMS #\($0) beim Anbieter.") }
+                         ?? t("Check the provider’s sending history.", "Prüfe den Versandverlauf beim Anbieter.")).font(.footnote)
+                }
+                Text(t("Did this action take effect? Check the result first. Approval alone is not proof.",
+                       "Ist die Aktion erfolgt? Prüfe zuerst das Ergebnis. Eine Freigabe allein ist kein Beleg.")).font(.subheadline)
+                if chat.reviewingAction == action.id { ProgressView() }
+                Button(t("Already happened", "Bereits erfolgt")) { choice = .done }.buttonStyle(.quietWide)
+                Button(t("Definitely did not happen", "Sicher nicht erfolgt")) { choice = .absent }.buttonStyle(.quietWide)
+                Button(t("Still unclear", "Noch unklar")) { deferred = true }.buttonStyle(.quietWide)
+            }
+        }
+        .disabled(chat.isBusy || chat.reviewingAction != nil)
+        .padding(18).cardSurface()
+        .accessibilityIdentifier("action-review-\(action.id)")
+        .confirmationDialog(t("Review action #\(action.id)", "Aktion #\(action.id) klären"),
+            isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
+            titleVisibility: .visible, presenting: choice) { selected in
+                Button(selected == .done ? t("Confirm it happened", "Als erfolgt bestätigen")
+                                         : t("Confirm it did not happen", "Als nicht erfolgt bestätigen")) {
+                    Task { await chat.review(action, as: selected) }
+                }
+                Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+            } message: { _ in
+                Text(t("This releases the hold. Nothing runs now. A later repeat will be possible.",
+                       "Du hebst die Sperre auf. Jetzt wird nichts ausgeführt. Eine spätere Wiederholung ist möglich."))
+            }
     }
 }

@@ -13,3 +13,20 @@ export function completedBrowserPlan(plan: readonly Step[], result: OperationRes
         actual.art === step.art && typeof actual.info === "string";
     });
 }
+
+/** The isolated service rejected the very first selector before dispatch.
+ * A partial plan, an old untyped response or a timeout is never proof of this. */
+export function ambiguousFirstTarget(plan: readonly Step[], result: OperationResult): boolean {
+  const first = plan[0], log = result.schritte;
+  return result.ok === false && !result.fehler && !result.uebernommen && !result.einzeln &&
+    !!first && ["klicke", "tippe", "waehle"].includes(first.art) &&
+    Array.isArray(log) && log.length === 1 && log[0]?.nummer === 1 && log[0].art === first.art &&
+    log[0].ok === false && log[0].reason === "ambiguous_target";
+}
+
+/** Only field metadata from the last successful observation, never body text. */
+export function hasApplicationQuestion(fields: unknown): boolean {
+  return Array.isArray(fields) && fields.slice(0, 100).some(field =>
+    typeof field === "string" && /^textarea(?::textarea)?\s/i.test(field) &&
+    /motivation|cover[-_ ]?letter|essay|why[-_ ]?(?:you|us|join|apply)|project[-_ ]?description|projektbeschreibung|begr[uü]nd|anschreiben/i.test(field.slice(0, 180)));
+}

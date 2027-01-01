@@ -24,13 +24,13 @@ import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
 import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
 import { TurnEfficiency } from "./turn-efficiency";
-import { escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { BrowserProgress, escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { quickTask } from "./ai/quick-task";
 import { feelTool } from "./emotion-engine";
 import { logger } from "./logger";
 import { errorText, diagnoseNetwork } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
-import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
+import { demandOf, routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { SpendingDenied } from "@workspace/lukas-core/usage/spend-policy";
 import { renderLukasVoice } from "./ai/voice-renderer";
@@ -201,6 +201,7 @@ export async function runLukasTurn(opts: {
   let finalAnswerReceived = false;
   const steps = new ModelSteps();
   const efficiency = new TurnEfficiency();
+  let browser = demandOf({ userText: routingTask }).browser ? new BrowserProgress() : undefined;
   const source = opts.quelle ?? "sonstige";
   const rounds = agentRounds(loop, async (i) => {
     const { route, difficulty } = steps.next((stuck) => fixedRoute ?? (opts.profil
@@ -213,7 +214,7 @@ export async function runLukasTurn(opts: {
           iteration: stuck || failedRounds ? i : efficiency.routingRound(i),
           stuck: stuck || efficiency.stalled,
           quick: quickTask(source, String(opts.conversationId ?? "")),
-        })), { fehlrunden: failedRounds, runde: i });
+        })), browser?.difficulty() ?? { fehlrunden: failedRounds, runde: i });
     // Leave budget consciously open — see callOpenAI : for reasoning models
     // Thinking and answering share the same max_output_tokens.
     // The shared model client compacts the filtered transcript exactly once.
@@ -261,6 +262,9 @@ export async function runLukasTurn(opts: {
     }
     convo.push(assistant);
     // Only insert notes after all associated tool results.
+    if (!browser && result.toolCalls.some(call => call.name === "browser_do" || call.name === "browser_uebergabe"))
+      browser = new BrowserProgress();
+    let modelErrors = 0;
     await planWorkBatch(result.toolCalls);
     const toolMessages = await runToolBatch(result.toolCalls, async (tc,lease) => {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -268,6 +272,7 @@ export async function runLukasTurn(opts: {
       usedTools.push(tc.name);
       const checked = validateToolCall(tc, tools, failedAttempts);
       if ("error" in checked) {
+        if (checked.invalidArguments) modelErrors++;
         await finishWorkStep(tc, checked.error);
         if (opts.onToolStep) await opts.onToolStep(toolStep(tc.name, {}, checked.error, false, 0));
         return { role: "tool" as const, tool_call_id: tc.id, content: checked.error };
@@ -282,6 +287,7 @@ export async function runLukasTurn(opts: {
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           workStep,
+          onAmbiguousTarget: () => { modelErrors++; },
           lease,
           child,
           receiptBook,
@@ -413,7 +419,8 @@ export async function runLukasTurn(opts: {
      * thoroughly instead of repeating the same mistake cheaply.
      */
     const roundFailed = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
-    failedRounds = roundFailed ? failedRounds + 1 : 0;
+    browser?.tools(result.toolCalls.length, modelErrors, failures.some(Boolean));
+    failedRounds = browser ? browser.difficulty().fehlrunden ?? 0 : roundFailed ? failedRounds + 1 : 0;
     for (const signal of roundContextSignals({ round: i, tools: result.toolCalls.map(call => call.name), windowFull, failedRounds })) {
       if (context.raiseTier(signal, i)) logger.info({ runde: i, kontextStufe: context.tier, signal }, "Context window enlarged");
     }

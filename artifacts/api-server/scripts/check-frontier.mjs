@@ -66,6 +66,43 @@ const video = { opus: [5, 6], astra: [6, 3] };
 assert.deepEqual(m.frontierOptions(terra, "chat", video).map(o => o.name), ["GPT-6.3 Astra", "Claude Opus 5.6"], "a job can name families and a minimum version");
 assert.deepEqual(m.frontierOptions(terra, "chat", { opus: [5, 7] }), [], "an older version is not enough");
 
+// Even a long form is normal progress. A denied or uncertain action is not
+// evidence of a reasoning failure. Count rounds, not sibling calls.
+{
+  const progress = new m.BrowserProgress(), steps = new m.ModelSteps();
+  const larger = { ...terra, model: "gpt-6.2-sol" };
+  const next = () => steps.next(stuck => stuck ? larger : terra, progress.difficulty());
+  for (let i=0; i<30; i++) {
+    progress.tools(1, 0, false);
+    assert.equal(next().route, terra);
+  }
+  progress.continued();
+  assert.equal(next().route, terra);
+  progress.tools(1, 0, true);
+  progress.continued(); progress.continued();
+  assert.equal(next().route, terra);
+  progress.tools(2, 2, true);
+  assert.equal(next().route, terra);
+  progress.tools(2, 1, true);
+  assert.equal(next().route, terra);
+  progress.tools(1, 1, true);
+  assert.equal(next().route, terra);
+  progress.tools(1, 1, true);
+  const raised = next();
+  assert.equal(raised.route, larger);
+  assert.equal(m.escalationCause(raised.difficulty), null);
+  progress.tools(1, 1, true);
+  assert.equal(m.escalationCause(next().difficulty), null);
+  progress.tools(1, 1, true);
+  assert.equal(m.escalationCause(next().difficulty), "fehlrunden");
+  progress.tools(1, 0, false);
+  assert.equal(m.escalationCause(next().difficulty), null);
+  progress.continued();
+  assert.equal(m.escalationCause(next().difficulty), null);
+  progress.continued();
+  assert.equal(m.escalationCause(next().difficulty), "unfertig");
+}
+
 // --- The question ---
 let conversation = 100;
 function turn(more = {}) {

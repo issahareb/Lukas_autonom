@@ -168,7 +168,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";
 export { nimbleResearch } from "../../artifacts/api-server/src/lib/nimble-research";
 export { reserveNimble } from "@workspace/lukas-core/research/nimble-grant";
@@ -1727,6 +1727,29 @@ test("a helper opens only what stood somewhere, and stops with the answer", asyn
   await assert.rejects(m.together([Promise.reject(Error("first")), wait(5)]), /first/);
 });
 
+test("form work starts normally and escalates only after repeated correctable failures", async () => {
+  const who = await pro("form-routing@example.com");
+  const task = "Öffne https://example.org/partners und fülle das Formular aus.";
+  const complex = task + " Begründe die Strategie für unsere Bewerbung ausführlich und gründlich.";
+  const invalid = () => call("fetch_url", { url: "" });
+  const exercise = async (text, script, expected) => {
+    provider.calls.length = 0;
+    provider.script = [...script, say("Entwurf.")];
+    const reply = await who.talk(await who.chat(), text);
+    assert.equal(reply.answer, "Entwurf.");
+    assert.equal(reply.events.some(event => event.frontier), false);
+    assert.deepEqual(provider.calls.map(body => body.model), expected);
+  };
+  const normal = "gpt-6.1-terra", large = "gpt-6.2-sol", premium = "gpt-6.3-astra";
+  await exercise(task, [], [normal]);
+  await exercise(complex, [], [large]);
+  await exercise(task, [invalid(), call("search_memory", { query: "company" }), invalid()], Array(4).fill(normal));
+  await exercise(task, [invalid(), invalid()], [normal, normal, large]);
+  await exercise(task, Array.from({length:4}, invalid), [normal, normal, large, large, premium]);
+  await spend(who, (await left(who)).strong - 150_000, "strong");
+  await exercise(complex, [invalid(), invalid()], [large, large, large]);
+});
+
 test("demanding tasks of a paid plan go to the premium model, with little left they do not", async () => {
   const anna = await pro("premium@example.com");
   provider.calls.length = 0; provider.script = [say("NOTHING"), say("Fertig.")];
@@ -2868,6 +2891,149 @@ test("skill preflight keeps tools scoped and verification never wakes or install
   await pool.query("UPDATE learned_skills SET id=$2,items=ARRAY['Changed'] WHERE id=$1",[id,randomUUID()]);
   await works(who,chat,"/skill Atlas\nStatus",[say("OK")]);
   assert.doesNotMatch(JSON.stringify(provider.calls[0].input),/"available":\["search_memory"\]/);
+});
+
+test("cloud action holds survive lost replies, are account-scoped and resolve once without replay", async () => {
+  const who = await signIn("book-one@example.com"), other = await signIn("book-two@example.com");
+  const thread = await who.chat(), second = await who.chat(), remote = await other.chat();
+  const route = "/lukas/aktionen/chat/" + thread;
+  const book = (account,chat) => new m.ActionBook(pool,account,chat,async()=>true);
+  const target = {submit:"https://forms.example/apply"};
+  let calls=0;
+  const lost=async start=>{ await start(); calls++; return {ok:false,text:"unconfirmed"}; };
+  await Promise.all([1,2].map(()=>book(who.id,thread).perform("browser_do",target,lost)));
+  assert.equal(calls,1);
+  await book(who.id,second).perform("browser_do",target,lost);
+  assert.equal(calls,1);
+  await book(other.id,remote).perform("browser_do",target,lost);
+  assert.equal(calls,2);
+  assert.equal((await other.get(route)).status,404);
+  assert.deepEqual((await who.get("/lukas/aktionen/chat/"+second)).data,[]);
+  const [row]=(await who.get(route)).data;
+  assert.deepEqual(Object.keys(row).sort(),["conversation","createdAt","id","revision","smsId","tool"]);
+  const decision={tool:row.tool,revision:row.revision,outcome:"absent"}, path=route+"/"+row.id;
+  assert.equal((await other.ask("POST",path,decision)).status,404);
+  assert.equal((await who.ask("POST",path,{...decision,outcome:"retry"})).status,400);
+  assert.equal((await who.ask("POST",path,{...decision,revision:randomUUID()})).status,409);
+  assert.equal((await who.ask("POST","/lukas/aktionen/chat/"+second+"/"+row.id,decision)).status,409);
+  const replies=await Promise.all([1,2].map(()=>who.ask("POST",path,decision)));
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+  assert.deepEqual((await who.get(route)).data,[]);
+  assert.equal(calls,2);
+  for (const state of ["waiting","running"]) {
+    await pool.query(`INSERT INTO chat_actions(account_id,conversation_id,tool,fingerprint,revision,state,changed_at)
+      VALUES($1,$2,'computer_install',$3,$4,$5,now()-interval '16 minutes')`,[who.id,thread,randomUUID(),randomUUID(),state]);
+  }
+  assert.equal((await who.get(route)).data.length,1,"only the interrupted handoff needs review");
+});
+
+test("the approved preview stays immutable and lost submission receipts prevent replay", async () => {
+  const who=await signIn("form-preview@example.com"), chat=await who.chat();
+  const url="https://forms.example/apply", service={origin:"https://stub.invalid",token:"fixture"};
+  const client=async (_url, init)=>{
+    const {phase,values}=JSON.parse(init.body);
+    phases.push(phase);
+    if (phase==="inspect") return Response.json({ok:true,revision:"r1",
+      plan:{action:url,button:"Apply",fields:[{name:"contact",label:"Name",type:"text",required:true}]}});
+    assert.deepEqual(values,["Sample"]);
+    if (phase==="submit") throw Error("lost receipt");
+    return Response.json({ok:true,revision:"r1"});
+  };
+  const phases=[], permissions=[];
+  const make=allow=>new m.FormTurn(service,url,new AbortController().signal,
+    new m.ActionBook(pool,who.id,chat,async()=>true),async(kind,detail)=>{
+      permissions.push([kind,detail]);
+      return kind==="form-fill" || allow;
+    },client);
+  const preview=async form=>{
+    assert.ok((await form.run({phase:"inspect",values:[]})).ok);
+    assert.ok((await form.run({phase:"fill",values:["Sample"]})).ok);
+    assert.equal((await form.run({phase:"submit",values:["Edited"]})).ok,false);
+    return form.run({phase:"submit",values:[]});
+  };
+  assert.equal((await preview(make(false))).ok,false);
+  assert.deepEqual(phases,["inspect","fill"]);
+  assert.deepEqual(permissions.map(([kind])=>kind),["form-fill","form-submit"]);
+  assert.equal(permissions[0][1],permissions[1][1]);
+  assert.equal((await preview(make(true))).ok,false);
+  assert.equal((await preview(make(true))).ok,false);
+  assert.equal(phases.filter(phase=>phase==="submit").length,1);
+  assert.equal((await who.get("/lukas/aktionen/chat/"+chat)).data.length,1);
+});
+
+test("verification stops a form turn without handover, retry or alternate execution",async()=>{
+  for (const stage of ["inspect","open"]) {
+    const calls=[];
+    const form=new m.FormTurn({origin:"https://stub.invalid",token:"fixture"},"https://forms.example/apply",
+      new AbortController().signal,{perform:()=>assert.fail("no write")},()=>assert.fail("no approval"),
+      async (_url,init)=>{
+        const {phase}=JSON.parse(init.body);
+        calls.push(phase);
+        return Response.json({ok:false,dispatched:false,blocked:phase===stage?"verification":undefined});
+      });
+    assert.equal((await form.run({phase:"inspect",values:[]})).ok,false);
+    assert.equal(form.blocked,true);
+    assert.equal((await form.run({phase:"inspect",values:[]})).ok,false);
+    await form.close();
+    assert.deepEqual(calls,stage==="inspect"?["inspect"]:["inspect","open","close"]);
+  }
+});
+
+test("live entry never grants submission and a missing receipt prevents another send",async()=>{
+  const who=await signIn("browser-pause@example.com"), chat=await who.chat();
+  const url="https://forms.example/apply", service={origin:"https://stub.invalid",token:"fixture"};
+  for (const allow of [false,true]) {
+    const calls=[], choices=[], keys=new Set();
+    const transport=async (_url,init)=>{
+      const {phase,key,values}=JSON.parse(init.body);
+      calls.push(phase);
+      if (phase==="inspect") return Response.json({ok:false,dispatched:false});
+      keys.add(key);
+      if (phase==="open") return Response.json({ok:true,revision:"a",plan:{action:url,method:"post",button:"Send",
+        fields:[{name:"contact",label:"Name",type:"text",required:true}]}});
+      if (phase==="apply") return Response.json({ok:true,revision:"a",dispatched:true});
+      if (phase==="submit") {
+        assert.deepEqual(values,["Sample"]);
+        return Response.json({ok:false,dispatched:true,blocked:"verification"});
+      }
+      return Response.json({ok:true});
+    };
+    const live=new m.FormTurn(service,url,new AbortController().signal,
+      new m.ActionBook(pool,who.id,chat,async()=>true),async kind=>{choices.push(kind);return kind==="form-live" || allow;},transport);
+    const fields=await live.run({phase:"inspect",values:[]});
+    assert.ok(fields.ok && !fields.text.includes([...keys][0]));
+    assert.equal((await live.run({phase:"fill",values:["Sample"]})).ok,true);
+    assert.deepEqual(calls,["inspect","open","apply"]);
+    assert.equal((await live.run({phase:"submit",values:[]})).ok,false);
+    assert.equal(live.blocked,allow);
+    assert.equal((await live.run({phase:"submit",values:[]})).ok,false);
+    await live.close();
+    assert.equal(keys.size,1);
+    assert.deepEqual(choices,["form-live","form-submit"]);
+    assert.deepEqual(calls,["inspect","open","apply",...(allow?["submit"]:[]),"close"]);
+    assert.equal((await who.get("/lukas/aktionen/chat/"+chat)).data.length,allow?1:0);
+  }
+});
+
+test("form decisions cannot be interchanged, reused, moved to a different account or treated as a model choice", async () => {
+  const who=await signIn("form-card@example.com"), chat=await who.chat();
+  const route="/anthropic/conversations/"+chat+"/frontier";
+  for (const [kind,prefix] of [["form-fill","fill:"],["form-live","live:"],["form-submit","submit:"],["chat-action","action:"]]) {
+    const id=randomUUID();
+    await pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [id,chat,{
+      id,grund:kind,status:"offen",modelle:[],bisher:"test",bis:new Date(Date.now()+60_000).toISOString(),
+    }]);
+    assert.equal((await who.get(route)).data.karte.id,id);
+    const decision={karte:id,erlauben:true};
+    for (const choice of ["install:", "fill:", "submit:", "action:","transfer:","live:","return:"].filter(v=>v!==prefix))
+      assert.equal((await who.ask("POST",route,{...decision,modell:choice+id})).status,404);
+    assert.equal((await who.ask("POST",route,{...decision,modell:prefix+id})).status,200);
+    assert.equal((await who.ask("POST",route,{...decision,modell:prefix+id})).status,404);
+    await pool.query("DELETE FROM cards WHERE id=$1",[id]);
+  }
+  assert.equal(m.formAddress("https://a.example/ https://b.example/"),undefined);
+  assert.equal(m.formAddress("https://a.example/?private=1"),undefined);
+  assert.equal(m.formAddress("https://a.example/apply"),"https://a.example/apply");
 });
 
 test("skill transfers require the exact unexpired card, conversation and a single authenticated decision", async () => {

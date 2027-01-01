@@ -911,7 +911,7 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           sitzung: { type: "string", description: localizedCopy.handoverSession },
           grund: { type: "string", maxLength: 300, description: localizedCopy.handoverReason },
-          art: { type: "string", enum: ["anmeldung", "code", "captcha", "zahlung", "angaben"] },
+          art: { type: "string", enum: ["anmeldung", "code", "zahlung", "angaben"] },
           seite: { type: "string", maxLength: 2000, description: localizedCopy.handoverPage },
         },
         required: ["sitzung", "grund", "art"],

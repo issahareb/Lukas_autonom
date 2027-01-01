@@ -19,7 +19,7 @@ import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch,
 import { isFailure } from "../lib/tool-result";
 import { traceTurn, withLocalReplay } from "@workspace/lukas-core/model/turn-replay";
 import { TurnEfficiency } from "../lib/turn-efficiency";
-import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { BrowserProgress, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
@@ -667,6 +667,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     // It comes true once a tool has delivered an image — then the router has to choose a model with
     // eyes, even if the operator himself has not taken anything.
     let imagesSeen = false;
+    let formQuestion = false;
+    const verification: { session?:string } = {};
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
@@ -680,7 +682,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       previousUserText: routingTask,
       hasAttachments: pendingAttachments.length > 0 || imagesSeen,
       attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
-      usedTools, iteration, stuck,
+      usedTools, iteration, stuck, formQuestion,
       quick: quickTask("chat", String(convId)),
     });
     const routeNow = (iteration: number, stuck = false) => {
@@ -705,7 +707,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         send({ denken: text });
       },
     });
-    const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
+    const initialDemand = demandOf(routeInput(1));
+    const hardTask = askFrontier && !approved && initialDemand.level === "top";
+    let browser = initialDemand.browser || approved?.tool === "browser_do" ? new BrowserProgress() : undefined;
     const steps = new ModelSteps();
     const efficiency = new TurnEfficiency();
     let raisedModel = false;
@@ -716,6 +720,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       for (const { key, content: text } of takeAdded(convId)) {
         const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
         current = { id: row.id, text, added: true };
+        if (browser) browser = new BrowserProgress();
         markCurrentInput(row.id, operatorName(), text);
         rememberUserMessage(text, "dashboard");
         efficiency.reset();
@@ -749,7 +754,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       const routingIteration = current.added || receiptChecked || nextHints || failedRounds || hardTask
         ? iteration : efficiency.routingRound(iteration);
       const { route, difficulty, raised } = steps.next((stuck) => routeNow(stuck || efficiency.stalled ? iteration : routingIteration, stuck || efficiency.stalled),
-        { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+        browser?.difficulty() ?? { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
       raisedModel ||= raised;
       if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");
       const premium = askFrontier ? await turn.route(route, difficulty) : null;
@@ -870,8 +875,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         }
         if (!result.content?.trim()) break;
         // Sounds like "not finished yet, as next ...": on the same train (lib/continue working.ts).
-        if (nextHints < MAX_NEXT_HINTS && loop.canContinue() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
+        if (!browser?.waitingForInput && nextHints < MAX_NEXT_HINTS && loop.canContinue() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
           nextHints++;
+          browser?.continued();
           logger.info({ conversationId: convId, weiterHinweise: nextHints }, "Answer sounds unfinished – continue working");
           send({ zwischen: true });
           thoughtsStore(result.content);
@@ -904,6 +910,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
 
       const hints: Array<{role: "system"; content: string}> = [];
 
+      if (!browser && result.toolCalls.some(call => call.name === "browser_do" || call.name === "browser_uebergabe"))
+        browser = new BrowserProgress();
+      let modelErrors = 0;
       await planWorkBatch(result.toolCalls);
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
         let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -914,6 +923,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         send({ tool: running.tool, input: running.input });
 
         if ("error" in checked) {
+          if (checked.invalidArguments) modelErrors++;
           await finishWorkStep(toolCall, checked.error);
           stepsValue.push(showStep(toolCall.name, {}, checked.error, false, 0, send));
           return { role: "tool" as const, tool_call_id: toolCall.id, content: checked.error };
@@ -921,7 +931,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         const input = checked.input;
         const started = Date.now();
         const workStep = await startWorkStep(toolCall);
-        if (stopTools() || correctionPending(convId)) {
+        if (verification.session || stopTools() || correctionPending(convId)) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
@@ -941,6 +951,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
             }),
             child,
             workStep,
+            onFormQuestion: visible => { formQuestion = visible; },
+            onAmbiguousTarget: () => { modelErrors++; },
+            onHumanCheck: session => { verification.session ??= session; },
             receiptBook,
             ownerDashboard: true,
             observeWeb: read?.observe,
@@ -1033,6 +1046,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       if (stopTools()) break;
       traceTurn("batch",{calls:result.toolCalls,results:toolMessages});
       convo.push(...toolMessages);
+      if (verification.session) {
+        lastRound=language==="en" ? "The site requires verification. I stopped. I cannot confirm completion."
+          : "Die Website verlangt eine Sicherheitsprüfung. Ich habe angehalten und kann den Abschluss nicht bestätigen.";
+        stillWorking=false;
+        break;
+      }
       if (replay?.tool === "ruf_an") {
         // Never ask the model to reconstruct, repeat or embellish a confirmed call.
         const outcome = outcomes.at(-1);
@@ -1052,7 +1071,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       if (!replay && !receiptChecked) hints.push(...efficiency.observe(used, result.toolCalls, answers, failures));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
       hints.push(...loop.hints(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
-      failedRounds = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
+      browser?.tools(result.toolCalls.length, modelErrors, failures.some(Boolean) ||
+        result.toolCalls.some(call => call.name === "browser_uebergabe" || call.name === "frage_betreiber"));
+      failedRounds = browser ? browser.difficulty().fehlrunden ?? 0 : failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
       if (!guided && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {
@@ -1091,7 +1112,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     // From here the answer is only put into words. A later message is a new one.
     closeAdditions?.();
 
-    const draft = receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
+    const draft = verification.session || receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
     if(receiptChecked && stillWorking && !interrupted) {
       interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
       workProgressStatus("interrupted");
@@ -1170,7 +1191,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes,"",receiptBook) : "";
     if (completion) {
       try {
-        const polished = req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
+        const polished = verification.session || req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
           signal,
           systemPrompt: basePrompt,
           conversation: preview.enabled ? [{ role: "system", content: basePrompt }, ...convo.slice(1)] : convo,

@@ -2,6 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
 
+public struct ActionReview: Decodable, Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let conversation: Int
+    public let tool: String
+    public let createdAt: Date
+    public let revision: String
+    public let smsId: Int?
+}
+
+public enum ReviewOutcome: String, Codable, Sendable { case done, absent }
+
 /// Everything the app asks of Lukas. The real server and the demo both answer it,
 /// so every screen of the demo is the screen of the real app.
 public protocol LukasService: AnyObject, Sendable {
@@ -38,6 +49,8 @@ public protocol LukasService: AnyObject, Sendable {
     func frontierCard(in conversation: Int) async throws -> FrontierCard?
     func decideFrontier(_ card: FrontierCard, in conversation: Int, allow: Bool, model: String?, language: String) async throws -> FrontierCard?
 
+    func actionReviews(in conversation: Int) async throws -> [ActionReview]
+    func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws
     func approvals(conversation: Int?) async throws -> [Approval]
     func decide(_ approval: Int, _ decision: ApprovalDecision) async throws -> Approval
 
@@ -86,6 +99,8 @@ public protocol LukasService: AnyObject, Sendable {
 }
 
 extension LukasService {
+    public func actionReviews(in conversation: Int) async throws -> [ActionReview] { [] }
+    public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws { throw LukasError.notLukas }
     public func wear(accent hex: UInt32) async throws {}
     public func comfort() async throws -> LukasStatus.Feeling? { nil }
     public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws { throw LukasError.server(status: 409, message: nil) }
