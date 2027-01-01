@@ -11,7 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
-import { ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
+import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
@@ -280,7 +280,7 @@ export class Chats {
     const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const preview = new ReplyPreview(question.replyPreview === true && !job && !saving);
-    let nextMessage: string | undefined;
+    let proposedReply: string | undefined;
     const messages: Messages = [{ role: "system", content: prompt.fixed + (preview.enabled ? replyPreviewInstruction : "") + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
@@ -454,7 +454,7 @@ export class Chats {
         }
         if (!result.toolCalls.length || last) {
           content = result.content.trim();
-          if (!correctionPending()) nextMessage = parsed.text;
+          if (!correctionPending()) proposedReply = parsed.draft;
           break;
         }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
@@ -506,7 +506,7 @@ export class Chats {
       keepThought();
       content = preview.split(draft, null, false).content.trim() || say.halted;
     }
-    if (turn.added?.length) nextMessage = undefined;
+    if (turn.added?.length) proposedReply = undefined;
     turn.added = undefined;
     if (!content) throw Error("Empty answer");
     if (job) return { answer: content, steps };
@@ -529,6 +529,7 @@ export class Chats {
     });
     if (!stopped) {
       send({ content });
+      const nextMessage = groundedPreview(proposedReply, content);
       if (answerId && nextMessage)
         send({ replyPreview: { conversationID: turn.conversation, messageID: answerId, text: nextMessage } });
     }
