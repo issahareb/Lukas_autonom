@@ -39,10 +39,19 @@ final class DemoTests: XCTestCase {
         return element
     }
 
+    /// Welcome exposes both buttons while sliding in, before taps are accepted.
+    private func tapWelcomeButton(_ identifier: String, line: UInt = #line) {
+        let button = find(app.buttons[identifier], line: line)
+        let latest = Date(timeIntervalSinceNow: 60)
+        while !button.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(button.isHittableAtRest, "Welcome button not ready: " + identifier, line: line)
+        button.tap()
+    }
+
     private func enterDemo() {
         _ = find(app.buttons["demo"])
         keep("00-welcome")
-        app.buttons["demo"].tap()
+        tapWelcomeButton("demo")
         _ = find(app.textViews["message"].firstMatch.exists ? app.textViews["message"] : app.descendants(matching: .any)["message"].firstMatch)
     }
 
@@ -145,17 +154,13 @@ final class DemoTests: XCTestCase {
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")
-        let connect = find(app.buttons["connect"])
-        // The welcome page exposes the button before its slide-in accepts taps.
-        let latest = Date(timeIntervalSinceNow: 60)
-        while !connect.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertTrue(connect.isHittableAtRest)
-        connect.tap()
+        tapWelcomeButton("connect")
         let address = find(app.textFields["address"])
         address.enter("lukas.example.com")
         keep("41-he-watches")
         app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
-        find(app.buttons["demo"]).tap()
+        XCTAssertTrue(address.waitForNonExistence(timeout: 15))
+        tapWelcomeButton("demo")
         snap("42-arriving")
         _ = find(app.descendants(matching: .any)["message"].firstMatch)
         keep("43-arrived")
