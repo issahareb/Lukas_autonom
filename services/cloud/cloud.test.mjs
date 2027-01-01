@@ -169,7 +169,7 @@ before(async () => {
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
     stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
-      + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
+      + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
@@ -700,6 +700,50 @@ test("the search service of the operator: a refusal costs nothing and rests, sil
     assert.ok(asked.every((host) => host !== "api.search.brave.com"), "it waits as long as it was asked to");
     assert.equal(m.outside().searchMicros, 0);
   } finally { globalThis.fetch = real; }
+});
+
+test("the best search is picked per question, and a dearer one only where it is paid for", async () => {
+  const anna = await pro("suchwahl@example.com"), asked = [], signal = new AbortController().signal, hold = [], settled = [];
+  const site = { searchMicros: 5000, providerMicros: 65_000, search: async (query, _signal, wishes) => { asked.push([query, wishes]); return { ok: true, text: "Treffer", micros: 12_000 }; } };
+  const room = { value: Infinity }, take = async (_model, micros) => { if (micros > room.value) return; hold.push(micros); return { settle: async (real) => { settled.push(real); } }; };
+  const box = (searching) => new m.Toolbox(pool, anna.id, "Was kostet das?", site, "de", false, undefined, undefined, false, take, searching);
+  await box({ providers: true, zone: "Europe/Vienna" }).run("web_search", { query: "Preis", kind: "prices", age: "week", thorough: true }, signal);
+  assert.deepEqual(asked[0][1], { kind: "prices", age: "week", thorough: true, message: "Was kostet das?", country: "AT", providers: true });
+  assert.deepEqual([hold, settled], [[65_000], [12_000]], "the most is taken before, the real price stays");
+  // Little left: the usual service searches. Free accounts and those with a key of their own never get the dearer ones.
+  room.value = 10_000;
+  await box({ providers: true }).run("web_search", { query: "Preis", kind: "evil" }, signal);
+  room.value = Infinity;
+  await box({ providers: false }).run("web_search", { query: "Preis" }, signal);
+  assert.deepEqual(hold.slice(1), [5000, 5000]);
+  assert.ok(asked.slice(1).every(([, wishes]) => wishes.providers === false && wishes.kind === undefined));
+
+  // The provider really searches, is measured, and an answer that never came counts as one search.
+  const real = globalThis.fetch, before = { claude: process.env.ANTHROPIC_API_KEY, openai: process.env.AI_INTEGRATIONS_OPENAI_API_KEY };
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "test";
+  m.forgetSearches();
+  let claude = () => Response.json({ id: "m", model: "claude-haiku-5-5", stop_reason: "end_turn", usage: { input_tokens: 20_000, output_tokens: 400, server_tool_use: { web_search_requests: 1 } },
+    content: [{ type: "web_search_tool_result", tool_use_id: "s", content: [{ type: "web_search_result", url: "https://apotheke.example/", title: "Apotheke" }] }, { type: "text", text: "Bis 18 Uhr." }] });
+  const hosts = [];
+  globalThis.fetch = async (address) => { const { hostname } = new URL(address); hosts.push(hostname); return hostname === "api.anthropic.com" ? claude() : new Response("", { status: 403 }); };
+  try {
+    const service = m.outside();
+    assert.ok(service.providerMicros > 0);
+    const found = await service.search("Apotheke Essen", signal, { kind: "places", providers: true });
+    assert.deepEqual([found.ok, found.micros, hosts], [true, 12_200, ["api.anthropic.com"]]);
+    assert.match(found.text, /Bis 18 Uhr[\s\S]*apotheke\.example/);
+    hosts.length = 0;
+    assert.equal((await service.search("Apotheke Essen", signal, { kind: "places" })).ok, false);
+    assert.ok(!hosts.includes("api.anthropic.com"), "not without being allowed to");
+    claude = () => { throw new TypeError("fetch failed"); };
+    const lost = await service.search("Apotheke Essen", signal, { kind: "places", providers: true });
+    assert.equal(lost.ok, false);
+    assert.ok(lost.micros >= 15_000);
+  } finally {
+    globalThis.fetch = real;
+    for (const [name, value] of [["ANTHROPIC_API_KEY", before.claude], ["AI_INTEGRATIONS_OPENAI_API_KEY", before.openai]]) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
 });
 
 test("tools: search, read, remember, and pages cannot give orders", async () => {
@@ -3820,6 +3864,7 @@ test("skills: stale selection cannot revive a deleted skill or borrow a differen
 
 test("the last ways through the tools", async () => {
   const real = globalThis.fetch, signal = AbortSignal.timeout(20_000), anna = await pro("letzte@example.com");
+  m.forgetSearches(); // Nobody still rests from an earlier test.
   globalThis.fetch = async (address) => new URL(address).hostname === "api.search.brave.com" ? Response.json({ web: { results: [] } })
     : new Response('<a rel="x" class="result__a" href="https://frei.example/">Freier Treffer</a><a class="result__snippet">Preise im Dezember</a>', { headers: { "content-type": "text/html" } });
   try {

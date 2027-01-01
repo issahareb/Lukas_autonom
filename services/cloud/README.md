@@ -340,7 +340,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
 | `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
 | `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
-| `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
+| `BRAVE_SEARCH_API_KEY` | no | Web search with Brave. Without it DuckDuckGo searches, and for paid plans OpenAI or Claude, see [Web search](../../docs/web-search.md) |
 
 With own servers only, the Free plan works without any model provider.
 

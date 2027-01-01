@@ -13,8 +13,9 @@ const core = "../../../lib/lukas-core/src";
 writeFileSync(stub, "export const logger = { info(){}, warn(){}, error(){}, debug(){} };");
 writeFileSync(openai, "export const openai = { responses: { create: async (body) => { globalThis.sent.push(body); return globalThis.answer(body); } } };");
 writeFileSync(entry, [
-  'export { providerSearch } from "../src/lib/provider-search.ts";',
+  'export { searchProviders } from "../src/lib/provider-search.ts";',
   'export { webSearch } from "../src/lib/web-search.ts";',
+  'export { forgetSearches } from "../src/lib/search-choice.ts";',
   `export { callLukasModel, readClaudeSearch, readWebSearch } from "${core}/model/model-client.ts";`,
   `export { chosenRoute } from "${core}/model/model-router.ts";`,
   `export { withAttemptObserver } from "${core}/usage/job.ts";`,
@@ -55,7 +56,9 @@ try {
     } }],
   });
   const m = await import(pathToFileURL(join(dir, "test.mjs")));
-  const search = (signal) => m.webSearch("L.U.K.A.S. Issa Hareb", page => seen.push(page), { provider: m.providerSearch, signal });
+  // A question about places: the providers suit it best. How the choice is made is checked in check-web-search-paths.mjs.
+  const search = (signal) => { m.forgetSearches(); return again(signal); };
+  const again = (signal) => m.webSearch("L.U.K.A.S. Issa Hareb", page => seen.push(page), { kind: "places", providers: m.searchProviders(), signal });
   let seen = [];
 
   // The request: the provider's search and nothing else, forced and bounded.
@@ -125,7 +128,7 @@ try {
   assert.ok(globalThis.sent.length >= 1 && asked.length === 1);
   // The full account is left alone for a minute, then it is asked again.
   asked.length = 0; globalThis.sent = [];
-  assert.match(await search(), /Claude/);
+  assert.match(await again(), /Claude/);
   assert.deepEqual([globalThis.sent.length, asked.length], [0, 1]);
   later();
   assert.match(await search(), /Claude/);
@@ -164,7 +167,7 @@ try {
   globalThis.answer = good; globalThis.sent = [];
   for (const [name, value] of [["LUKAS_PROVIDER_SEARCH", "off"], ["LUKAS_SPEND_ACCOUNT", "a"]]) {
     process.env[name] = value;
-    assert.equal(await m.providerSearch("test"), undefined);
+    assert.deepEqual(m.searchProviders(), []);
     delete process.env[name];
   }
   assert.equal(globalThis.sent.length, 0);

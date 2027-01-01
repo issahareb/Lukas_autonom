@@ -3,6 +3,7 @@
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
+import { kindOf, placeOf, QUALITY_FIRST, ranked, refused, remember, restingAfter, rests, type SearchAge, type SearchKind, type SearchPlace, type WayName } from "./search-choice";
 
 export type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
@@ -37,16 +38,21 @@ export function parseLiteHits(html: string): SearchResult[] {
 
 // Try alternate response formats for empty or unreadable results only.
 // Stop on an explicit denial. An independent provider can still handle a 403.
-const PATHS: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
-  { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1`, {
+const PATHS: Array<{ hole: (q: string, extra: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
+  { hole: (q, extra, signal) => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1${extra}`, {
       headers: { "User-Agent": UA }, signal }), parse: parseHtmlHits },
-  { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
+  { hole: (q, extra, signal) => fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}${extra}`, {
       headers: { "User-Agent": UA }, signal }), parse: parseHtmlHits },
-  { hole: (q, signal) => fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q }),
+  { hole: (q, extra, signal) => fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams([["q", q], ...new URLSearchParams(extra)]),
       headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded" }, signal }), parse: parseHtmlHits },
-  { hole: (q, signal) => fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, {
+  { hole: (q, extra, signal) => fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}${extra}`, {
       headers: { "User-Agent": UA }, signal }), parse: parseLiteHits },
 ];
+const REGIONS: Record<string, string> = { DE: "de-de", AT: "at-de", CH: "ch-de", GB: "uk-en", US: "us-en", FR: "fr-fr", ES: "es-es", IT: "it-it", NL: "nl-nl", PL: "pl-pl", TR: "tr-tr" };
+const pageExtras = ({ country, language }: SearchPlace, age?: SearchAge) => {
+  const region = country && REGIONS[country];
+  return (region && (!language || region.endsWith("-" + language)) ? "&kl=" + region : "") + (age ? "&df=" + age[0] : "");
+};
 
 const letters = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
   // "L.U.K.A.S." and "Lukas" are the same word.
@@ -62,120 +68,97 @@ export function searchFit(query: string, results: SearchResult[]): number {
 }
 const POOR_FIT = 0.4;
 
-/** Who refused keeps its rest: a rate limit as long as it asks for, a refused key ten minutes. Asking again at once only costs time. */
-const explicitRefusals = new Set([401, 402, 403, 429]);
-const resting = new Map<string, number>();
-export const rests = (service: string) => (resting.get(service) ?? 0) > Date.now();
-export function refused(service: string, status: unknown, retryAfter?: unknown): void {
-  if (!explicitRefusals.has(Number(status))) return;
-  const seconds = Number(status) === 429 ? Number(retryAfter) || 60 : 600;
-  resting.set(service, Date.now() + Math.min(3600, Math.max(1, seconds)) * 1000);
-}
-
+const pageKey = (url: string) => {
+  try {
+    const page = new URL(url);
+    for (const name of [...page.searchParams.keys()]) if (/^(?:utm_\w+|fbclid|gclid|msclkid)$/i.test(name)) page.searchParams.delete(name);
+    return page.host.replace(/^www\./, "") + page.pathname.replace(/\/$/, "") + page.search;
+  } catch { return url; /* compared as it is */ }
+};
 /** The same page twice, once with a tracking parameter, is one hit. The better place wins. */
 export function distinct(results: SearchResult[], most = 8): SearchResult[] {
   const seen = new Set<string>();
-  return results.filter(({ url }) => {
-    let key = url;
-    try {
-      const page = new URL(url);
-      for (const name of [...page.searchParams.keys()]) if (/^(?:utm_\w+|fbclid|gclid|msclkid)$/i.test(name)) page.searchParams.delete(name);
-      key = page.host.replace(/^www\./, "") + page.pathname.replace(/\/$/, "") + page.search;
-    } catch { /* compared as it is */ }
-    return !seen.has(key) && !!seen.add(key);
-  }).slice(0, most);
+  return results.filter(({ url }) => { const key = pageKey(url); return !seen.has(key) && !!seen.add(key); }).slice(0, most);
 }
 /** Fewer hits are cheaper to read. Below eight only after comparing the answers (docs/web-search.md). */
 const hitLimit = () => { const n = Number(process.env.LUKAS_SEARCH_HITS); return Number.isInteger(n) && n >= 3 && n <= 8 ? n : 8; };
 
 export type BraveFailure = Error & { /** Missing when the answer never came. Then nobody knows whether the search is billed. */ status?: number };
+export type SearchAim = { kind: SearchKind; age?: SearchAge; place: SearchPlace; signal?: AbortSignal };
 /** Brave Search, with the operator's own key. Terms and prices: https://brave.com/search/api/ */
-export async function braveSearch(query: string, key: string, signal?: AbortSignal): Promise<SearchResult[]> {
-  const url = "https://api.search.brave.com/res/v1/web/search?" + new URLSearchParams({ q: query.slice(0, 400), count: "8", text_decorations: "false" });
+export async function braveSearch(query: string, key: string, { kind, age, place, signal }: SearchAim): Promise<SearchResult[]> {
+  const index = kind === "news" || kind === "videos" ? kind : "web";
+  const url = `https://api.search.brave.com/res/v1/${index}/search?` + new URLSearchParams({ q: query.slice(0, 400), count: "8",
+    ...(index === "web" ? { text_decorations: "false" } : {}), ...(place.country ? { country: place.country } : {}), ...(place.language ? { search_lang: place.language } : {}), ...(age ? { freshness: "p" + age[0] } : {}) });
   const limit = AbortSignal.timeout(8000);
   const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit, redirect: "error", headers: { accept: "application/json", "x-subscription-token": key } });
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    refused("brave", response.status, response.headers.get("retry-after"));
-    throw Object.assign(Error(`Brave Search: HTTP ${response.status}`), { status: response.status });
+    throw Object.assign(Error(`Brave Search: HTTP ${response.status}`), { status: response.status, retryAfter: response.headers.get("retry-after") ?? undefined });
   }
-  const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string; age?: string }> } };
-  return distinct((data.web?.results ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? ""))
+  type Hit = { title?: string; url?: string; description?: string; age?: string };
+  const data = await response.json() as { web?: { results?: Hit[] }; results?: Hit[] };
+  return distinct(((index === "web" ? data.web?.results : data.results) ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? ""))
     .map(hit => ({ title: text(hit.title ?? "") + (hit.age ? ` (${text(hit.age)})` : ""), url: hit.url!, snippet: text(hit.description ?? "") })), hitLimit());
 }
 
-/** A search with the key of a model provider, see provider-search.ts. Undefined: not available or nothing found. */
-export type ProviderSearch = (query: string, signal?: AbortSignal) => Promise<{ by: string; summary: string; results: SearchResult[] } | undefined>;
-
+/** A search with the key of a model provider, see search-providers.ts. */
+export type ProviderWay = {
+  name: "openai" | "claude";
+  /** What it throws says `status` if the provider refused, or `unsure` if the search may be billed without an answer. */
+  search(query: string, aim: SearchAim): Promise<{ summary?: string; results: SearchResult[] }>;
+};
 export type SearchOptions = {
-  provider?: ProviderSearch; signal?: AbortSignal;
-  /** The hosted service asks Brave itself, because it books the fee to an account. */
-  brave?: false;
+  /** Undefined: decided by the words of the query. */
+  kind?: SearchKind; age?: SearchAge;
+  /** Two ways at the same moment, to compare them. */
+  thorough?: boolean;
+  /** What the person wrote, only to tell the language. It is never sent. */
+  message?: string; country?: string;
+  providers?: ProviderWay[]; signal?: AbortSignal;
+  /** The key for Brave. Undefined: the one of this server. Null: none. */
+  braveKey?: string | null;
   /** One turn. The same search twice at the same moment is sent once. Nothing is kept for later. */
   turn?: string;
+  /** Told what Brave costs, in micro-USD. Providers are measured with their call. */
+  spent?: (micros: number) => void;
 };
-type Found = { head?: string; results?: SearchResult[]; problem?: string };
+export type Found = { head?: string; results?: SearchResult[]; problem?: string; /** Somebody searched properly and there was nothing. */ empty?: boolean };
+type Hits = { summary?: string; results: SearchResult[] };
+type Way = { name: WayName; paid: boolean; run: () => Promise<Hits> };
+type Failure = { status?: number; unsure?: boolean; retryAfter?: string };
+const TITLES: Record<WayName, string> = { brave: "Brave", openai: "OpenAI", claude: "Claude", duckduckgo: "DuckDuckGo", browser: "Browser" };
+export const BRAVE_MICROS = 5_000;
 const running = new Map<string, Promise<Found>>();
 
 export async function webSearch(query: string, observe?: ObserveWeb, options: SearchOptions = {}): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
-  const q = query.slice(0,1000), key = options.turn && options.turn + "\n" + q.toLowerCase().replace(/\s+/g, " ").trim();
+  const q = query.slice(0,1000), { turn, kind, age, thorough } = options;
+  const key = turn && [turn, kind, age, !!thorough, q.toLowerCase().replace(/\s+/g, " ").trim()].join("\n");
   let search = key ? running.get(key) : undefined;
   if (!search) {
-    search = find(q, options);
+    search = findOnWeb(q, options);
     if (key) { running.set(key, search); void search.catch(() => undefined).finally(() => running.delete(key)); }
   }
   const found = await search;
   return found.results ? (found.head ?? "") + format(found.results, observe) : found.problem!;
 }
 
-async function find(q: string, options: SearchOptions): Promise<Found> {
-  const { signal } = options, key = options.brave === false || rests("brave") ? undefined : process.env.BRAVE_SEARCH_API_KEY?.trim();
-  let poor: SearchResult[] | undefined;
-  let allowProvider = true;
-  if (key) {
-    try {
-      const results = await braveSearch(q, key, signal);
-      if (results.length && searchFit(q, results) >= POOR_FIT) return { results };
-      if (results.length) poor = results;
-    } catch (error) {
-      // A timeout or unreadable success may already have incurred a fee.
-      // Keep the free paths, but only pay another provider after a clear refusal.
-      const status = (error as BraveFailure | null)?.status;
-      allowProvider = status !== undefined && explicitRefusals.has(status);
-    }
-  }
-  signal?.throwIfAborted();
-  const found = allowProvider ? await options.provider?.(q, signal) : undefined;
-  if (found) return { head: localizedCopy.webSearchFoundBy(found.by) + "\n" + found.summary + "\n\n", results: found.results };
-  // Nobody else with a key: hits that hardly fit, and Lukas is told so.
-  if (poor) return { head: localizedCopy.webSearchHitsDoNotFit, results: poor };
-  /*
-   * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
-   * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.
-   */
-  const deadline = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000);
-  let independentOnly = false;
+/** The public pages of DuckDuckGo. Each may take 10 seconds, all together ALL_MS, or Lukas waits for a hanging one four times. */
+async function publicPages(q: string, { age, place, signal }: SearchAim): Promise<Hits> {
+  const deadline = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000), extra = pageExtras(place, age);
   for (const away of PATHS) {
     const rest = deadline - Date.now();
     if (rest < 250) break;
     let response: Response;
     try {
       const limit = AbortSignal.timeout(Math.min(10000, rest));
-      response = await away.hole(q, signal ? AbortSignal.any([signal, limit]) : limit);
+      response = await away.hole(q, extra, signal ? AbortSignal.any([signal, limit]) : limit);
     } catch { signal?.throwIfAborted(); continue; }
     if (!response.ok) {
       const status = response.status;
       await response.body?.cancel().catch(() => undefined);
-      if (status === 403 && browserServiceConfigured()) {
-        independentOnly = true;
-        break;
-      }
-      if (status === 401 || status === 403 || status === 429) {
-        throw Object.assign(new Error("HTTP " + status + localizedCopy.webSearchWhenSearchingWeb), {
-          status, retryAfter: status === 429 ? response.headers.get("retry-after") : undefined,
-        });
-      }
+      if (status === 401 || status === 403 || status === 429) throw denial(status, status === 429 ? response.headers.get("retry-after") ?? undefined : undefined);
       continue;
     }
     try {
@@ -183,18 +166,116 @@ async function find(q: string, options: SearchOptions): Promise<Found> {
       if (results.length) return { results };
     } catch { signal?.throwIfAborted(); /* unreadable or malformed page */ }
   }
-  if (browserServiceConfigured()) {
+  throw Error("No readable hits");
+}
+const denial = (status: number, retryAfter?: string) => Object.assign(new Error("HTTP " + status + localizedCopy.webSearchWhenSearchingWeb), { status, retryAfter });
+
+/** After this long no further way starts. */
+const NO_MORE_AFTER_MS = 60_000;
+
+/** Asks the way that suits this question best right now, and the next best one if it does not help. */
+export async function findOnWeb(q: string, options: SearchOptions): Promise<Found> {
+  const { signal } = options, kind = options.kind ?? kindOf(q), began = Date.now();
+  const aim: SearchAim = { kind, age: options.age, place: placeOf(q, options.message, options.country), signal };
+  const braveKey = options.braveKey === undefined ? process.env.BRAVE_SEARCH_API_KEY?.trim() : options.braveKey?.trim();
+  let refusal: Error | undefined, browserProblem: string | undefined, empty = false, unsure = false, paid = 0;
+
+  const ways: Way[] = [{ name: "duckduckgo", paid: false, run: () => publicPages(q, aim) }];
+  if (braveKey) ways.push({ name: "brave", paid: true, async run() {
+    options.spent?.(BRAVE_MICROS);
+    try { return { results: await braveSearch(q, braveKey, aim) }; }
+    catch (error) {
+      const { status, retryAfter } = error as Failure;
+      // Only a clear refusal costs nothing. After a timeout or an unreadable answer it may be billed.
+      if (status && status < 500 && status !== 408) { options.spent?.(-BRAVE_MICROS); throw Object.assign(Error("Brave refused"), { status, retryAfter }); }
+      throw Object.assign(Error("Brave did not answer"), { unsure: true });
+    }
+  } });
+  for (const provider of options.providers ?? []) ways.push({ name: provider.name, paid: true, run: () => provider.search(q, aim) });
+  if (browserServiceConfigured()) ways.push({ name: "browser", paid: false, async run() {
+    let result: BrowserSearch;
     try {
       // A separate RPC keeps an older browser service from silently ignoring
       // an exclusion flag and going back to the provider that denied the read.
-      const result = await browserServiceCall<BrowserSearch>(
-        independentOnly ? "search-independent" : "search", {query:q},
-      );
-      if (result.ok && result.results?.length) return { head: "[Browser-Websuche]\n" + (searchFit(q, result.results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : ""), results: result.results };
-      return { problem: localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked };
-    } catch { return { problem: localizedCopy.webSearchWebSearchRailwayBrowserCurrently }; }
+      result = await browserServiceCall<BrowserSearch>(rests("duckduckgo") ? "search-independent" : "search", {query:q});
+    } catch (error) { browserProblem = localizedCopy.webSearchWebSearchRailwayBrowserCurrently; throw error; }
+    if (result.ok && result.results?.length) return { results: result.results };
+    browserProblem = localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
+    throw Error("No readable hits");
+  } });
+
+  const open = (way: Way) => !rests(way.name) && !(way.paid && (unsure || paid >= 2))
+    // Whoever limits the reading of its public pages is not visited by another door. After a 403 the browser asks others.
+    && !(way.name === "browser" && [401, 429].includes(restingAfter("duckduckgo") ?? 0));
+  const attempt = async (way: Way) => {
+    const start = Date.now();
+    if (way.paid) paid++;
+    try {
+      const hits = await way.run();
+      // A provider has read and chosen itself, its words are not those of the query.
+      const fit = !hits.results.length ? 0 : hits.summary ? 1 : searchFit(q, hits.results);
+      // An answer without sources proves nothing. Only a list of hits that is really empty does.
+      if (!hits.results.length && way.name === "brave") empty = true;
+      remember(way.name, kind, fit >= POOR_FIT ? 1 : fit, Date.now() - start);
+      return { way, ...hits, fit };
+    } catch (error) {
+      signal?.throwIfAborted();
+      const { status, retryAfter, unsure: maybeBilled } = error as Failure;
+      refused(way.name, status, retryAfter);
+      remember(way.name, kind, 0, Date.now() - start);
+      if (maybeBilled) unsure = true;
+      else if (way.paid) paid--;
+      if (way.name === "duckduckgo" && status) refusal = error as Error;
+      return undefined;
+    }
+  };
+  type Answer = NonNullable<Awaited<ReturnType<typeof attempt>>>;
+  const one = ({ way, summary, results, fit }: Answer): Found => ({ results, head: fit < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit
+    : summary ? localizedCopy.webSearchFoundBy(TITLES[way.name]) + "\n" + summary + "\n\n" : way.name === "browser" ? "[Browser-Websuche]\n" : undefined });
+
+  signal?.throwIfAborted();
+  let best: Answer | undefined, left = ways, thrift = options.thorough ? QUALITY_FIRST : 1;
+  const next = () => ranked(left.filter(open), kind, thrift);
+  if (options.thorough) {
+    const pair = next().slice(0, 2);
+    left = left.filter(way => !pair.includes(way));
+    const answers = (await Promise.all(pair.map(attempt))).filter((answer): answer is Answer => !!answer?.results.length).sort((a, b) => b.fit - a.fit);
+    signal?.throwIfAborted();
+    const fitting = answers.filter(({ fit }) => fit >= POOR_FIT);
+    if (fitting.length === 2) return compared(fitting);
+    if (fitting.length) return one(fitting[0]);
+    best = answers[0];
   }
+  for (let way = next()[0]; way && Date.now() - began < NO_MORE_AFTER_MS; way = next()[0]) {
+    const tried = way;
+    left = left.filter(other => other !== tried);
+    const answer = await attempt(tried);
+    signal?.throwIfAborted();
+    if (!answer) continue;
+    if (answer.results.length && answer.fit >= POOR_FIT) return one(answer);
+    if (answer.results.length && (!best || answer.fit > best.fit)) best = answer;
+    // It searched and did not find it. Now a better search is worth more than a cheap one.
+    thrift = QUALITY_FIRST;
+  }
+  // Hits that hardly fit are better than none, and Lukas is told so.
+  if (best) return one(best);
+  if (empty) return { problem: localizedCopy.webSearchNothingFound, empty };
+  if (browserProblem) return { problem: browserProblem };
+  if (refusal) throw refusal;
+  // Everybody who could be asked still rests.
+  const status = restingAfter("duckduckgo");
+  if (status) throw denial(status);
   return { problem: localizedCopy.webSearchWebSearchFailedNoSearch };
+}
+
+/** Two searches side by side. What both found comes first, and Lukas is asked to compare. */
+function compared(answers: Array<{ way: Way; summary?: string; results: SearchResult[] }>): Found {
+  const names = answers.map(({ way }) => TITLES[way.name]), pages = answers.map(({ results }) => new Set(results.map(({ url }) => pageKey(url))));
+  const both = ({ url }: SearchResult) => pages.every(seen => seen.has(pageKey(url)));
+  const mixed: SearchResult[] = [];
+  for (let i = 0; i < 12; i++) for (const { results } of answers) if (results[i]) mixed.push(results[i]);
+  const results = distinct([...mixed.filter(both), ...mixed.filter(hit => !both(hit))], 12);
+  return { results, head: localizedCopy.webSearchCompared(names.join(" + ")) + "\n" + answers.filter(({ summary }) => summary).map(({ way, summary }) => `${TITLES[way.name]}: ${summary}\n\n`).join("") };
 }
 
 // Preserve the existing module API for consumers.

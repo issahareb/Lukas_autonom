@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 const dir=mkdtempSync(join(process.cwd(),'.browser-service-check-'));
 const stub=join(dir,'stub.mjs');const output=join(dir,'entry.mjs');
 writeFileSync(stub,'export const sshExec=()=>{throw Error("SSH MUST NOT RUN")};export const shQuote=x=>x;export const logger={info(){},warn(){}};');
-await build({stdin:{contents:'export { renderPage, bedienePage } from "./src/lib/browser"; export { webSearch } from "./src/lib/web-search"; export { waehleWerkzeuge, werkzeugeNachFehler } from "./src/lib/tool-selection";',resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:output,plugins:[{name:'no-ssh',setup(b){b.onResolve({filter:/(code-sandbox|logger)$/},()=>({path:stub}));}}]});
+await build({stdin:{contents:'export { renderPage, bedienePage } from "./src/lib/browser"; export { webSearch } from "./src/lib/web-search"; export { forgetSearches } from "./src/lib/search-choice"; export { waehleWerkzeuge, werkzeugeNachFehler } from "./src/lib/tool-selection";',resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:output,plugins:[{name:'no-ssh',setup(b){b.onResolve({filter:/(code-sandbox|logger)$/},()=>({path:stub}));}}]});
 const oldFetch=globalThis.fetch;const oldUrl=process.env.LUKAS_BROWSER_URL;const oldToken=process.env.LUKAS_BROWSER_TOKEN;
 try{
- const {renderPage,bedienePage: operatePage,webSearch,waehleWerkzeuge: chooseTools,werkzeugeNachFehler: toolsAfterError}=await import(output);
+ const {renderPage,bedienePage: operatePage,webSearch,forgetSearches,waehleWerkzeuge: chooseTools,werkzeugeNachFehler: toolsAfterError}=await import(output);
  process.env.LUKAS_BROWSER_URL='http://browser.internal:8080';process.env.LUKAS_BROWSER_TOKEN='test-token-only';
  let calls=[];
  globalThis.fetch=async(url,options)=>{calls.push({url:String(url),options}); if(String(url).includes('duckduckgo')) return new Response('blocked',{status:403});return Response.json({ok:true,results:[{title:'Verified source',url:'https://example.com/news',snippet:'Current information'}],text:'Rendered JS',schritte:[]});};
@@ -28,12 +28,12 @@ try{
  assert.equal(calls.filter(c=>c.url.includes('duckduckgo')).length,1);
  assert.equal(JSON.parse(calls.at(-1).options.body).query,'kommende Proteste');
  for(const status of [401,429]){
-   calls=[];
+   calls=[];forgetSearches();
    globalThis.fetch=async url=>{calls.push(String(url));return new Response('',{status,headers:{'retry-after':'17'}})};
    await assert.rejects(webSearch('test'),err=>err.status===status && (status!==429||err.retryAfter==='17'));
    assert.equal(calls.length,1);
  }
- calls=[];
+ calls=[];forgetSearches();
  globalThis.fetch=async url=>{
    calls.push(String(url));
    return String(url).includes('duckduckgo') ? new Response('empty',{status:202}) :

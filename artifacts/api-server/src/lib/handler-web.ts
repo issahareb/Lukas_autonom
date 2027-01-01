@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ToolContext } from "./lukas-tools";
 import { webSearch } from "./web-search";
-import { providerSearch } from "./provider-search";
+import { oneOf, SEARCH_AGES, SEARCH_KINDS } from "./search-choice";
+import { searchProviders } from "./provider-search";
 import { type ConnectorReview } from "./mcp-contract";
 import type { RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
 import { fetchUrl } from "./web-reader";
@@ -16,7 +17,9 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
         ctx.observeWeb,
       );
     case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
+      return await webSearch(String(input.query), ctx.observeWeb, {
+        kind: oneOf(SEARCH_KINDS, input.kind), age: oneOf(SEARCH_AGES, input.age), thorough: input.thorough === true, message: ctx.rawUserMessage,
+        providers: searchProviders(), signal: ctx.signal, turn: ctx.progressKey });
     default: throw Error("Unregistered module action");
   }
 }
