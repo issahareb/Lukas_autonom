@@ -36,7 +36,65 @@ Nur die vorhandenen StoreKit-Preise und Laufzeiten verwenden. Kein neues Probeab
 
 Kostenlos ist die Vorgabe. Für jeden zu verkaufenden Skill muss der Betreiber ein eigenes von Apple freigegebenes, nicht verbrauchbares Einmalkaufprodukt mit dem Präfix digital.hareb.lukas.skill. hinterlegen. Die Zuordnung ist eindeutig und bleibt bei späteren Fassungen stabil. Abos laufen getrennt. LUKAS_SKILL_STORE ist standardmäßig off. Sandbox und Production sind getrennte Konfigurationen und müssen getrennte Datenbanken verwenden. Produkt und Umgebung müssen zur tatsächlichen App passen. Die App liest den Preis von StoreKit. Der Server prüft signierte Transaktionen, Konto, Produkt, Umgebung, Rückerstattung und ältere Wiederholungen. Wiederherstellung ist an das ursprüngliche LUKAS-Konto gebunden. Die Verarbeitung von Apple-Benachrichtigungen muss vor dem Verkaufsstart funktionieren.
 
-Ab dem ersten Verkauf erhält der Ersteller 95 Prozent und Hareb Digital 5 Prozent. Es gibt keine Einführungsphase. Zahlungen bleiben deaktiviert. Ausschlaggebend ist der tatsächlich abgerechnete Nettoerlös. [src/workspace/settlement.ts](src/workspace/settlement.ts) verarbeitet eindeutig referenzierte, bereits abgeglichene Abrechnungszeilen in kleinsten Währungseinheiten je Produkt und Währung. Korrekturen und Erstattungen werden als negative Zeilen mit eigener Referenz gebucht. Rundung erfolgt kumuliert. Gemeldete Ladenpreise erzeugen keine Gutschrift. Eine Überweisung, Identitätsprüfung und automatische Anbindung der Apple-Finanzberichte sind nicht enthalten. Vor realem Betrieb die Auszahlungsabwicklung und Bedingungen freigeben.
+Ab dem ersten Verkauf erhält der Ersteller 95 % des Nettoerlöses und Hareb Digital 5 %. Zahlungen bleiben standardmäßig deaktiviert. Der Server speichert den ersten konfigurierten Starttag dauerhaft. Beim Einreichen eines kostenpflichtigen Skills kann der Ersteller je Fassung einen Wunscherlös in Euro nach Gebühren und vor eigenen Steuern angeben. Die iPhone-App zeigt eine Kalkulation. Die Moderation ordnet wie bisher das passende StoreKit-Produkt zu. Eine genehmigte neue Fassung ersetzt das bisherige Ziel. Altversionen ohne Ziel bleiben ausschließlich bei StoreKit.
+
+### Apple-Abrechnung
+
+[settlement.ts](src/workspace/settlement.ts) erhält allein bereits abgeglichene Finanzzeilen. Basis bleibt der von Apple abgerechnete Nettoerlös, nicht der Endkundenpreis. Zusammengesetzte Referenz aus Periode, Bericht und Zeile beibehalten. Für neue Verkäufe ist soldOn im Format YYYY-MM-DD als belegter ursprünglicher Verkaufstag erforderlich. Bei einer verspäteten Meldung wird der damalige Satz angewandt. Fehlt die belegbare Zuordnung, die Position zurückstellen. Kein Ersatz durch Importzeit oder Monatsanfang.
+
+Für eine Rückgabe oder die Rücknahme einer Rückgabe eine eigene Referenz und correctionOf mit der vollständigen Referenz der positiven Ausgangszeile liefern, ohne soldOn. Sammelrückgaben ggf. auf mehrere belegte Ursprünge aufteilen. Erstattungen werden auf den Ausgangsbetrag begrenzt. Je Produkt, Währung und Satz wird kumulativ gerundet. Historische Buchungen ohne Tarifspalte bleiben unverändert in ihrem früheren 10-%-Topf. Schon verarbeitete Referenzen dürfen nicht mit anderen Werten erneut verwendet werden.
+
+Der Apple-Richtpreis kalkuliert beispielhaft mit 19 % deutscher Endkunden-USt. und 30 % Apple-Gebühr, optional 15 % bei tatsächlich geltenden Sonderkonditionen. Storefront, Steuerkategorie, Gebühren und verfügbare Preispunkte können abweichen. Die App ändert nie selbst die Apple-Preisstufen. Die Apple-Finanzberichte und Überweisungen für Apple-Erlöse bleiben administrative Vorgänge. Ein Webkauf erzeugt keine Apple-Finanzzeile.
+
+### Web-Marktplatz mit Stripe Connect
+
+Unter /skills zeigt die Cloud nach Anmeldung die freigegebenen Angebote. Die Anmeldung findet bei LUKAS statt. Der Käufer fordert beim ersten Anmelden selbst einen Code für seine bei LUKAS hinterlegte E-Mail-Adresse an. Für den Shop wird eine Sitzung für zwölf Stunden in einem Secure-, HttpOnly- und SameSite-Lax-Cookie gehalten. Nur ausdrücklich freigegebene Shop-Endpunkte akzeptieren das Cookie mit eigenem Request-Header und bei POST mit passendem Origin. Die restliche Cloud verlangt weiterhin Bearer-Anmeldung. Die öffentliche iPhone-Kaufansicht bleibt bei StoreKit und enthält keine externen Kaufverweise.
+
+- [shop.ts](src/workspace/shop.ts) lädt Stripe.js erst beim Öffnen einer Bestellung. Das Express Checkout Element zeigt Apple Pay und Google Pay bei Geräte-, Browser- und Kontounterstützung. Darunter erscheint das eingebettete Payment Element für Karten. Stripe Link wird in beiden Elementen ausgeschlossen. Es ist kein zusätzliches Stripe-Konto für den Käufer erforderlich. Kartendaten gelangen direkt an Stripe.
+- Es gibt keine gehostete Checkout-Weiterleitung. Die Bestätigung nutzt redirect=if_required. Eine Bank kann eine externe Freigabe oder 3-D Secure verlangen. Die Rückkehr führt über /skills/checkout/return zu /skills. Keine Querystrings dieser Rückkehr-URL in Access-Logs oder Analytics erfassen. Nur die Bestell-ID darf für den Rückweg im Tab gespeichert werden. Die Kaufbestätigung mit Referenz erscheint erst nach serverseitiger Bestätigung.
+- [payments.ts](src/workspace/payments.ts) erstellt einmalige PaymentIntents mit dem Typ card für das verbundene Konto (Direct Charges). Es werden keine Stripe-Kundendatensätze angelegt, Karten gespeichert oder E-Mail-Belege per receipt_email angefordert. Automatische Stripe-Belege für erfolgreiche Zahlungen und Rückerstattungen sowie Link vor Freischaltung auf den betroffenen Konten in den Dashboard-Einstellungen kontrollieren und bei Bedarf deaktivieren. Banknachrichten und gesetzlich erforderliche Belege sind unabhängig. Die Kaufanzeige ersetzt keine vorgeschriebene Rechnung oder Vertragsbestätigung.
+- [pricing.ts](src/workspace/pricing.ts) berechnet ab 1 € den kleinsten Centpreis für den gewünschten Erstellererlös nach kalkulierten Zahlungs- und Plattformgebühren, vor eigenen Steuern. Bei beispielhaft 1,5 % plus 25 Cent ergeben sich für 100 € Zielbetrag 101,78 € zum Start und 104,97 € danach. Die Kostenannahmen gelten pro freigegebenem Verkäufer. Die tatsächliche Gebühr hängt unter anderem von Karte, Land und Vertrag ab. Bei 0 % entfällt application_fee_amount. Anschließend beträgt die Provision 3 % des Web-Endpreises. Für die Apple-Abrechnung zählt der Apple-Nettoerlös.
+- Der Zahlungsdienstleister verwaltet die Auszahlung auf das Bankkonto des Erstellers. Das Webjournal enthält den Kaufpreis und die kalkulatorische Provision. Es ist kein zweiter Überweisungsauftrag. Abo-Budgets und Apple-Buchungen bleiben separat.
+
+### Konfiguration für einen späteren Pilotbetrieb
+
+Die Webzahlung bleibt standardmäßig deaktiviert. Getrennte Datenbanken und Zugangsdaten für Sandbox und Produktion vorsehen. Keine Schlüssel in App, Chat, Beispieldateien oder Git hinterlegen.
+
+| Variable | Verwendung |
+|---|---|
+| LUKAS_SKILL_LAUNCH_UTC | Gemeinsamer erster Verkaufstag, YYYY-MM-DD um 00:00 UTC. Erster Zugriff speichert das Datum je Datenbank. Das Monatsende wird auf den letzten gültigen Tag begrenzt. |
+| LUKAS_SKILL_APPLE_BPS | Optional 1500 statt der kalkulatorischen 3000 Basispunkte. |
+| LUKAS_SKILL_WEB | Standard aus. Explizit Sandbox oder Production, passend zu LUKAS_SKILL_STORE. |
+| LUKAS_SKILL_WEB_ORIGIN | Exakter öffentlicher HTTPS-Origin der Cloud ohne Pfad oder abschließenden Schrägstrich. |
+| LUKAS_SKILL_STRIPE_PUBLIC | Veröffentlichbarer Plattformschlüssel für die jeweilige Umgebung. |
+| LUKAS_SKILL_STRIPE_SECRET | Geheimer Plattformschlüssel für den Server. |
+| LUKAS_SKILL_STRIPE_WEBHOOK | Signaturgeheimnis für den jeweiligen Connect-Endpunkt. |
+| LUKAS_SKILL_STRIPE_SELLERS | Serverseitige Zuordnung der LUKAS-Ersteller-UUID zum freigegebenen Stripe-Konto, Anbietername und Gebührenannahmen. |
+
+Schematisches Beispiel mit inaktivem Testeintrag
+
+```json
+{
+  "00000000-0000-4000-8000-000000000001": {
+    "profile": "acct_example",
+    "name": "Beispielanbieter",
+    "approved": false,
+    "costs": {"bps":150,"fixed":25}
+  }
+}
+```
+
+Der Betreiber ordnet im Pilot ein bestehendes verbundenes Verkäuferkonto nach Identitäts-, Steuer- und Vertragsfreigabe manuell zu. Verkäufer-Onboarding und Stripe-Dashboard bleiben außerhalb des Käufer-Checkouts. Der Server verlangt aktive Kartenannahme, charges_enabled und payouts_enabled. Vor dem ersten Verkauf die Domain für Wallets auf den betreffenden verbundenen Konten registrieren. Konto, Währung, Preis und Plattformanteil kommen ausschließlich vom Server. Den Rechtsrahmen für Verkäufe, Kundendokumente, Widerruf, Steuern, Verkäuferbedingungen und Gebühren vor Echtgeldbetrieb festlegen.
+
+### Zahlungsstatus und Rückabwicklung
+
+1. Im späteren Betrieb für Ereignisse auf verbundenen Konten den Snapshot-Webhook POST /skills/events/stripe einrichten. Mindestens payment_intent.succeeded, payment_intent.payment_failed, payment_intent.canceled, charge.refunded, charge.dispute.created, charge.dispute.updated und charge.dispute.closed abonnieren. Test- und Livezustellung getrennt halten.
+2. [stripe-events.ts](src/workspace/stripe-events.ts) verifiziert Zeitstempel und Signatur auf dem unveränderten Request-Body vor der JSON-Middleware. Je Connect-Konto, Umgebung und PaymentIntent sind nur passende LUKAS-Aufträge relevant. Das Ereignis stößt einen erneuten Abruf an. Eine Clientantwort oder die Rückkehrseite allein schaltet keinen Skill frei.
+3. [checkout.ts](src/workspace/checkout.ts) bindet pro Käufer und Angebot einen aktiven Auftrag an genau ein Verkäuferkonto und eine Edition. Checkout-Secrets werden nur dem Käufer für den aktuellen Vorgang übermittelt und nie als URL oder in der Datenbank hinterlegt. Bei einem abgebrochenen Formular dient derselbe Intent zum Fortsetzen. Vor einer Preisänderung muss Stripe die Stornierung eines veralteten offenen Intents bestätigen. Nach unsicherer Erstellung nur mit identischem Schlüssel und unveränderten Daten im sicheren Wiederholungsfenster fortsetzen. Ältere unklare Vorgänge im Anbieter-Dashboard anhand der Bestell-ID klären. Niemals blind ein zweites Mal belasten.
+4. Eine bestätigte Teilrückgabe reduziert den Erlös, eine vollständige Rückgabe oder ein voller aktiver Chargeback sperrt das zugehörige Kaufrecht. Ein gewonnenes Verfahren kann den Anspruch wiederherstellen. Weitere gültige Kaufrechte bleiben erhalten. Die aktuelle Anbieterhistorie und eine Versionssperre verhindern doppelte Buchungen. Der Webverkauf kann gestoppt werden. Für nachlaufende Meldungen die Store-Umgebung, Connect-Zugriff und Webhook-Schlüssel erhalten.
+5. Die Plattformprovision wird bei Direct Charges nicht in jedem Fall automatisch zurückgebucht. Bei Erstattungen die zugehörige Gebührenrückgabe bei Stripe veranlassen und mit dem Journal abgleichen. Diese Version löst weder Erstattungen noch Banküberweisungen selbst aus.
+
+Dokumentation zu [Direct Charges](https://docs.stripe.com/connect/direct-charges), [Zahlungsdomains](https://docs.stripe.com/payments/payment-methods/pmd-registration), [Wallets](https://docs.stripe.com/elements/express-checkout-element), [Kartenformular](https://docs.stripe.com/payments/payment-element), [Belegen](https://docs.stripe.com/receipts) und [Connect-Webhooks](https://docs.stripe.com/connect/webhooks).
 
 ## Lokal prüfen
 
