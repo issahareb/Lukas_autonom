@@ -46,6 +46,17 @@ struct AccountSections: View {
                             }
                         }
                 }
+                if let state = account.personalKnowledge {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(t("Personal server", "Persönlicher Server"), systemImage: "externaldrive.connected.to.line.below")
+                        Text(state == "connected"
+                             ? t("Connected. Lukas can use your approved knowledge in this account’s chats.",
+                                 "Verbunden. Lukas kann dein freigegebenes Wissen in den Chats dieses Kontos nutzen.")
+                             : t("No server knowledge is available right now. Your original data stays on your server.",
+                                 "Gerade ist kein Wissen vom Server verfügbar. Deine Originale bleiben dort erhalten."))
+                            .font(.footnote).foregroundStyle(.muted)
+                    }.accessibilityIdentifier("personal-knowledge")
+                }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)

@@ -81,3 +81,7 @@ Sicherung bewahrt auch nicht inventarisierte Tabellen und deren Abhängigkeiten.
 - [Cloud-Schema](../../services/cloud/src/db.ts), [Skill-Verlauf](../../services/cloud/src/community-schema.ts), [Rechner](../../services/cloud/src/computer.ts)
 - [Persönliches Schema](../../lib/db/src/schema), [privater Zugang](../../artifacts/api-server/src/middlewares/auth.ts), [Videoformat](../../artifacts/api-server/src/lib/attachment-video.ts)
 - [Selektiver persönlicher Export](../../artifacts/api-server/src/lib/backup.ts). Enthält auch Firmenbereiche, lässt Zugangsdaten aus und reicht allein weder als private Übernahme noch als vollständige Sicherung.
+
+## Bestehendes Cloud-Konto an Personal anbinden
+
+Für einen getrennt registrierten Zugang gilt [Persönlichen Server verbinden](PERSONAL-LINK.md). Der Ablauf lässt beide Anmeldungen und die Originaldaten bestehen.

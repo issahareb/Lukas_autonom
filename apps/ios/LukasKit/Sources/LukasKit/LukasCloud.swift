@@ -81,6 +81,8 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var phoneRequests: Bool?
+        /// Present only on the account paired with a personal installation.
+        public var personalKnowledge: String?
         public var owner: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?

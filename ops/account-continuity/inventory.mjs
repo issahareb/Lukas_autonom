@@ -18,13 +18,13 @@ function address(s) {
 
 // An allowlist, not a discovery-based export. Never query other schemas for data.
 const personal = [
-  'profil', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
+  'profil', 'firmenwissen', 'telefon_gedaechtnis', 'tagesberichte', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
   'known_agents', 'status', 'emotions', 'character', 'diary', 'goals', 'ziel_arbeit',
   'ziel_berichte', 'skills', 'subagents', 'gruppen', 'gruppen_nachrichten',
   'conversations', 'messages', 'source_marks', 'attachments', 'attachment_chunks',
   'arbeitsfortschritt', 'lauf_schritte', 'media_jobs', 'dauerauftraege', 'code_proposals'
 ];
-const direct = ['facts', 'conversations', 'jobs', 'learned_skills', 'learning_drafts'];
+const direct = ['project_books', 'facts', 'conversations', 'jobs', 'learned_skills', 'learning_drafts'];
 const relations = {
   messages: 'cloud.messages r JOIN cloud.conversations c ON c.id=r.conversation_id WHERE c.account_id=$1',
   files: 'cloud.files r JOIN cloud.conversations c ON c.id=r.conversation_id WHERE c.account_id=$1',
@@ -78,6 +78,27 @@ const cloudCheck = `
 
 // Bind to a UUID obtained independently from an authenticated session.
 // A contact address or an approximate account count is never proof.
+// This path deliberately does NOT add an email alias to an old Cloud UUID.
+// An independently registered target can be paired to Personal on its own.
+async function destination(db, input) {
+  if (typeof input.account !== 'string' || typeof input.source !== 'string' || !uuid.test(input.account) || !uuid.test(input.source) || input.source === input.account) hold('LINK_IDS');
+  const next = address(input.next);
+  const { rows: [r] } = await db.query(`
+    SELECT
+      EXISTS (SELECT FROM cloud.accounts a JOIN cloud.identities i ON i.account_id=a.id
+        WHERE a.id=$1 AND a.guest_left IS NULL AND a.stopped_at IS NULL
+          AND i.provider='email' AND i.subject=$2) AS verified,
+      EXISTS (SELECT FROM cloud.accounts WHERE lower(btrim(email))=$2 AND id<>$1) AS collision,
+      EXISTS (SELECT FROM cloud.identities WHERE provider='email' AND lower(btrim(subject))=$2
+        AND (account_id<>$1 OR subject<>$2)) AS identity_collision,
+      EXISTS (SELECT FROM cloud.identities WHERE account_id=$1
+        AND NOT (provider='email' AND subject=$2)) AS other_methods
+  `, [input.account, next]);
+  if (!r.verified || r.collision || r.identity_collision) hold('UNVERIFIED_OR_AMBIGUOUS_DESTINATION');
+  if (r.other_methods) hold('VERIFY_ALL_SIGN_IN_METHODS');
+  return { destinationVerified: true };
+}
+
 async function classify(db, input) {
   const id = input.account;
   if (typeof id !== 'string' || !uuid.test(id)) hold('EXPECTED_ACCOUNT_REQUIRED');
@@ -159,10 +180,15 @@ async function inventory(db, input) {
   if (typeof input.key !== 'string' || !/^[0-9a-f]{64}$/.test(input.key)) hold('LOCAL_KEY_REQUIRED');
   const key = Buffer.from(input.key, 'hex');
   const args = cloud ? [input.account] : [];
-  const identity = cloud ? await classify(db, input) : undefined;
+  const pairing = input.purpose === 'personal-link';
+  if (input.purpose !== undefined && !pairing) hold('PURPOSE');
+  if (pairing && (typeof input.account !== 'string' || typeof input.source !== 'string' || !uuid.test(input.source) || !uuid.test(input.account) || input.source === input.account ||
+      input.old !== undefined || input.phase === 'retired')) hold('PAIRING_SCOPE');
+  const identity = cloud ? (pairing ? await destination(db, input) : await classify(db, input)) : undefined;
   // Bind even a not-yet-linked destination to the original request.
   const binding = createHmac('sha256', key)
-    .update(JSON.stringify(cloud ? [input.scope, input.account, input.old, input.next] : [input.scope]))
+    .update(JSON.stringify(pairing ? [input.scope, input.purpose, input.source, input.account, address(input.next)]
+      : cloud ? [input.scope, input.account, input.old, input.next] : [input.scope]))
     .digest('hex');
   const { rows: [checks] } = await db.query(cloud ? cloudCheck : personalCheck, args);
   const review = Object.keys(checks).filter(k => checks[k] !== false);
@@ -187,11 +213,21 @@ async function inventory(db, input) {
   } else {
     await verifyVideos(db);
     for (const name of personal) await record(name, `public.lukas_${name} r`);
+    if (pairing) {
+      // A new table must never disappear silently from a source/restore comparison.
+      // No automatic SELECT on an unknown relation, even on the isolated copy.
+      const { rows } = await db.query(`SELECT relname FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace
+        WHERE n.nspname='public' AND t.relkind IN ('r','p','f','m') ORDER BY relname`);
+      const unclassified = rows.map(r => r.relname).filter(name => !personal.some(table => name === 'lukas_' + table));
+      const approved = input.archiveOnly ?? [];
+      if (!Array.isArray(approved) || !isDeepStrictEqual(approved, unclassified)) hold('REVIEW_ARCHIVE_ONLY_TABLES');
+      tables.archiveOnly = { count: unclassified.length, mac: createHmac('sha256',key).update(JSON.stringify(unclassified)).digest('hex') };
+    }
   }
   const before = input.baseline;
   if (before) {
     if (before.version !== 1 || before.binding !== binding || before.scope !== input.scope || before.phase !== 'before' ||
-        before.status !== 'INVENTORY_ONLY' || (cloud && before.identity?.previous !== true)) hold('WRONG_BASELINE');
+        before.status !== 'INVENTORY_ONLY' || (cloud && (pairing ? before.identity?.destinationVerified !== true : before.identity?.previous !== true))) hold('WRONG_BASELINE');
     if (!isDeepStrictEqual(before.tables, tables)) hold('DATA_DRIFT');
     if (cloud && input.phase === 'rollback' && !isDeepStrictEqual(before.identity, identity)) hold('IDENTITY_DRIFT');
   }

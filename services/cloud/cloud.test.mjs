@@ -168,7 +168,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "personal-link", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -376,6 +376,38 @@ test("Google: an address that Google does not vouch for needs a code", async () 
   assert.deepEqual((await phone(again.data.token).get("/cloud/account")).data.signIn, ["email", "google"]);
   assert.equal((await enter({ sub: "g-2", email: "dora@gmail.com" })).status, 200);
   assert.equal((await enter({ sub: "g-3", email: "emil@team.example", hd: "team.example" })).status, 200);
+});
+
+test("Personal knowledge is private to the proven destination, not a plan or operator privilege", async () => {
+  const email = "personal-pair@example.org", user = await signIn(email), other = await signIn("unpaired@example.org");
+  const account = (await user.get("/cloud/account")).data.id;
+  const stranger = (await other.get("/cloud/account")).data.id;
+  const source = "00000000-0000-4000-8000-000000000001";
+  const pair = { email, account, source };
+  let reads = 0;
+  const reader = {query: async (sql, args) => {
+    reads++;
+    assert.deepEqual(args.slice(0,3), [source,account,email]);
+    assert.match(sql,/personal_link[.]visible/);
+    return {rowCount:2,rows:[{kind:"memory",excerpt:"Test record"}, {kind:"memory",excerpt:"password: redacted"}]};
+  }};
+  const knowledge = new m.PersonalKnowledge(pool, reader, pair);
+  assert.equal(await knowledge.status(stranger), undefined);
+  assert.equal(await knowledge.context(stranger,"test",400),"");
+  assert.equal(await new m.PersonalKnowledge(pool,reader,{...pair,account:stranger}).status(stranger),undefined);
+  assert.equal(reads,0);
+  assert.equal(await knowledge.status(account),"connected");
+  const text = await knowledge.context(account,"test",400);
+  assert.match(text,/Test record/);
+  assert.doesNotMatch(text,/redacted/);
+  assert.equal(await knowledge.context(account,"test",40),"");
+  const lost = new m.PersonalKnowledge(pool,{query:async()=>{throw Error("private connection");}},pair);
+  assert.equal(await lost.status(account),"unavailable");
+  await pool.query("DELETE FROM identities WHERE account_id=$1 AND provider='email'",[account]);
+  assert.equal(await knowledge.context(account,"test",400),"");
+  assert.equal(reads,2);
+  assert.equal(m.personalSettings({}),undefined);
+  assert.throws(()=>m.personalSettings({LUKAS_PERSONAL_EMAIL:email}),/Incomplete/);
 });
 
 test("X: the service trades the code in itself and keeps only who it is", async () => {

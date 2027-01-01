@@ -179,6 +179,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
+      personalKnowledge: await chats.personalStatus(account),
       storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
   });
   app.delete("/api/cloud/account", async (req, res) => {

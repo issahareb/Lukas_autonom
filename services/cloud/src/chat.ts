@@ -42,6 +42,7 @@ import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./fi
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
 import { announce, ASKS_BELOW, charge, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
+import type { PersonalKnowledge } from "./personal-link";
 import { recall, recallBudget } from "./memory";
 import type { Profile } from "./meet";
 import { inspectWithoutSetup } from "@workspace/lukas-core/agent/skill-mcp";
@@ -110,7 +111,11 @@ export class Chats {
   /** How long a planned job and a small call beside the conversations may take. */
   longest = 12 * 60_000;
   brief = 22_000;
-  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers, private readonly keys?: Keys) {}
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers, private readonly keys?: Keys, private readonly personal?: PersonalKnowledge) {}
+
+  async personalStatus(account: string) {
+    return this.personal?.status(account).catch(() => undefined);
+  }
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
@@ -274,6 +279,15 @@ export class Chats {
     const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    // Use the same memory allowance. Do not copy external rows to Cloud facts,
+    // persist a second prompt, or broadcast them to jobs or the errand helpers.
+    if (!job && !signal.aborted && this.personal && text.trim() && await allowed(this.pool, this.config, account)) {
+      const excerpt = await this.personal.context(account, text, Math.min(800, memory.remaining)).catch(() => "");
+      if (excerpt && !signal.aborted) {
+        memory.remaining -= estimateTokens(excerpt);
+        messages.splice(messages.length - 1, 0, { role: "user", content: excerpt });
+      }
+    }
     const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
