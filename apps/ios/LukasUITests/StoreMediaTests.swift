@@ -29,7 +29,7 @@ final class StoreMediaTests: CloudWalk {
             app.buttons["meet-start"].tap()
             let message = messageField()
             keep(prefix + "start")
-            message.enter(de ? "Was passt zu frischem Brot?" : "What goes well with fresh bread?")
+            enterMessage(de ? "Was passt zu frischem Brot?" : "What goes well with fresh bread?", in: message)
             find(app.buttons["send"]).tap()
             _ = find(app.buttons[de ? "Antwort kopieren" : "Copy answer"].firstMatch)
             _ = find(text(de ? "Rosmarin" : "rosemary"))

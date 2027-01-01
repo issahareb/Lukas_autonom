@@ -48,6 +48,27 @@ class CloudWalk: XCTestCase {
         return field
     }
 
+    /// Simulator input may stop at the first character while the keyboard slides in.
+    /// Wait for delivery, then finish only a verified prefix. Never send a partial question.
+    func enterMessage(_ text: String, in field: XCUIElement, line: UInt = #line) {
+        let complete = NSPredicate(format: "value == %@", text)
+        field.enter(text)
+        for attempt in 0...1 {
+            let ready = XCTNSPredicateExpectation(predicate: complete, object: field)
+            if XCTWaiter.wait(for: [ready], timeout: 15) == .completed { break }
+            guard attempt == 0, field.isHittableAtRest, let typed = field.value as? String,
+                  !typed.isEmpty, typed != field.placeholderValue, text.hasPrefix(typed),
+                  typed.count < text.count else { break }
+            let suffix = String(text.dropFirst(typed.count))
+            if field.value(forKey: "hasKeyboardFocus") as? Bool == true {
+                field.typeText(suffix)
+            } else {
+                field.enter(suffix)
+            }
+        }
+        XCTAssertEqual(field.value as? String, text, "the keyboard must enter the complete message", line: line)
+    }
+
     /// On a page without the bar at the bottom.
     func reach(_ element: XCUIElement, line: UInt = #line) {
         _ = find(element, line: line)
