@@ -25,19 +25,23 @@ private final class Shaky: LukasService, @unchecked Sendable {
         let cut = cut, demo = demo
         return AsyncThrowingStream { continuation in
             Task {
-                switch cut {
-                case .refused: continuation.finish(throwing: LukasError.server(status: 409, message: "busy")); return
-                case .beforeArrival: continuation.finish(throwing: LukasError.offline); return
-                default: break
-                }
-                for try await event in demo.send(message, to: conversation) {
-                    if cut == .afterArrival { continue }
-                    continuation.yield(event)
-                    if cut == .afterSaved, case .saved = event {
-                        continuation.finish()
+                do {
+                    switch cut {
+                    case .refused: throw LukasError.server(status: 409, message: "busy")
+                    case .beforeArrival: throw LukasError.offline
+                    default: break
                     }
+                    for try await event in demo.send(message, to: conversation) {
+                        if cut == .afterArrival { continue }
+                        continuation.yield(event)
+                        // A disconnected client must not stop the demo server from saving its reply.
+                        if cut == .afterSaved, case .saved = event { continuation.finish() }
+                    }
+                    if cut == .afterArrival { throw LukasError.offline }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                if cut == .afterArrival { continuation.finish(throwing: LukasError.offline) } else { continuation.finish() }
             }
         }
     }

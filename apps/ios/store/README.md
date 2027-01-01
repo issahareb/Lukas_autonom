@@ -145,7 +145,10 @@ Do not reuse own-server demo screenshots for the cloud listing.
 
 ## Local verification only
 
+Build with Xcode 27 or newer and the iOS 27 or later SDK. The archive and the exported IPA
+are checked separately for the app, VoiceScreen and LukasWidgets. Keep the iOS 17 deployment target.
 From the repository root, `python3 apps/ios/scripts/check-store.py` checks both profiles.
+Run `python3 apps/ios/scripts/test_ios_sdk.py` for the offline SDK and simulator checks.
 `node apps/ios/scripts/store-texts.mjs` requires all fields in both cloud locales.
 Build the service with `node services/cloud/build.mjs`, then use
 `node apps/ios/scripts/live-check.mjs --cloud --store -- node apps/ios/scripts/check-store-service.mjs`

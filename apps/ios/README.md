@@ -33,8 +33,15 @@ The introduction, profile and existing conversations stay as they are.
 
 ## Build
 
-Open `Lukas.xcodeproj` in Xcode 26 or newer, choose your team under *Signing & Capabilities*
+Open `Lukas.xcodeproj` in Xcode 27 or newer, choose your team under *Signing & Capabilities*
 and run. For a device you need your own bundle identifier.
+
+The app still supports iOS 17. CI and TestFlight use the standard
+[GitHub Xcode 27 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md).
+The stable version is set in `scripts/ci-xcode.sh`. Update it together with the installed simulator
+runtime when the image changes. The default UI test device is iPhone 18 Pro. Set `LUKAS_SIMULATOR`
+to a device name or UUID in the matching runtime to use a different local simulator.
+Both the archive and the exported IPA must pass the SDK check for the app and both extensions.
 
 Without a Mac you can test the core:
 

@@ -4,6 +4,7 @@
 import argparse, os, plistlib, re, subprocess, sys, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from ios_sdk import check_device_sdk
 root = Path(__file__).resolve().parents[1]
 def check(ok, why):
     if not ok:
@@ -193,6 +194,7 @@ def check_package(app, team=None):
     for name in [*extensions, 'Lukas']:
         bundle = app if name == 'Lukas' else plugins/(name+'.appex')
         item = plist(bundle/'Info.plist')
+        check_device_sdk(name, item)
         check(item.get('CFBundleIdentifier') == bundle_id(name), f'{name}: incorrect bundle ID')
         check(all(item.get(k) == info[k] for k in versions), f'{name}: version or build mismatch')
         if name in extensions:
@@ -219,7 +221,6 @@ if a.archive:
     check_package(app)
     check(plist(app/'PrivacyInfo.xcprivacy')==plist(sources[0 if a.cloud else 1]),'Incorrect archived manifest')
     check(all(actual.get(k) for k in usage),'Archived usage descriptions missing')
-    check(int(re.search(r'iphoneos(\d+)',actual['DTSDKName'])[1])>=26,'SDK below 26')
     check(actual['UIDeviceFamily']==[1],'Review iPad screenshots')
     print('Archive signatures, IDs, versions, host, SDK, purpose strings and manifest checked')
 print('Source privacy profiles, selection and purpose strings OK')

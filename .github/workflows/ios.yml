@@ -5,6 +5,7 @@ on:
     paths:
       - "apps/ios/**"
       - ".github/workflows/ios.yml"
+      - ".github/workflows/ios-release.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - run: python3 -B apps/ios/scripts/test_ios_sdk.py
       - run: node --test apps/ios/scripts/plan-walks.test.mjs
       - name: Which tests does this change need?
         id: plan
@@ -43,13 +45,15 @@ jobs:
         run: node apps/ios/scripts/plan-walks.mjs $EVERYTHING
 
   core:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     # Covers both device archives, including the separate self-hosted build.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select the tested Xcode and verify both SDKs
+        run: bash apps/ios/scripts/ci-xcode.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -70,12 +74,14 @@ jobs:
   build:
     # Once for all walks, on a Mac without a simulator. Next to one that starts for the first time the same
     # work takes several times as long.
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select the tested Xcode and verify both SDKs
+        run: bash apps/ios/scripts/ci-xcode.sh
       - name: Build the app and its tests
         run: bash apps/ios/scripts/build.sh simulator
       # tar keeps links and the right to run, which an artifact alone does not.
@@ -102,7 +108,7 @@ jobs:
     if: needs.plan.outputs.walks != '[]'
     # Match the architecture of the simulator build. Native Apple Silicon avoids
     # the overloaded Intel simulator that timed out before launching a test.
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -114,6 +120,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select the tested Xcode and verify both SDKs
+        run: bash apps/ios/scripts/ci-xcode.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.walk == 'server' || matrix.walk == 'account' || matrix.walk == 'media'
         with:
