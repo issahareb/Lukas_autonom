@@ -1935,6 +1935,68 @@ paths:
         "400": { description: "Invalid input" }
         "404": { description: "Not found" }
         "409": { description: "The revision changed, the trial is incomplete or the predecessor cannot be restored." }
+  /lukas/aktionen/chat/{conversation}:
+    get:
+      operationId: listChatActionReviews
+      tags: [lukas]
+      summary: Unresolved actions of one private conversation, without payloads
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { name: conversation, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      responses:
+        "200":
+          description: Open review cards
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, conversation, tool, revision, createdAt, smsId]
+                  properties:
+                    id: { type: integer }
+                    conversation: { type: integer }
+                    tool: { type: string }
+                    revision: { type: string }
+                    createdAt: { type: string, format: date-time }
+                    smsId: { type: integer, nullable: true }
+        "400": { description: Invalid conversation }
+  /lukas/aktionen/chat/{conversation}/{id}:
+    post:
+      operationId: reviewChatAction
+      tags: [lukas]
+      summary: Record an operator observation without executing the action
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { name: conversation, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, tool, outcome]
+              properties:
+                revision: { type: string, minLength: 1, maxLength: 64 }
+                tool: { type: string, minLength: 1, maxLength: 256 }
+                outcome: { type: string, enum: [done, absent] }
+                reviewedSmsId: { type: integer, minimum: 1, maximum: 2147483647, nullable: true, description: Required only for SMS }
+      responses:
+        "200":
+          description: Recorded without dispatch
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, conversation, outcome]
+                properties:
+                  id: { type: integer }
+                  conversation: { type: integer }
+                  outcome: { type: string, enum: [done, absent] }
+        "400": { description: Invalid review }
+        "409": { description: Action unavailable or already reviewed }
   /lukas/aktionen:
     get:
       operationId: listAktionen

@@ -17,7 +17,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { isFailure } from "../lib/tool-result";
-import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { BrowserProgress, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
@@ -641,6 +641,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // It comes true once a tool has delivered an image — then the router has to choose a model with
     // eyes, even if the operator himself has not taken anything.
     let imagesSeen = false;
+    let formQuestion = false;
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
@@ -654,7 +655,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       previousUserText: routingTask,
       hasAttachments: pendingAttachments.length > 0 || imagesSeen,
       attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
-      usedTools, iteration, stuck,
+      usedTools, iteration, stuck, formQuestion,
       quick: quickTask("chat", String(convId)),
     });
     const routeNow = (iteration: number, stuck = false) => {
@@ -679,7 +680,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         send({ denken: text });
       },
     });
-    const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
+    const initialDemand = demandOf(routeInput(1));
+    const hardTask = askFrontier && !approved && initialDemand.level === "top";
+    let browser = initialDemand.browser || approved?.tool === "browser_do" ? new BrowserProgress() : undefined;
     const steps = new ModelSteps();
     let raisedModel = false;
     // The text the turn currently follows. Something added later replaces it for every check of the
@@ -689,6 +692,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       for (const { key, content: text } of takeAdded(convId)) {
         const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
         current = { id: row.id, text, added: true };
+        if (browser) browser = new BrowserProgress();
         markCurrentInput(row.id, operatorName(), text);
         rememberUserMessage(text, "dashboard");
         convo.push({ role: "user", content: text }, { role: "system", content: copy.addedWhileWorking });
@@ -719,7 +723,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // Stuck: first the larger normal model, then a frontier model for the rest of the turn, if the
       // operator allows it.
       const { route, difficulty, raised } = steps.next((stuck) => routeNow(iteration, stuck),
-        { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+        browser?.difficulty() ?? { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
       raisedModel ||= raised;
       if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");
       const premium = askFrontier ? await turn.route(route, difficulty) : null;
@@ -836,8 +840,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         if (!result.content?.trim()) break;
         // Sounds like "not finished yet, as next ...": on the same train (lib/continue working.ts).
-        if (nextHints < MAX_NEXT_HINTS && loop.canContinue() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
+        if (!browser?.waitingForInput && nextHints < MAX_NEXT_HINTS && loop.canContinue() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
           nextHints++;
+          browser?.continued();
           logger.info({ conversationId: convId, weiterHinweise: nextHints }, "Answer sounds unfinished – continue working");
           send({ zwischen: true });
           thoughtsStore(result.content);
@@ -869,6 +874,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
 
       const hints: Array<{role: "system"; content: string}> = [];
 
+      if (!browser && result.toolCalls.some(call => call.name === "browser_do" || call.name === "browser_uebergabe"))
+        browser = new BrowserProgress();
+      let modelErrors = 0;
       await planWorkBatch(result.toolCalls);
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
         let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -879,6 +887,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         send({ tool: running.tool, input: running.input });
 
         if ("error" in checked) {
+          if (checked.invalidArguments) modelErrors++;
           await finishWorkStep(toolCall, checked.error);
           stepsValue.push(showStep(toolCall.name, {}, checked.error, false, 0, send));
           return { role: "tool" as const, tool_call_id: toolCall.id, content: checked.error };
@@ -906,6 +915,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             }),
             child,
             workStep,
+            onFormQuestion: visible => { formQuestion = visible; },
+            onAmbiguousTarget: () => { modelErrors++; },
             receiptBook,
             ownerDashboard: true,
             observeWeb: read?.observe,
@@ -1015,7 +1026,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const failures = answers.map(text => isFailure(text));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
       hints.push(...loop.hints(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
-      failedRounds = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
+      browser?.tools(result.toolCalls.length, modelErrors, failures.some(Boolean) ||
+        result.toolCalls.some(call => call.name === "browser_uebergabe" || call.name === "frage_betreiber"));
+      failedRounds = browser ? browser.difficulty().fehlrunden ?? 0 : failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
       if (!guided && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {

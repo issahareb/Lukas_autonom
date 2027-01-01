@@ -225,25 +225,26 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       return state;
     } catch (error) { sessions.delete(key); await state.context?.close().catch(() => {}); throw error; }
   }
+  class AmbiguousTarget extends Error {}
   async function target(page, selector) {
     if (typeof selector !== 'string' || !selector.trim()) throw new Error('Elementauswahl fehlt.');
     // Keep strict locators through dispatch, even if the DOM changes after count().
     const locator = page.locator(selector);
     const matches = await locator.count().catch(() => 0);
-    if (matches > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (matches > 1) throw new AmbiguousTarget();
     if (matches) return locator;
     const text = selector.startsWith('text=') || selector.startsWith('//') ? locator : page.getByText(selector, { exact: false });
     const texts = await text.count();
-    if (texts > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (texts > 1) throw new AmbiguousTarget();
     if (texts) return text;
     // Card fields usually live in a frame of the payment provider.
     const inner = [];
     for (const frame of page.frames()) if (frame !== page.mainFrame()) {
       const found = frame.locator(selector), count = await found.count().catch(() => 0);
-      if (count > 1) throw new Error('AMBIGUOUS_TARGET');
+      if (count > 1) throw new AmbiguousTarget();
       if (count) inner.push(found);
     }
-    if (inner.length > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (inner.length > 1) throw new AmbiguousTarget();
     return inner[0] ?? text;
   }
   async function navigate(page, url) {
@@ -591,10 +592,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           steps.push({ nummer:index+1, art:step.art, ok:true, info:'ausgeführt' });
         } catch (error) {
           alone ||= error instanceof Refused && error.message === ALONE;
-          const info = error instanceof Refused ? error.message : error?.message === 'AMBIGUOUS_TARGET'
+          const info = error instanceof Refused ? error.message : error instanceof AmbiguousTarget
             ? 'Mehrere Treffer. Ziel eindeutig auswählen und Zustand prüfen.'
             : 'Schritt fehlgeschlagen. Nicht automatisch wiederholen. Seitenzustand prüfen.';
-          steps.push({ nummer:index+1, art:step.art, ok:false, info });
+          steps.push({ nummer:index+1, art:step.art, ok:false, info,
+            ...(error instanceof AmbiguousTarget ? { reason: 'ambiguous_target' } : {}) });
           break;
         }
       }

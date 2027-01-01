@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { requestsFormFill } from "@workspace/lukas-core/model/task-demand";
 import { isCheckFollowup } from "@workspace/lukas-core/agent/follow-up";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
@@ -128,6 +129,10 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   if (requestsPublicSearch(text)) names.add("web_search");
   for (const [pattern, group] of GROUPS) if (pattern.test(text)) group.forEach(n => names.add(n));
   if (names.has("skill_lesen") && /install|einrichten|nachrüsten|set up/i.test(text)) names.add("skill_install");
+  if (requestsFormFill(text) && !READ_ONLY.test(text)) {
+    names.add("browser_do");
+    if (!/ohne (?:mein )?gedächtnis|keine erinnerungen|without memory/i.test(text)) names.add("query_memory");
+  }
   if (READ_ONLY.test(text)) names.delete("browser_do");
   if (PORTAL.test(text)) {
     if (UI_ACTION.test(text) && !READ_ONLY.test(text)) names.add("browser_do");

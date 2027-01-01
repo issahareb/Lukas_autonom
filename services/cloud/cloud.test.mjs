@@ -1558,6 +1558,29 @@ test("a helper opens only what stood somewhere, and stops with the answer", asyn
   await assert.rejects(m.together([Promise.reject(Error("first")), wait(5)]), /first/);
 });
 
+test("form work starts normally and escalates only after repeated correctable failures", async () => {
+  const who = await pro("form-routing@example.com");
+  const task = "Öffne https://example.org/partners und fülle das Formular aus.";
+  const complex = task + " Begründe die Strategie für unsere Bewerbung ausführlich und gründlich.";
+  const invalid = () => call("fetch_url", { url: "" });
+  const exercise = async (text, script, expected) => {
+    provider.calls.length = 0;
+    provider.script = [...script, say("Entwurf.")];
+    const reply = await who.talk(await who.chat(), text);
+    assert.equal(reply.answer, "Entwurf.");
+    assert.equal(reply.events.some(event => event.frontier), false);
+    assert.deepEqual(provider.calls.map(body => body.model), expected);
+  };
+  const normal = "gpt-6.1-terra", large = "gpt-6.2-sol", premium = "gpt-6.3-astra";
+  await exercise(task, [], [normal]);
+  await exercise(complex, [], [large]);
+  await exercise(task, [invalid(), call("search_memory", { query: "company" }), invalid()], Array(4).fill(normal));
+  await exercise(task, [invalid(), invalid()], [normal, normal, large]);
+  await exercise(task, Array.from({length:4}, invalid), [normal, normal, large, large, premium]);
+  await spend(who, (await left(who)).strong - 150_000, "strong");
+  await exercise(complex, [invalid(), invalid()], [large, large, large]);
+});
+
 test("demanding tasks of a paid plan go to the premium model, with little left they do not", async () => {
   const anna = await pro("premium@example.com");
   provider.calls.length = 0; provider.script = [say("NOTHING"), say("Fertig.")];

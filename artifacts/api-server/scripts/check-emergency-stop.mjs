@@ -76,6 +76,18 @@ try {
   assert.equal(await m.mitAktionsbuch("ruf_an", { nummer: "3" }, 1, work, book), "angerufen");
   ok("Clean failed action may be tried again");
 
+  const uncertainBrowser = { ...book, async offeneUnklare() { return [{ id: 63, conversation: 7 }]; } };
+  const browserPlan = { sitzung: "one", schritte: [{ art: "klicke", wahl: "Submit" }] };
+  const sameChat = await m.mitAktionsbuch("browser_do", browserPlan, 7, work, uncertainBrowser);
+  assert.match(sameChat, /NICHT AUSGEFUEHRT.*Browseraktion #63.*unklar/);
+  assert.match(sameChat, /Aktionskarte direkt in diesem Chat/);
+  assert.doesNotMatch(sameChat, /Submit|Dashboard/);
+  for (const chat of [8, undefined, -7]) {
+    const other = await m.mitAktionsbuch("browser_do", browserPlan, chat, work, uncertainBrowser);
+    assert.doesNotMatch(other, /#63|Submit|Aktionskarte/);
+  }
+  assert.equal(effects, before + 1, "no repeated click, including from another conversation");
+
   const broken = { ...book, async offeneUnklare() { throw new Error("db down"); } };
   const v2 = effects;
   assert.match(await m.mitAktionsbuch("ruf_an", { nummer: "4" }, 1, work, broken), /Aktionsbuch .*nicht erreichbar/);

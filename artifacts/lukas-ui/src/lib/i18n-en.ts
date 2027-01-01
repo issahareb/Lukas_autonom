@@ -5,6 +5,18 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Offenen Vorgang prüfen": "Review open action",
+  "Du hebst die Sperre auf. Jetzt wird nichts ausgeführt. Eine spätere Wiederholung ist möglich.": "This releases the hold. Nothing runs now. A later repeat will be possible.",
+  "Als erfolgt bestätigen": "Confirm it happened",
+  "Als nicht erfolgt bestätigen": "Confirm it did not happen",
+  "Prüfe SMS #{id} beim Anbieter.": "Check SMS #{id} with the provider.",
+  "Prüfe den Versandverlauf beim Anbieter.": "Check the provider’s sending history.",
+  "Ist die Aktion erfolgt? Prüfe zuerst das Ergebnis. Eine Freigabe allein ist kein Beleg.": "Did this action take effect? Check the result first. Approval alone is not proof.",
+  "Bereits erfolgt": "Already happened",
+  "Sicher nicht erfolgt": "Definitely did not happen",
+  "Noch unklar": "Still unclear",
+  "Klärung nicht bestätigt. Prüfe den aktuellen Stand.": "Review not confirmed. Check the current status.",
+  "Aktion #{id} geklärt. Nichts wurde wiederholt.": "Action #{id} reviewed. Nothing was repeated.",
   "Maximal 180 Sekunden und 80 Clips.": "Limit of 180 seconds and 80 clips.",
   "Diese Anmeldung für Mitteilungen ist ungültig.": "This registration for notifications is not valid.",
   "Mitteilungen sind gerade nicht erreichbar.": "Notifications are not available right now.",

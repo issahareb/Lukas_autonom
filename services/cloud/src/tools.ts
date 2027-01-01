@@ -189,7 +189,7 @@ export async function read(web: Outside, url: string, signal: AbortSignal): Prom
   return /html|xml/i.test(type) ? readable(raw, url) : { text: raw, links: [] };
 }
 
-export type ToolResult = { ok: boolean; text: string; micros?: number; };
+export type ToolResult = { ok: boolean; text: string; micros?: number; invalidArguments?: true };
 /** Takes money from the account before a fee arises. undefined: it does not fit any more. */
 export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
@@ -265,7 +265,7 @@ export class Toolbox {
       switch (name) {
         case "web_search": {
           const query = value("query");
-          if (!query) return { ok: false, text: "query is missing" };
+          if (!query) return { ok: false, invalidArguments: true, text: "query is missing" };
           const same = query.toLowerCase().replace(/\s+/g, " ");
           if (this.searched.has(same)) return { ok: true, text: "You have already searched for exactly this. The results are above." };
           const most = this.web.searchMicros, held = most ? await this.take?.("web_search", most) : undefined;
@@ -280,7 +280,7 @@ export class Toolbox {
         }
         case "fetch_url": {
           const url = normal(value("url"));
-          if (!url) return { ok: false, text: "This is not an address." };
+          if (!url) return { ok: false, invalidArguments: true, text: "This is not an address." };
           if (this.foreign && !this.known.has(url)) return { ok: false, text: "This address did not appear in the message, the search results or on a page that was read. Search for it first." };
           const page = await read(this.web, url, timed);
           if ("problem" in page) return { ok: false, text: page.problem };

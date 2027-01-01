@@ -24,6 +24,8 @@ import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
 import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
 import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
+import { BrowserProgress, escalationCause } from "@workspace/lukas-core/model/escalation";
+import { tier } from "@workspace/lukas-core/model/auto-selection";
 import { modelName } from "@workspace/lukas-core/model/frontier";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core/usage/job";
@@ -274,7 +276,7 @@ export class Chats {
     const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
-    const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
+    const usual = (stuck = false) => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, stuck, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
     const direct = job ? (saving ? SAVING_TOOLS : ALONE_TOOLS) : [
@@ -293,7 +295,13 @@ export class Chats {
     const offer = (one: Way) => !verifying && one.pot === "strong" && helped ? withHelpers(offeredDirect) : offeredDirect;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
     let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
-    const best = !verifying && !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    // A complex application starts on the normal reasoning route. Browser work
+    // earns a premium decision only through repeated model errors in this turn.
+    const eligible = !verifying && !own && !small && !saving && plan.premium;
+    let browser = eligible && demand.browser && !job ? new BrowserProgress() : undefined;
+    let triedReasoning = demand.browser === "complex";
+    let beforeUpgrade: Way | undefined;
+    const best = eligible && !demand.browser && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
@@ -303,6 +311,29 @@ export class Chats {
         if (!job) tip ??= say.share(share);
       }
     }
+    const browserUpgrade = async (): Promise<{ way: Way; stage: "reasoning" | "premium" } | undefined> => {
+      const fresh = await standing(this.pool, account, this.config.grants);
+      const room = Math.min(fresh.left.strong, fresh.left.paidRoom ?? Infinity);
+      if (fresh.saving || !fresh.plan.premium || !fresh.month || room <= 0 || signal.aborted || turn.added?.length) return;
+      const different = (route: ModelRoute) => route.provider !== way.route.provider || route.model !== way.route.model;
+      if (!triedReasoning) {
+        const larger = usual(true);
+        if (different(larger) && tier(larger.model) === "gross" && canTakeOver(larger, "chat"))
+          return { way: { route: larger, pot: this.potOf(larger) }, stage: "reasoning" };
+      }
+      if (room < PREMIUM_FROM || tier(way.route.model) === "premium") return;
+      const premium = this.premiumRoute(way.route.profile, way.route);
+      if (!different(premium) || (way.route.profile === "vision" && onlyTextModel(premium))) return;
+      const candidate: Way = { route: premium, pot: "strong" };
+      const price = this.cost(candidate, messages, offer(candidate), EXPECTED_OUTPUT);
+      if (room < price.most(WORTH.strong)) return;
+      // The protected last part of the month requires explicit permission.
+      if (fresh.month.leftPercent <= ASKS_BELOW) {
+        const share = Math.max(1, Math.round(percentOf(fresh.plan, price.expected, fresh.part)));
+        if (!question.asks || !await this.mayUse(turn, premium, way.route, share, send)) return;
+      }
+      return { way: candidate, stage: "premium" };
+    };
     if (!own && way.pot === "strong" && strong <= 0) way = lesser();
     if (tip) send({ hinweis: tip });
 
@@ -386,7 +417,7 @@ export class Chats {
         hint.content += capabilityReport(selected,names,computer,result);
         if (verifying) hint.content += "\nOnly check the previous task. No setup, writes or new actions.";
       }
-      if (hard && !correctionPending() && !verifying && way.pot === "strong") {
+      if (hard && !demand.browser && !correctionPending() && !verifying && way.pot === "strong") {
         const started = Date.now();
         send({ tool: "ask_helpers", input: "" });
         const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
@@ -400,9 +431,33 @@ export class Chats {
       }
       for (let round = 1; ; round++) {
         if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
+        if (turn.added?.length) browser = undefined;
         await hear();
+        if (browser && escalationCause(browser.difficulty()) && round < plan.rounds) {
+          browser = undefined;
+          const upgrade = await browserUpgrade();
+          signal.throwIfAborted();
+          if (turn.added?.length) await hear();
+          else if (upgrade) {
+            beforeUpgrade = way;
+            way = upgrade.way;
+            if (upgrade.stage === "reasoning") {
+              triedReasoning = true;
+              browser = new BrowserProgress();
+            }
+          }
+        }
         const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
         let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
+        // A preflight or a click never grants spending authority. If the
+        // reservation lost a race, fall back without replaying any tool.
+        if (!held && beforeUpgrade) {
+          way = beforeUpgrade;
+          beforeUpgrade = undefined;
+          browser = undefined;
+          offered = offer(way);
+          held = await this.reserve(turn, way, messages, offered, longest);
+        }
         // The strong models have used their part. The small one finishes the work.
         if (!held && way.pot === "strong") { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
         if (!held && round === 1) throw new Spent();
@@ -437,6 +492,7 @@ export class Chats {
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
         messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        let invalidArguments = 0;
         for (const call of result.toolCalls) {
           const started = Date.now();
           // The exact external payload belongs on the decision card only.
@@ -466,11 +522,13 @@ export class Chats {
             outcome = back.length ? { ok: true, text: back.map((report, i) => (back.length > 1 ? `HELPER ${i + 1}\n` : "") + (report || "Found nothing.")).join("\n\n") }
               : { ok: false, text: reports.length ? "Your helpers do not answer." : "tasks is missing" };
           } else outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
+          if (outcome.invalidArguments) invalidArguments++;
           if (outcome.micros) turn.micros += outcome.micros;
           const step: Step = { tool: call.name, input:stepInput, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           show(step);
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
         }
+        browser?.tools(result.toolCalls.length, invalidArguments, false);
       }
     } catch (error) {
       // Half a result of a job is no result.

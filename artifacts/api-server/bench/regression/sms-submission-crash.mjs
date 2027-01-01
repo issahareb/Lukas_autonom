@@ -59,7 +59,7 @@ if (!mode) {
   Object.assign(process.env, flags, { DATABASE_URL: url.href, NODE_ENV: "production", LUKAS_BACKGROUND_PAUSED: "true" });
   const pg = (await import("pg")).default;
   const { pool } = await import("@workspace/db");
-  const { markiereVerwaisteAktionen: recover, reviewOutcome, listeAktionen: actions } =
+  const { markiereVerwaisteAktionen: recover, reviewOutcome, chatReviews, listeAktionen: actions } =
     await import("../../src/lib/action-ledger.ts");
   const { markSmsAlertRead } = await import("../../src/lib/sms-delivery.ts");
   const { sendeSms: submit } = await import("../../src/lib/sms.ts");
@@ -160,7 +160,22 @@ if (!mode) {
       assert.equal(await recover(), 0);
       assert.equal((await notices()).length, attempts);
       assert.ok((await notices()).every(m => m.status === "erledigt"));
-      for (const item of held) assert.equal(await reviewOutcome(item.id, item.smsId), "reviewed");
+      const conversation = (await q("INSERT INTO lukas_conversations (title) VALUES ('fixture') RETURNING id")).rows[0].id;
+      const [first, ...others] = held;
+      await q("UPDATE lukas_aktionen SET unterhaltung=$1 WHERE id=$2", [conversation, first.id]);
+      const cards = await chatReviews(conversation);
+      assert.equal(cards.length, 1);
+      const { id, revision, tool, smsId } = cards[0];
+      assert.deepEqual(Object.keys(cards[0]).sort(), ["conversation", "createdAt", "id", "revision", "smsId", "tool"]);
+      assert.equal(smsId, first.smsId);
+      const choice = { conversation, revision, tool, outcome: "absent" };
+      for (const changed of [{conversation: conversation + 1}, {revision: "stale"}, {tool: "browser_do"}])
+        assert.equal(await reviewOutcome(id, smsId, {...choice, ...changed}), "missing");
+      assert.equal(await reviewOutcome(id, null, choice), "conflict");
+      const decisions = await Promise.all([reviewOutcome(id, smsId, choice), reviewOutcome(id, smsId, choice)]);
+      assert.deepEqual(decisions.sort(), ["missing", "reviewed"]);
+      assert.deepEqual(await chatReviews(conversation), []);
+      for (const item of others) assert.equal(await reviewOutcome(item.id, item.smsId), "reviewed");
       assert.equal((await actions("unklar", 50)).length, 0);
       assert.equal(await count(), attempts);
       assert.deepEqual(signals, []);

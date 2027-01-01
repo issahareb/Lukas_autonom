@@ -4,6 +4,8 @@
 // English copy for review. The language can be selected independently of the calling code.
 
 export const agentActionLedgerMessages = {
+  chatReviewLocation: "on the action card in this chat",
+  unresolvedBrowser: (ref: string, where: string) => `NOT EXECUTED: Earlier browser action${ref} has an uncertain outcome. Approval is not proof of submission. Inspect existing step receipts and the last recorded page state first. Without a receipt the submission remains unconfirmed. Do not retry or use another path. Identify the missing confirmation and the affected action ${where}. Mark it resolved only after independent verification.`,
   ortWithActionDashboardUnderActions: "In the dashboard under Actions",
   withActionLedgerNotExpectedEarlierAttemptAction: (value0: string) => `NOT EXPECTED: An earlier attempt of this action (${value0}) has no conclusion – whether it has arrived at the opposite side is unclear. `,
   withActionLedgerDonTRepeatDonT: (value0: string, value1: string) => `Don't repeat and don't look for a detour. Say ${value0} that the stand must be checked and the action ${value1} marked as cleared.`,

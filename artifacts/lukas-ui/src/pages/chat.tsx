@@ -35,6 +35,7 @@ import { type ToolStep } from "@/components/tool-steps";
 import { SourceReview } from "@/components/source-review";
 import { isSourceCard } from "@workspace/lukas-core/agent/source-card";
 import { WorkHistory, historyFromSteps, withNote, withPhase, withThought, type HistoryEntry, type RunningTool } from "@/components/work-history";
+import { ChatActionReviews } from "@/components/chat-action-reviews";
 import { ChatApproval, type Approval, type ApprovalAction } from "@/components/approval-card";
 import { approvalPreview, approvalTarget } from "@/lib/approval-preview";
 import { labelForAgent } from "@/components/tool-steps";
@@ -1148,6 +1149,8 @@ export default function Chat() {
 
                     {frontier?.chat === activeId && <FrontierCard key={frontier.frage.id} frage={frontier.frage} conversationId={activeId} onEntschieden={frage => setFrontier({ chat: activeId, frage })} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {approvalCards(openApprovals)}
+                    {activeId > 0 && <ChatActionReviews key={"reviews-" + activeId} conversation={activeId}
+                      busy={streaming || !!pendingOnLateArrival} onVisible={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {browser && <BrowserCard key={browser} sitzung={browser} uebergabe={handover} live={streaming && !handover} onFertig={() => setBrowserDone(activeId)} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {newAccount && <div hidden={streaming || !!optimisticMsg}><NewAccountCard key={newAccount.id} konto={newAccount} busy={streaming} onFertig={() => handleSend(t("The password is in the wallet."))} /></div>}
                     {/* Hidden, not removed, while the reply is on its way: a failed transfer brings it back with its text. */}

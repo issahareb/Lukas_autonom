@@ -107,6 +107,7 @@ test('ambiguous targets stop the plan before any click or fill in either DOM ord
         assert.equal(result.ok, false);
         assert.equal(result.schritte.length, 1);
         assert.match(result.schritte[0].info, /Mehrere Treffer/);
+        assert.equal(result.schritte[0].reason, 'ambiguous_target');
         assert.equal(await page.title(), '');
         assert.deepEqual(await page.locator('input').evaluateAll(nodes => nodes.map(n => n.value)), ['', '']);
       }

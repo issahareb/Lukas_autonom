@@ -8,7 +8,7 @@ import { moduleEnabled } from "./modules";
 import { type ConnectorReview } from "./mcp-contract";
 import type { RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
 import { notePage } from "./browser-plan";
-import { completedBrowserPlan } from "./browser-receipt";
+import { ambiguousFirstTarget, completedBrowserPlan, hasApplicationQuestion } from "./browser-receipt";
 import { operatePage, type Step } from "./browser";
 import { browserServiceConfigured } from "./browser-service";
 import { recordImage, screenshotAllowed } from "./image-storage";
@@ -75,6 +75,7 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
         detail: localizedCopy.runToolImplementationSiteCouldNotUsed(e?.fehler || "Browserantwort fehlt."),
       });
       const complete = completedBrowserPlan(steps, e);
+      ctx.onFormQuestion?.(complete && hasApplicationQuestion(e.felder));
       if (Object.keys(fromWallet).some(name => name.startsWith("KARTE_"))) {
         return JSON.stringify({ status: "unklar", prefillComplete: complete, detail: localizedCopy.walletReviewRequired });
       }
@@ -102,6 +103,10 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
         `${log}${fields}\n\nSeiteninhalt:\n${typeof e.text === "string" ? e.text.slice(0, 6000) : ""}`
         + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
       );
+      if (browserServiceConfigured() && ambiguousFirstTarget(steps, e)) {
+        ctx.onAmbiguousTarget?.();
+        return JSON.stringify({ status: "failed", reason: "ambiguous_target", detail });
+      }
       // Nothing is uncertain when the browser stopped before a step that needs its own yes.
       if (!complete && e.einzeln === true && ctx.browserGuard) return JSON.stringify({ status: "blocked", reason: localizedCopy.browserStepAlone, detail });
       return complete ? detail : JSON.stringify({ status: "unklar", detail });

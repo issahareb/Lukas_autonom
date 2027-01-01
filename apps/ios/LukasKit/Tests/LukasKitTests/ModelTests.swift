@@ -14,6 +14,12 @@ private final class Shaky: LukasService, @unchecked Sendable {
     enum Cut { case none, beforeArrival, afterArrival, afterSaved, refused }
     let demo: DemoLukas
     init(pace: Double = 0) { demo = DemoLukas(language: "en", pace: pace) }
+    var reviews: [ActionReview] = []
+    var reviewed: [Int] = []
+    func actionReviews(in conversation: Int) async throws -> [ActionReview] { reviews }
+    func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws {
+        reviewed.append(action.id)
+    }
     var cut: Cut = .none
     /// A slow line for the files of a conversation.
     var slowFiles = Duration.zero
@@ -206,6 +212,22 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.isCatchingUp && chat.turn == nil)
         await until("the answer") { !chat.isBusy }
         #expect(chat.messages.count == 2 && chat.problem == nil && chat.draft.isEmpty)
+    }
+
+    @Test func actionReviewIsScopedAndDoesNotSendAContinuation() async {
+        let service = Shaky(), chat = model(service, 2)
+        let local = ActionReview(id: 17, conversation: 2, tool: "browser_do", createdAt: Date(), revision: "v1", smsId: nil)
+        let foreign = ActionReview(id: 18, conversation: 3, tool: "browser_do", createdAt: Date(), revision: "v1", smsId: nil)
+        service.reviews = [foreign, local]
+        await chat.load()
+        chat.draft = "keep this"
+        #expect(chat.actionReviews == [local])
+        await chat.review(foreign, as: .absent)
+        await chat.review(local, as: .done)
+        await chat.review(local, as: .absent)
+        #expect(service.reviewed == [17])
+        #expect(chat.lastReviewed == 17 && chat.actionReviews.isEmpty)
+        #expect(service.sent.isEmpty && chat.draft == "keep this")
     }
 
     @Test func aYesContinuesExactlyThatAction() async throws {
