@@ -16,7 +16,14 @@ struct GoalsView: View {
                 if let model = app.goals {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if let problem = model.problem { ProblemNote(text: problem.words, action: (t("Try again", "Nochmal"), { Task { await model.load() } })) }
-                        ForEach(model.wished) { goal in card(goal, model) }
+                        if !model.wished.isEmpty {
+                            HStack {
+                                Text(t("My goals", "Meine Ziele")).sectionCaption()
+                                Spacer()
+                                Text(model.wished.count.formatted()).font(.subheadline.monospacedDigit()).foregroundStyle(.muted)
+                            }.padding(.horizontal, 4)
+                            ForEach(model.wished) { goal in card(goal, model) }
+                        }
                         if !model.hisIdeas.isEmpty {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(t("Lukas' own ideas", "Von Lukas selbst vorgenommen")).font(.headline).accessibilityAddTraits(.isHeader)
@@ -115,7 +122,7 @@ private struct GoalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(goal.title).font(.headline).multilineTextAlignment(.leading)
+                    Text(goal.title).font(.title3.weight(.semibold)).multilineTextAlignment(.leading)
                     if !goal.progress.isEmpty { Text(goal.progress).font(.subheadline).foregroundStyle(.muted).lineLimit(2).multilineTextAlignment(.leading) }
                 }
                 Spacer(minLength: 0)

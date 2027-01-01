@@ -18,12 +18,12 @@ extension Color {
         self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
     private static var worn: Accent { Look.shared.accent }
-    static let paper = Color(0xFEFEFC, 0x171815)
-    static let card = Color(0xFFFFFF, 0x1F211C)
-    static let sunken = Color(0xF3F3EE, 0x262822)
-    static let ink = Color(0x1D1E1B, 0xECEBE3)
-    static let muted = Color(0x575950, 0xA8AA9C)
-    static let line = Color(0xE3E4DB, 0x33362E)
+    static let paper = Color(0xF8F8F7, 0x08090A)
+    static let card = Color(0xFFFFFF, 0x151618)
+    static let sunken = Color(0xEEEEED, 0x202124)
+    static let ink = Color(0x161719, 0xF5F5F4)
+    static let muted = Color(0x606268, 0xABADB3)
+    static let line = Color(0xDEDFE1, 0x2C2E31)
     /// The light of his eyes: lime or the colour somebody chose for him.
     static var glow: Color { Color(worn.glow, worn.glow) }
     static var glowSoft: Color { Color(worn.soft, worn.darkSoft) }
@@ -36,8 +36,8 @@ extension Color {
     static var stageDeep: Color { Color(worn.stageDeep, worn.darkStageDeep) }
     static let onStage = Color(0x1D1E1B, 0xF1EFE9)
     /// The next step. Colour belongs to him, so the button has none.
-    static let action = Color(0x1D1E1B, 0xF1EFE9)
-    static let onAction = Color(0xFEFEFC, 0x1D1E1B)
+    static let action = Color(0x17181A, 0xF6F6F5)
+    static let onAction = Color(0xFFFFFF, 0x131416)
     static let bad = Color(0xA8321F, 0xF0998A)
     static let warn = Color(0x82560A, 0xE6BE6E)
     static let warnSoft = Color(0xFBF0D9, 0x38301D)
@@ -93,9 +93,17 @@ extension View {
         }
     }
 
-    func cardSurface(_ radius: CGFloat = 24) -> some View {
-        background { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.card).shadow(color: .black.opacity(0.06), radius: 14, y: 5) }
-            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.line) }
+    func cardSurface(_ radius: CGFloat = 22) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(Color.card, in: shape)
+            .overlay { shape.strokeBorder(Color.line.opacity(0.78), lineWidth: 0.6).allowsHitTesting(false) }
+    }
+
+    /// The same compact section label in a list, a sheet or the home feed.
+    func sectionCaption() -> some View {
+        font(.subheadline.weight(.semibold))
+            .foregroundStyle(.muted).textCase(nil)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -113,6 +121,7 @@ struct ActionButton: ButtonStyle {
     @Environment(\.highlightApproval) private var highlightApproval
     var wide = false
     var color: Color = .onAction
+    @Environment(\.accessibilityReduceMotion) private var still
     var surface: Color = .action
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
@@ -124,8 +133,8 @@ struct ActionButton: ButtonStyle {
             .background(surface, in: .capsule)
             .overlay { if highlightApproval && isEnabled { ApprovalEdge(pending: true) } }
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.snappy(duration: 0.18), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !still ? 0.985 : 1)
+            .animation(still ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
@@ -162,18 +171,23 @@ struct Portrait: View {
         HeadView(expression: expression, plays: true)
             .padding(size * 0.14).offset(y: size * 0.04)
             .frame(width: size, height: size)
-            .background(Color.stage, in: .circle)
+            .background {
+                Ellipse().fill(Color.glow.opacity(0.30))
+                    .frame(width: size * 0.66, height: size * 0.09)
+                    .blur(radius: size * 0.07).offset(y: size * 0.34)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 }
 
-/// The round symbol at the start of a card or a row.
+/// Shared icon tile for cards and list rows.
 struct RowSymbol: View {
     let name: String
     var color: Color = .glowText
     var surface: Color = .glowSoft
     var body: some View {
         Image(systemName: name).font(.body.weight(.medium)).foregroundStyle(color)
-            .frame(width: 40, height: 40).background(surface, in: .circle).accessibilityHidden(true)
+            .frame(width: 40, height: 40).background(surface, in: .rect(cornerRadius: 13, style: .continuous)).accessibilityHidden(true)
     }
 }
 

@@ -65,7 +65,7 @@ final class DemoTests: XCTestCase {
     /// A finger reaches it: on the screen and not behind the floating bar.
     private func isReachable(_ element: XCUIElement) -> Bool {
         let bar = app.buttons["tab-tools"]
-        return element.isHittableAtRest && (!bar.exists || element.frame.maxY <= bar.frame.minY)
+        return element.isHittableAtRest && (!bar.exists || bar.frame.midY < app.frame.midY || element.frame.maxY <= bar.frame.minY)
     }
 
     /// Everything without a place of its own in the bar opens from the tools.
@@ -86,43 +86,50 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
-    /// A card of the start page. Its middle must lie above the text field, which floats over the page and takes the tap.
-    private func openCard(_ title: String) {
-        let card = find(app.buttons[title]), field = find(app.descendants(matching: .any)["message"].firstMatch)
-        for _ in 0..<8 {
-            if card.isHittableAtRest, card.frame.midY < field.frame.minY - 20 { break }
-            find(app.scrollViews["start-suggestions"]).swipeUp(velocity: .slow)
+    private func expandStack() -> XCUIElement {
+        let stack = find(app.buttons["bento-stack"])
+        let home = find(app.scrollViews["start-suggestions"])
+        for _ in 0..<6 {
+            if stack.isHittableAtRest && home.frame.contains(stack.frame) { break }
+            home.swipeUp(velocity: .slow)
         }
-        XCTAssertLessThan(card.frame.midY, field.frame.minY - 20, "\(title) stays behind the text field")
+        stack.tap()
+        return find(app.scrollViews["bento-all"])
+    }
+
+    private func openCard(_ title: String) {
+        let list = expandStack()
+        let card = find(list.buttons[title])
+        for _ in 0..<8 {
+            if card.isHittableAtRest && list.frame.contains(card.frame) { break }
+            list.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(card.isHittableAtRest)
         card.tap()
     }
 
     func testOnlyHomeSuggestionsMove() {
         enterDemo()
-        let list = find(app.scrollViews["start-suggestions"])
         let heading = find(app.staticTexts["start-heading"])
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
-        let first = find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")])
-        let last = app.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
-        XCTAssertTrue(first.isHittableAtRest)
         let headingY = heading.frame.midY
         let inputY = field.frame.minY
-        XCTAssertLessThanOrEqual(list.frame.maxY, inputY + 1, "The suggestions viewport overlaps the input")
-        let firstY = first.frame.minY
-        let needsScroll = !last.exists || last.frame.maxY > list.frame.maxY
+        XCTAssertTrue(find(app.buttons["tab-goals"]).isHittableAtRest)
+        XCTAssertEqual(app.buttons.matching(identifier: "tab-tools").count, 1)
+        XCTAssertFalse(app.scrollViews["bento-all"].exists)
+        let list = expandStack()
+        let last = list.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
         for _ in 0..<6 {
-            if last.exists, last.isHittableAtRest, last.frame.maxY <= list.frame.maxY + 1 { break }
+            if last.exists, last.isHittableAtRest, list.frame.contains(last.frame) { break }
             list.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(find(last).isHittableAtRest)
-        XCTAssertLessThanOrEqual(last.frame.maxY, field.frame.minY)
-        if needsScroll, first.exists, first.isHittable {
-            XCTAssertLessThan(first.frame.minY, firstY)
-        }
-        XCTAssertEqual(heading.frame.midY, headingY, accuracy: 1)
-        XCTAssertEqual(field.frame.minY, inputY, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(list.frame.minY, heading.frame.maxY - 1)
+        XCTAssertGreaterThan(list.frame.minY, 0)
         snap("home-suggestions-scrolled")
+        find(app.buttons["bento-collapse"]).tap()
+        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(find(heading).frame.midY, headingY, accuracy: 1)
+        XCTAssertEqual(find(field).frame.minY, inputY, accuracy: 1)
     }
 
     func testComposerRetapKeepsEditing() {
@@ -176,7 +183,9 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(find(app.buttons["model"]).label.contains(t("High", "Hoch")), "the choice stays")
         // Searching with Google starts with the draft, can be changed, and leaves nothing behind when cancelled.
         find(app.buttons["add"]).tap()
-        find(app.buttons[t("Search with Google", "Mit Google suchen")]).tap()
+        let google = find(app.buttons[t("Search with Google", "Mit Google suchen")])
+        keep("45-add-menu")
+        google.tap()
         let open = find(app.buttons["google-open"])
         let text = find(app.descendants(matching: .any)["google-text"].firstMatch)
         XCTAssertEqual(text.value as? String, "Ha")
@@ -441,6 +450,14 @@ final class DemoTests: XCTestCase {
         let row = find(app.buttons.matching(NSPredicate(format: "identifier == 'conversation' AND label CONTAINS %@", t("How much revenue", "Wie viel Umsatz"))).firstMatch)
         keep("15-conversations")
         let search = find(app.textFields["search-conversations"])
+        let compose = find(app.buttons["new-chat"])
+        XCTAssertEqual(app.buttons.matching(identifier: "new-chat").count, 1)
+        XCTAssertFalse(app.buttons["new-chat-here"].exists)
+        XCTAssertGreaterThan(search.frame.minY, find(app.buttons["open-settings"]).frame.midY)
+        XCTAssertGreaterThan(compose.frame.midX, search.frame.midX)
+        XCTAssertEqual(compose.frame.midY, search.frame.midY, accuracy: 3)
+        XCTAssertGreaterThanOrEqual(compose.frame.width, 44)
+        XCTAssertEqual(compose.frame.width, compose.frame.height, accuracy: 1)
         search.enter("xyz")
         XCTAssertTrue(row.waitForNonExistence(timeout: 15), "the search leaves out what does not fit")
         search.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))

@@ -27,7 +27,7 @@ struct MessageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
                 if let tip = message.tip { TipCard(text: tip) }
-                if !message.content.isEmpty { MarkdownView(text: message.content).textSelection(.enabled) }
+                if !message.content.isEmpty { MarkdownView(text: message.content).lineSpacing(3).textSelection(.enabled) }
                 FilesView(files: chat.files(of: message), service: chat.service, open: open)
                 actions
             }
@@ -121,7 +121,7 @@ struct QuestionBubble: View {
                 }
                 Text(call?.task ?? Clarification.answers(in: text)?.joined(separator: "\n") ?? text).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    .background(Color.sunken, in: .rect(cornerRadius: 22, style: .continuous))
                     .contentShape(.contextMenuPreview, .rect(cornerRadius: 22, style: .continuous))
                     .contextMenu { if let menu { menu } else { Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text } } }
                     .accessibilityIdentifier("own-message")

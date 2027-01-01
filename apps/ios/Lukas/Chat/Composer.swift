@@ -12,6 +12,13 @@ struct Composer: View {
     @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
     @Binding var isWriting: Bool
+    @Binding var addMenu: ComposerMenu
+    var bento = false
+    @Environment(\.colorScheme) private var scheme
+    private var darkBar: Bool {
+        bento && !isWriting && !hasFocus && chat.pending.isEmpty && !chat.isUploading &&
+        chat.about == nil && chat.waiting.isEmpty && chat.draft.isEmpty
+    }
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
@@ -61,13 +68,19 @@ struct Composer: View {
                 if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
+            .environment(\.colorScheme, darkBar ? .dark : scheme)
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
-        .glassTile(.rect(cornerRadius: 28, style: .continuous))
+        .background(darkBar ? BentoPalette.carbon : Color.card, in: .rect(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.line, lineWidth: 0.8).allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
         .overlay {
             if hasFocus {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.38), lineWidth: still ? 2 : 1.25)
+                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.18), lineWidth: still ? 2 : 1)
                     .allowsHitTesting(false).accessibilityHidden(true)
                 if !still, let lightStart {
                     EdgeLight().id(lightStart).transition(.identity)
@@ -77,8 +90,12 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
-        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
+        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
+        .onChange(of: addMenu) { _, choice in perform(choice) }
+        .onChange(of: addUnavailable || app.showsChats || app.showsTools || app.tab != .chat) { _, hide in
+            if hide { addMenu = .closed }
+        }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
         .sheet(item: $media) { link in
             if let service = chat.service as? HTTPLukas {
@@ -138,29 +155,38 @@ struct Composer: View {
         lightStart = now
     }
 
+    private var addUnavailable: Bool { chat.isBusy || chat.isUploading || chat.pending.count >= 5 }
+
     private var add: some View {
-        Menu {
-            if !app.isDemo && !app.isSignedOut {
-                Button { hasFocus = false; spokenChat = true } label: {
-                    Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
-                }.accessibilityIdentifier("spoken-chat")
-            }
-            if VNDocumentCameraViewController.isSupported {
-                Button { scansPages = true } label: { Label(t("Scan to PDF", "Als PDF scannen"), systemImage: "doc.viewfinder") }
-            }
-            Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
-            }
-            Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
-            Divider()
-            Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
-            Button { showsWorkbench = true } label: { Label(t("Workspace", "Arbeitsplatz"), systemImage: "laptopcomputer") }.accessibilityIdentifier("workspace")
-        } label: {
-            Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
+        let expanded = addMenu == .open
+        return Button { addMenu = expanded ? .closed : .open } label: {
+            Image(systemName: "plus").font(.title3.weight(.medium))
+                .rotationEffect(.degrees(expanded ? 45 : 0))
+                .frame(width: 38, height: 38)
+                .background(expanded ? Color.glowSoft : Color.sunken, in: .circle)
+                .frame(width: 44, height: 44).contentShape(.circle)
+                .animation(still ? nil : .easeInOut(duration: 0.18), value: expanded)
         }
-        .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
-        .accessibilityLabel(t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen")).accessibilityIdentifier("add")
+        .buttonStyle(.plain).foregroundStyle(.ink).disabled(addUnavailable)
+        .accessibilityLabel(expanded ? t("Close menu", "Menü schließen") : t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen"))
+        .accessibilityIdentifier("add")
+        .anchorPreference(key: AddButtonBounds.self, value: .bounds) { $0 }
+    }
+
+    private func perform(_ choice: ComposerMenu) {
+        guard choice != .open, choice != .closed else { return }
+        addMenu = .closed
+        guard !addUnavailable, app.chat === chat else { return }
+        switch choice {
+        case .voice: hasFocus = false; spokenChat = true
+        case .scan: scansPages = true
+        case .photos: picksPhotos = true
+        case .camera: takesPhoto = true
+        case .files: picksFiles = true
+        case .google: searches = true
+        case .workspace: showsWorkbench = true
+        case .closed, .open: break
+        }
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
@@ -178,20 +204,25 @@ struct Composer: View {
             showsWorkbench = true
             return
         }
-        if talks { AnswerReader.shared.stop() }
-        if talks && app.isHosted { spokenChat = true; return }
-        if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+        if talks { startVoice() } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+    }
+
+    private func startVoice() {
+        AnswerReader.shared.stop()
+        if app.isHosted { spokenChat = true }
+        else if !app.isDemo && !app.agreedToVoice { asksForVoice = true }
+        else { app.voice = CGPoint(x: button.midX, y: button.midY) }
     }
 
     private var send: some View {
         Button(action: press) {
             Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
-                .background(Color.action, in: .circle).padding(2)
+                .foregroundStyle(darkBar ? Color.glow : (stops ? Color.onAction : Color.onGlow)).frame(width: 40, height: 40)
+                .background(darkBar ? Color.clear : (stops ? Color.action : Color.glow), in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
         .opacity(chat.isBusy || chat.canSend || talks ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend || talks ? 1 : 0.88)
-        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend || talks)
+        .animation(still ? nil : .smooth(duration: 0.22), value: chat.isBusy || chat.canSend || talks)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
         .accessibilityLabel(stops ? t("Stop", "Stopp") : chat.canWait ? t("Queue message", "In die Warteschlange") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))
@@ -359,6 +390,123 @@ private struct CommandList: View {
     }
 }
 
+enum ComposerMenu: Equatable {
+    case closed, open, camera, photos, files, scan, voice, google, workspace
+}
+
+private struct AddButtonBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Draw outside the composer's safe-area inset. Opening the menu never changes
+/// the height of the chat or takes focus away from the editor.
+struct ComposerMenuLayer: ViewModifier {
+    @Binding var menu: ComposerMenu
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(AddButtonBounds.self) { anchor in
+            GeometryReader { space in
+                ZStack(alignment: .bottomLeading) {
+                    if menu == .open, let anchor {
+                        let button = space[anchor]
+                        // Keep a scrollable row reachable even in landscape with a tall draft.
+                        let bottom = min(max(0, space.size.height - 104), max(0, space.size.height - button.minY + 10))
+                        Color.black.opacity(0.08).ignoresSafeArea(.container)
+                            .onTapGesture { menu = .closed }
+                            .accessibilityHidden(true).transition(.opacity)
+                        ComposerMenuPanel(menu: $menu)
+                            .frame(width: max(0, min(320, space.size.width - 24)))
+                            .transition(still ? .opacity : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.97, anchor: .bottomLeading)),
+                                removal: .opacity.combined(with: .offset(y: 4))))
+                            .padding(.leading, 12).padding(.bottom, bottom).padding(.top, 8)
+                            .zIndex(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .animation(still ? .linear(duration: 0.12) : .easeOut(duration: menu == .open ? 0.21 : 0.14), value: menu == .open)
+            }
+            .allowsHitTesting(menu == .open)
+        }
+    }
+}
+
+private struct ComposerMenuPanel: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dynamicTypeSize) private var type
+    @Binding var menu: ComposerMenu
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            actions.fixedSize(horizontal: false, vertical: true)
+            ScrollView { actions }
+        }
+        .foregroundStyle(.ink)
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .glass(.rect(cornerRadius: 26, style: .continuous))
+        .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { menu = .closed }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    shortcut(.camera, t("Camera", "Kamera"), "camera")
+                }
+                shortcut(.photos, app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), "photo.on.rectangle")
+                shortcut(.files, t("Files", "Dateien"), "folder")
+            }
+            .padding(.bottom, 8)
+            if VNDocumentCameraViewController.isSupported {
+                item(.scan, t("Scan to PDF", "Als PDF scannen"), "doc.viewfinder")
+            }
+            if !app.isDemo && !app.isSignedOut {
+                item(.voice, t("Spoken chat", "Sprachgespräch"), "waveform").accessibilityIdentifier("spoken-chat")
+            }
+            Divider().padding(.horizontal, 10).padding(.vertical, 4)
+            item(.google, t("Search with Google", "Mit Google suchen"), "globe").accessibilityIdentifier("google")
+            item(.workspace, t("Workspace", "Arbeitsplatz"), "laptopcomputer").accessibilityIdentifier("workspace")
+        }
+        .padding(10).buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func shortcut(_ choice: ComposerMenu, _ title: String, _ symbol: String) -> some View {
+        if type.isAccessibilitySize {
+            item(choice, title, symbol)
+        } else {
+            Button { menu = choice } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: symbol).font(.title3).frame(height: 26).accessibilityHidden(true)
+                    Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(Color.sunken, in: .rect(cornerRadius: 17, style: .continuous))
+                .contentShape(.rect)
+            }
+        }
+    }
+
+    private func item(_ choice: ComposerMenu, _ title: String, _ symbol: String) -> some View {
+        Button { menu = choice } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 24).accessibilityHidden(true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 46).contentShape(.rect)
+        }
+    }
+}
+
 /// Sign, text, model and send button: in one line when closed, the text above the rest when open.
 /// One layout for both, so the field keeps its cursor and everything glides to its new place.
 private struct OpeningRow: Layout {
@@ -393,68 +541,40 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// Start once per focus or deliberate retap. Give the keyboard a head start so the
-/// bright tip is visible while the field opens. No timer remains after the lap.
+/// The original glass reflection. Only this overlay restarts on a second tap,
+/// so the cursor and the keyboard stay where they are.
 private struct EdgeLight: View {
-    private static let lead = 0.16
-    static let duration = 1.56
-    @State private var progress: CGFloat = 0
+    static let duration = 1.17
+    private struct Way { var turn = 0.0; var strength = 0.0 }
+    @State private var started = false
 
     var body: some View {
-        LightLap(progress: progress, accent: .glow, contrast: .glowText)
-            .onAppear {
-                withAnimation(.linear(duration: Self.duration - Self.lead).delay(Self.lead)) { progress = 1 }
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .keyframeAnimator(initialValue: Way(), trigger: started) { _, way in
+                let reflection = AngularGradient(stops: [
+                    .init(color: .glow.opacity(0), location: 0),
+                    .init(color: .glow.opacity(0), location: 0.55),
+                    .init(color: .glow, location: 0.9),
+                    .init(color: .white, location: 0.97),
+                    .init(color: .glow.opacity(0), location: 1)
+                ], center: .center, angle: .degrees(way.turn - 120))
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(reflection, lineWidth: 2.4)
+                    .shadow(color: .glow.opacity(0.42), radius: 4)
+                    .opacity(way.strength)
+            } keyframes: { _ in
+                KeyframeTrack(\.turn) {
+                    LinearKeyframe(0, duration: 0.01)
+                    CubicKeyframe(420, duration: 1.15)
+                }
+                KeyframeTrack(\.strength) {
+                    LinearKeyframe(1, duration: 0.12)
+                    LinearKeyframe(1, duration: 0.6)
+                    LinearKeyframe(0, duration: 0.45)
+                }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Trim the live glass outline, so a change in text height preserves the path.
-private nonisolated struct LightLap: View, Animatable {
-    var progress: CGFloat
-    let accent: Color
-    let contrast: Color
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            guard size.width > 6, size.height > 6, progress > 0, progress < 1 else { return }
-            let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .inset(by: 1.8).path(in: CGRect(origin: .zero, size: size))
-            let trail: CGFloat = 0.27
-            let head = progress * (1 + trail)
-            let lower = max(0, head - trail), upper = min(1, head)
-            let arc = edge.trimmedPath(from: lower, to: upper)
-            let fade = Double(min(1, (1 + trail - head) / trail))
-            // A deeper rim keeps very light accents legible against white glass.
-            context.drawLayer { halo in
-                halo.addFilter(.blur(radius: 3.5))
-                halo.stroke(arc, with: .color(accent.opacity(0.7 * fade)),
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
-            }
-            context.stroke(arc, with: .color(contrast.opacity(0.70 * fade)),
-                           style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-            let count = 24
-            let step = trail / CGFloat(count)
-            for index in 0..<count {
-                let start = head - trail + CGFloat(index) * step
-                let from = max(0, start), to = min(1, start + step)
-                guard to > from else { continue }
-                let intensity = Double(index + 1) / Double(count)
-                context.stroke(edge.trimmedPath(from: from, to: to),
-                               with: .color(accent.opacity(intensity * fade)),
-                               style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-            }
-            let tip = max(0, head - 0.036)
-            if tip < upper {
-                context.stroke(edge.trimmedPath(from: tip, to: upper), with: .color(.white.opacity(0.94)),
-                               style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-            }
-        }
+            .onAppear { started = true }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

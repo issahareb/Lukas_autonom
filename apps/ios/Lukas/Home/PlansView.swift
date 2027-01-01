@@ -82,12 +82,12 @@ struct PlansView: View {
     private var hero: some View {
         VStack(spacing: 8) {
             HeadView(expression: thanks == nil ? .happy : .delighted, plays: true).frame(width: 128, height: 128)
-            Text(thanks ?? t("More Lukas", "Mehr Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+            Text(thanks ?? t("More Lukas", "Mehr Lukas")).font(.title.weight(.semibold)).multilineTextAlignment(.center)
             Text(t("Premium models for demanding tasks, and a lot more of everything.", "Premium-Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
                 .font(.subheadline).multilineTextAlignment(.center)
         }
-        .foregroundStyle(.onStage).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
-        .background(Color.stage, in: .rect(cornerRadius: 32, style: .continuous))
+        .foregroundStyle(.ink).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
+        .background(Color.glowSoft, in: .rect(cornerRadius: 24, style: .continuous))
     }
 
     private func card(_ plan: LukasCloud.Offer.Plan) -> some View {
@@ -95,7 +95,7 @@ struct PlansView: View {
         let item = plan.products.first { $0.hasSuffix(yearly ? ".year" : ".month") }.flatMap { app.shop.items[$0] }
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(plan.title).font(.title2.weight(.heavy))
+                Text(plan.title).font(.title2.weight(.semibold))
                 Spacer()
                 if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.glowText).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glowSoft, in: .capsule) }
             }

@@ -143,13 +143,24 @@ struct Pages: View {
         // same overlay can share a hit region even though they look separate.
         .sheet(isPresented: $app.showsTools) { ToolMenu() }
         .overlay { ChatSidebar() }
+        // The sheet leaves the top of Home visible. Intercept taps there,
+        // including taps over the toolbar, without activating anything below.
+        .accessibilityHidden(app.showsSuggestions)
+        .overlay {
+            if app.showsSuggestions {
+                Color.black.opacity(0.20).ignoresSafeArea()
+                    .contentShape(.rect).onTapGesture { app.showsSuggestions = false }
+                    .accessibilityHidden(true).transition(.opacity)
+            }
+        }
+        .animation(still ? nil : .easeInOut(duration: 0.22), value: app.showsSuggestions)
         .background { ChatSwipe(app: app).frame(width: 0, height: 0).accessibilityHidden(true) }
         .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
         .onChange(of: app.tab) { _, tab in
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             // A new page is built beside the open one first. Then both move.
             if !visited.contains(tab) { visited.append(tab) }
-            Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
+            Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.28)) { shown = app.tab } }
         }
         // Where he works and what is new: often while somebody looks at the list or he works, else now and then.
         .task(id: Watch(isActive: phase == .active, isOpen: app.showsChats)) {

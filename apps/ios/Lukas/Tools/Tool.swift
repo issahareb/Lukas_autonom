@@ -94,15 +94,41 @@ struct ToolMenu: View {
     @Environment(AppState.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsComputer = false
+    @State private var query = ""
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 146
 
     var body: some View {
         // A single set of controls, also when the sheet has to scroll. The
         // system handles VoiceOver escape, interactive dismissal and focus.
         ScrollView {
-            sections
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(t("Tools", "Werkzeuge")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { app.showsTools = false } label: {
+                        Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+                            .frame(width: 32, height: 32).background(Color.sunken, in: .circle)
+                            .frame(width: 44, height: 44).contentShape(.circle)
+                    }.buttonStyle(.plain).accessibilityLabel(t("Close", "Schließen"))
+                }
+                if !app.isHosted {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.muted).accessibilityHidden(true)
+                        TextField(t("Find a tool", "Werkzeug suchen"), text: $query).autocorrectionDisabled().submitLabel(.search)
+                            .accessibilityIdentifier("find-tool")
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                            }.buttonStyle(.plain).accessibilityLabel(t("Clear search", "Suche leeren"))
+                        }
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 46).background(Color.sunken, in: .capsule)
+                }
+                sections
+            }
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 18)
-                .padding(.top, 24)
+                .padding(.top, 18)
                 .padding(.bottom, 12)
                 .frame(maxWidth: 460)
                 .frame(maxWidth: .infinity)
@@ -116,7 +142,8 @@ struct ToolMenu: View {
         .presentationDetents(detents)
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
-        .presentationBackground(.regularMaterial)
+        .presentationCornerRadius(30).presentationBackground(Color.paper)
+        .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showsComputer) {
             WorkbenchView(book: app.workbench, fromTools: true)
                 .presentationDetents([.large])
@@ -125,8 +152,12 @@ struct ToolMenu: View {
 
     private var detents: Set<PresentationDetent> {
         if typeSize.isAccessibilitySize { return [.large] }
-        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 308 : 364) : 632
+        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 308 : 364) : 680
         return [.height(height), .large]
+    }
+
+    private var personalGroups: [[Tool]] {
+        [[.skills, .inbox, .knowledge, .phone], [.studio, .code, .agents, .plugins], [.numbers, .wallet, .lukas, .settings]]
     }
 
     private var sections: some View {
@@ -139,11 +170,20 @@ struct ToolMenu: View {
                 } else {
                     group([.memory, .lukas, .settings], singleColumn: true)
                 }
+            } else if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // The hosted and Personal tool sets intentionally have different routes.
+                let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let matches = personalGroups.flatMap { $0 }.filter { $0.title.localizedCaseInsensitiveContains(term) }
+                let foundWorkplace = [t("Workspace", "Arbeitsplatz"), workplaceDetail, "IDE", "Computer"]
+                    .contains { $0.localizedCaseInsensitiveContains(term) }
+                if foundWorkplace { workplace }
+                if matches.isEmpty && !foundWorkplace { ContentUnavailableView.search(text: query) }
+                if !matches.isEmpty { group(matches, singleColumn: true) }
             } else {
-                group([.skills, .inbox, .knowledge, .phone], title: t("Quick access", "Schnellzugriff"))
+                group(personalGroups[0], title: t("Quick access", "Schnellzugriff"))
                 workplace
-                group([.studio, .code, .agents, .plugins], title: t("Create", "Erstellen"))
-                group([.numbers, .wallet, .lukas, .settings], title: t("Manage", "Verwalten"))
+                group(personalGroups[1], title: t("Create", "Erstellen"))
+                group(personalGroups[2], title: t("Manage", "Verwalten"))
             }
         }
     }
@@ -185,8 +225,7 @@ struct ToolMenu: View {
         return VStack(alignment: .leading, spacing: 7) {
             if let title {
                 Text(title)
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.muted)
-                    .padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
+                    .sectionCaption().padding(.horizontal, 4)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                 ForEach(tools) { tool in button(tool) }
@@ -200,7 +239,7 @@ struct ToolMenu: View {
             HStack(spacing: 9) {
                 Image(systemName: tool.symbol)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isOpen ? Color.onGlow : .glowText)
+                    .foregroundStyle(isOpen ? Color.onGlow : .ink)
                     .frame(width: 29, height: 32)
                     .overlay(alignment: .topTrailing) {
                         if count > 0 { CountBadge(count: count).offset(x: 6, y: -4) }
@@ -213,7 +252,7 @@ struct ToolMenu: View {
             }
             .padding(.horizontal, 9).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(isOpen ? Color.glow : .card.opacity(0.65), in: .rect(cornerRadius: 16, style: .continuous))
+            .background(isOpen ? Color.glow : .card, in: .rect(cornerRadius: 16, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

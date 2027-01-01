@@ -26,7 +26,7 @@ struct HomeView: View {
                          : t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
                            "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
                 }
-                .listRowBackground(Color.sunken)
+                .listRowBackground(Color.card)
                 if let usage {
                     Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true && app.account?.ownKeys?.isEmpty != false ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
@@ -52,13 +52,13 @@ struct HomeView: View {
                     // The way into his head takes over the same picture.
                     .opacity(app.brain.hidesHead ? 0 : 1)
                 if let status {
-                    Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
+                    Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.semibold))
                     if !status.note.isEmpty && !isHalted { Text(ToolLabels.readable(status.note, language: AppLanguage.code)).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity)
-            .foregroundStyle(isHalted ? Color.ink : .onStage)
-            .background(isHalted ? Color.sunken : .stage, in: .rect(cornerRadius: 32, style: .continuous))
+            .foregroundStyle(.ink)
+            .background(isHalted ? Color.sunken : .card, in: .rect(cornerRadius: 24, style: .continuous))
             .animation(.smooth, value: isHalted)
             if let status { brain(status) }
             if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }

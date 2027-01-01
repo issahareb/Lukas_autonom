@@ -102,7 +102,7 @@ struct MeetView: View {
     private var top: some View {
         HStack(spacing: 5) {
             ForEach(meeting.path, id: \.self) { step in
-                Capsule().fill(step == meeting.step || meeting.answered.contains(step) ? Color.glowText : .line).frame(width: step == meeting.step ? 22 : 7, height: 7)
+                Capsule().fill(step == meeting.step || meeting.answered.contains(step) ? Color.glowText : .line).frame(width: step == meeting.step ? 26 : 9, height: 5)
             }
             Spacer()
             Button(t("Later", "Später"), action: later).font(.subheadline.weight(.medium)).buttonStyle(.plain).foregroundStyle(.muted)
@@ -154,7 +154,7 @@ struct MeetView: View {
     @ViewBuilder private var now: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(question).font(.title2.weight(.heavy)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(question).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if let hint { Text(hint).font(.subheadline).foregroundStyle(.muted).fixedSize(horizontal: false, vertical: true) }
             }
             .id(meeting.step).transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 34)), removal: .opacity))
@@ -319,7 +319,7 @@ struct MeetView: View {
                 Text(t("You see everything first and decide what I keep.", "Du siehst erst alles und entscheidest, was ich behalte.")).font(.caption).foregroundStyle(.muted)
             }
         }
-        .padding(18).cardSurface(28)
+        .padding(18).cardSurface(22)
     }
 
     /// The button of the system: with it iOS does not ask whether this app may read the clipboard.
