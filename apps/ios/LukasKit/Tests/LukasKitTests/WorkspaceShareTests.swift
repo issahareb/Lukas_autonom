@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import LukasKit
 
-@Test func snapshotsExcludeSystemMessagesToolDataAndTransientDrafts() throws {
+@Test func sharingNeverFallsBackToAUserQuestionOrAnUnsentReply() throws {
     let source=Data(#"""
     [
       {"id":1,"conversationId":2,"role":"system","content":"hidden","createdAt":"2026-02-01T10:00:00Z"},
@@ -16,4 +16,8 @@ import Testing
     let messages=try LukasCoding.decoder.decode([Message].self,from:source)
     #expect(DeskLogic.share(messages,all:true,german:true) == "Ich\nquestion\n\nL.U.K.A.S.\nanswer")
     #expect(DeskLogic.share(messages,all:false,german:false) == "answer")
+    #expect(DeskLogic.share(messages, all: true, german: false) == "Me\nquestion\n\nL.U.K.A.S.\nanswer")
+    let withoutReply = messages.filter { $0.id != 3 }
+    #expect(DeskLogic.share(withoutReply, all: false, german: false).isEmpty)
+    #expect(DeskLogic.share(withoutReply, all: true, german: true) == "Ich\nquestion")
 }
