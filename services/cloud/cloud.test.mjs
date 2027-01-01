@@ -3949,11 +3949,29 @@ test("media export requires authentication, permission and an active account, wi
   assert.equal((await user.ask("POST", route, task)).status, 429);
 });
 
+test("IDE: per-account frequency survives IP changes and leaves neighbours independent", async () => {
+  const prior = config.ide;
+  config.ide = true;
+  try {
+    const a = await signIn("ide-rate-a@example.com"), b = await signIn("ide-rate-b@example.com");
+    const submit = (user, ip) => user.ask("POST", "/cloud/computer/run",
+      { kind: "files", requestID: "invalid" }, { "x-real-ip": ip });
+    for (let i=0; i<12; i++) assert.equal((await submit(a, "192.0.2.80")).status, 400);
+    const refusal = await submit(a, "192.0.2.82");
+    assert.equal(refusal.status, 429);
+    assert.equal(refusal.data.reason, "frequency");
+    assert.equal((await submit(b, "192.0.2.80")).status, 400);
+    assert.equal(await computerOf(a), undefined);
+  } finally { config.ide = prior; }
+});
+
 test("IDE: one paid Pro and five concurrent friends retain six isolated disks across cold starts", async () => {
   const prior = config.ide, oldBudget = config.invitations.together;
   const owner = await signIn("chef@example.com"), paid = await pro("desk-paid@example.com");
   const people = [paid], ids = [], endpoint = "/cloud/computer/run";
-  const run = (who, body) => who.ask("POST",endpoint,{requestID:randomUUID(),...body});
+  // One home/office network: six accounts must not share twelve operations.
+  const run = (who, body) => who.ask("POST",endpoint,{requestID:randomUUID(),...body},
+    { "x-real-ip": "192.0.2.81" });
   const together = async action => {
     const results = await Promise.allSettled(people.map(action));
     for (const result of results) if (result.status === "rejected") throw result.reason;

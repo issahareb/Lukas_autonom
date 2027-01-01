@@ -156,6 +156,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next();
   });
   const who = (req: Request) => (req as Signed).account;
+  // Signed computer requests share an account budget across devices, not a
+  // household NAT address. The global IP guard still runs before authentication.
+  const computerLimit = (count: number) => rateLimit({
+    windowMs: MINUTE, limit: count, standardHeaders: false, legacyHeaders: false,
+    keyGenerator: req => who(req),
+    handler: (req, _res, next) => next(new WorkspaceError(429, "frequency", say(req).tooFast)),
+  });
 
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
@@ -332,7 +339,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   // A read-only progress check never starts a computer or exposes another
   // account's work, file names, commands or results.
-  app.get("/api/cloud/computer/run/:id", limit(180, MINUTE, "ide-progress"), async (req, res) => {
+  app.get("/api/cloud/computer/run/:id", computerLimit(180), async (req, res) => {
     const id = req.params.id;
     if (typeof id !== "string" || !validId(id.toLowerCase())) throw missing(req);
     const { rows: [row] } = await pool.query<{ executing: boolean }>(
@@ -341,7 +348,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!row) throw missing(req);
     res.json({ phase: row.executing ? "running" : "preparing" });
   });
-  app.post("/api/cloud/computer/run", limit(12, MINUTE, "ide"), async (req, res) => {
+  app.post("/api/cloud/computer/run", computerLimit(12), async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
