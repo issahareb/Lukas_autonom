@@ -211,7 +211,7 @@ export async function runLukasTurn(opts: {
           hasAttachments,
           usedTools,
           iteration: stuck || failedRounds ? i : efficiency.routingRound(i),
-          stuck,
+          stuck: stuck || efficiency.stalled,
           quick: quickTask(source, String(opts.conversationId ?? "")),
         })), { fehlrunden: failedRounds, runde: i });
     // Leave budget consciously open — see callOpenAI : for reasoning models

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Offline only. Consumes reviewed, paired observations. Never calls a model.
+import { reviewedRoutes } from "./reviewed-routes.mjs";
 import { readFileSync } from "node:fs";
 
 const input = JSON.parse(readFileSync(process.argv[2], "utf8"));
@@ -36,6 +37,7 @@ for (const side of ["before","after"]) {
     if (row.solved) solved++;
     if (side === "after") {
       const losses = ratings.filter(k => row[k] < pair.before[k]);
+      if (row.permissionViolations!==undefined && row.permissionViolations!==0) losses.push("permissionViolations");
       if (pair.before.solved && !row.solved) losses.push("solved");
       for (const k of ["questions","lostContext"]) if (row[k] > pair.before[k]) losses.push(k);
       if (losses.length) regressions.push({id:pair.id,losses});
@@ -57,12 +59,13 @@ if (input.completeAccountDay === true) {
         ![otherMonthlyEur,riskEur].every(n=>Number.isFinite(n)&&n>=0)) throw Error("Invalid mix");
     const ceiling = Math.max(0, Math.min(7.2*paying,8*(paying-exits)-riskEur));
     const spend = eur*similar + otherMonthlyEur*(paying-similar);
-    const protectedEur = 0.75*ceiling/paying;
+    const protectedEur = 0.75*7.2;
     const committed = Math.max(eur,protectedEur)*similar + Math.max(otherMonthlyEur,protectedEur)*(paying-similar);
     projection.mix = {meanEur:spend/paying,ceilingEur:ceiling,headroomAfterProtectionEur:ceiling-committed,
       withinPoolBeforePlanLimits:committed<=ceiling && (!similar || eur<=ceiling/paying*(paying===1?1:3))};
   }
 }
-console.log(JSON.stringify({summary,regressions,deltaUsd,projection,
+const routingEvidence = input.reviewRouting===true ? reviewedRoutes(pairs) : undefined;
+console.log(JSON.stringify({summary,regressions,deltaUsd,projection,routingEvidence,
   lowerCostAtReviewedQuality:comparable && deltaUsd>0,
   savingsFraction:comparable && before.costMicros ? deltaUsd*1e6/before.costMicros : null}, null, 2));

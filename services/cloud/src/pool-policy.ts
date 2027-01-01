@@ -68,3 +68,25 @@ export function sharedRoom(room:number, own:number, floor:number, remaining:numb
   const fair=floor+Math.floor(safeAmount(free+alreadyShared)/peers);
   return Math.min(room,Math.max(0,fair-own));
 }
+
+// Release only idle discretionary capacity. Recomputed under the existing
+// reservation lock, never persisted as a second credit or a plan entitlement.
+export function distributeIdle(c:ReturnType<typeof limits>, allocation:{room:number;extra:number},
+  row:{member:boolean;customers:number;progress:number;own:number;kept:number;floor_amount:number;
+    risk:number;debt:number;peers:number;shared:number;exits:number}) {
+  const {customers:n,progress:p,own,kept,peers}=row;
+  const idle=Math.max(0,c.remaining-kept);
+  if (!row.member || n<2 || row.debt || row.risk || row.exits || !idle || !Number.isFinite(p) ||
+      p<0.5 || p>1 || own<c.base || !c.base) return allocation;
+  // Only release accrued surplus, ramping from mid-period to the end.
+  // Leave the opening protection, buffer, ordinary usage pace and the
+  // existing three-share lifetime maximum intact.
+  const surplus=Math.max(0,c.remaining-Math.ceil(c.ceiling*(1-p)));
+  const released=Math.floor(Math.min(idle,surplus)*(2*p-1)/Math.max(1,peers));
+  const fair=sharedRoom(idle,own,row.floor_amount,c.remaining,kept,peers,row.shared);
+  const bonus=Math.min(released,fair,Math.floor(c.base/2));
+  if (!bonus) return allocation;
+  const room=Math.min(fair,Math.max(0,3*c.base-own),allocation.room+bonus);
+  const extra=Math.min(c.base,allocation.extra+Math.min(room,bonus));
+  return {room:Math.max(allocation.room,room),extra:Math.max(allocation.extra,extra)};
+}

@@ -708,6 +708,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         current = { id: row.id, text, added: true };
         markCurrentInput(row.id, operatorName(), text);
         rememberUserMessage(text, "dashboard");
+        efficiency.reset();
         convo.push({ role: "user", content: text }, { role: "system", content: copy.addedWhileWorking });
         send({ hinzugefuegt: { key, messageId: row.id } });
         logger.info({ conversationId: convId }, "Added message reached the running turn");
@@ -737,7 +738,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // operator allows it.
       const routingIteration = current.added || receiptChecked || nextHints || failedRounds || hardTask
         ? iteration : efficiency.routingRound(iteration);
-      const { route, difficulty, raised } = steps.next((stuck) => routeNow(stuck ? iteration : routingIteration, stuck),
+      const { route, difficulty, raised } = steps.next((stuck) => routeNow(stuck || efficiency.stalled ? iteration : routingIteration, stuck || efficiency.stalled),
         { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
       raisedModel ||= raised;
       if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");

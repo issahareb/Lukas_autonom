@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2027 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
 import { createHash } from "node:crypto";
 import { isReusableRead, unusableRead } from "./read-outcome";
 
@@ -9,7 +10,19 @@ type Hint = { role: "system"; content: string };
 
 // Owned by exactly one loop. No prompt, tool payload or user data crosses turns.
 export class TurnEfficiency {
-  private last?: string;
+  private readonly strategy = new ReadStrategy();
+  reset() {
+    this.strategy.reset();
+    this.progress=0;
+    this.seen.clear();
+    this.handoff.clear();
+    this.earlier.clear();
+    this.latest=[];
+    this.suggested=false;
+    this.last=undefined;
+  }
+  get stalled() { return this.strategy.stalled; }
+  private last: string | undefined;
   private readonly seen = new Set<string>();
   private readonly earlier = new Set<string>();
   private latest: string[] = [];
@@ -37,10 +50,11 @@ export class TurnEfficiency {
     this.last = JSON.stringify([route.provider, route.model]);
     for (const id of this.latest) this.earlier.add(id);
     this.latest = [];
+    const redirect = this.strategy.observe(calls,answers,failed);
     const useful = calls.length > 0 && calls.length === answers.length && calls.length === failed.length &&
       calls.every((c,i) => isReusableRead(c.name) && c.name !== "browse_page" &&
         !failed[i] && !unusableRead(answers[i]) && answers[i].trim().length >= 80);
-    if (!useful) { this.progress = 0; return []; }
+    if (!useful || redirect.length) { this.progress = 0; return redirect; }
     this.latest = calls.map(c => c.id);
     let novel = false;
     for (const answer of answers) {

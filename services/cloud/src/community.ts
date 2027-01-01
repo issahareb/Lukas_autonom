@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Express, Request } from "express";
 import { inTransaction, type Db } from "./db";
+import { summarizeLedger } from "./cost-ledger";
 import { videoCosts } from "./video-costs";
 import { budgetSummary, costBreakdown, rewardCount } from "./portfolio";
 
@@ -146,7 +147,10 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
     res.set("Cache-Control","private, no-store");
     res.json(await inTransaction(pool,async db=>{
       await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      return {cohort:await outcomes(db),pool:await budgetSummary(db,who(req)),costs:await costBreakdown(db)};
+      const budget=await budgetSummary(db,who(req));
+      const costs=await costBreakdown(db);
+      return {cohort:await outcomes(db),pool:budget,costs,
+        ledger:summarizeLedger(costs,"rateUSDPerEUR" in budget ? budget.rateUSDPerEUR : undefined)};
     }));
   });
   app.get(path+"/owner/video-costs",async(req,res)=>{

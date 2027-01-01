@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
 import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
+import { analysisCache } from "./reusable-analysis.ts";
 import type OpenAI from "openai";
 import { storeResult as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
 import { contextAnchors } from "./context-facts.ts";
@@ -66,8 +67,12 @@ function foldRepeatedLines(text: string): string {
 // Local navigation index over the omitted range, never a new assertion.
 // Offsets always refer to the unmodified original. Do not copy arbitrary
 // untrusted text into instructions or split a file to obtain these counts.
+const cachedIndex = analysisCache<string>();
 function evidenceIndex(text: string, start: number, end: number) {
-  const pattern = /^(?:diff --git |@@ |───── |(?:FAIL|ERROR|FATAL|Fehler)\b|https?:\/\/|[ \t]{1,6}https?:\/\/)/gm;
+  return cachedIndex(JSON.stringify(["offsets-v1",start,end]),text,() => scanEvidence(text,start,end));
+}
+function scanEvidence(text: string, start: number, end: number) {
+  const pattern = /^(?:diff --git |@@ |───── |(?:export (?:default )?)?(?:async )?(?:class|function|interface|def|type) [\w$]+|(?:FAIL|ERROR|FATAL|Fehler)\b|https?:\/\/|[ \t]{1,6}https?:\/\/)/gm;
   const offsets: number[] = [];
   pattern.lastIndex = start;
   while (offsets.length < 10) {
@@ -75,7 +80,7 @@ function evidenceIndex(text: string, start: number, end: number) {
     if (!found || found.index >= end) break;
     offsets.push(found.index);
   }
-  return offsets.length ? "[Datei-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
+  return offsets.length ? "[Datei-, Symbol-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
 }
 
 function shorten(text: string, retrievable: boolean, source?: string, requireOriginal = false): string {

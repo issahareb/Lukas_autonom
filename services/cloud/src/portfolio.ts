@@ -4,7 +4,7 @@ import type { Db } from "./db";
 
 // One currency throughout the ledger (micro USD). Require an explicit, conservative
 // USD per EUR rate from the operator. No guessed exchange rate or remote lookups.
-import { limits, fairRoom, sharedRoom, targetEUR, safeAmount } from "./pool-policy";
+import { limits, distributeIdle, fairRoom, sharedRoom, targetEUR, safeAmount } from "./pool-policy";
 export {targetEUR,spendFraction} from "./pool-policy";
 
 export function pooling() {
@@ -113,9 +113,10 @@ export async function portfolio(db: Db, account:string, lockedReservation=false,
   // Known cancellations have already paid for this slot. Only a refund removes it.
   const c=limits(row.customers,0,row.serviceRate,row.risk,bound);
   const kept=Math.max(0,row.kept-(row.member?Math.max(0,row.floor_amount-row.own):0));
-  const allocation=fairRoom(c,row.customers,row.progress,row.own,safeAmount(kept),row.member);
+  let allocation=fairRoom(c,row.customers,row.progress,row.own,safeAmount(kept),row.member);
   if(row.member) allocation.room=sharedRoom(allocation.room,row.own,row.floor_amount,c.remaining,
     row.kept,row.peers,row.shared);
+  if (enforce && !waiting && !row.legacy) allocation=distributeIdle(c,allocation,row);
   const launchLeft=waiting ? Math.max(0,config.prelaunch-bound-row.risk) : 0;
   if(waiting) allocation.room=launchLeft;
   return {...config,...row,...c,...allocation,waiting,launchLeft,enforce,bound};
@@ -145,6 +146,7 @@ export async function budgetSummary(db:Db,account:string) {
     activated:p.activated, waitingForBuyer:p.waiting, bufferEUR:funded(p.target-p.ordinary),
     serviceRate:p.serviceRate,serviceBoundEUR:funded(p.bound),unfundedEUR:funded(p.debt),
     prelaunchLeftEUR:eur(p.launchLeft),legacyBlocked:p.legacy,riskReductionEUR:funded(p.ordinary-p.ceiling),
+    protectedRemainingEUR:funded(p.kept),discretionaryRemainingEUR:funded(Math.max(0,p.remaining-p.kept)),
     targetEUR,spendableEUR:funded(p.ceiling),rateUSDPerEUR:p.rate,initialRate:p.original,
     expectedExits:p.exits,riskEUR:eur(p.risk),priorOpenEUR:p.prior/1e6,
     bookedEUR:eur(p.spend-p.held-p.estimated),estimatedEUR:eur(p.estimated),
@@ -157,15 +159,22 @@ export async function budgetSummary(db:Db,account:string) {
 // model names. Held, estimated and final charges are mutually exclusive amounts.
 export async function costBreakdown(db: Db) {
   const { rows } = await db.query(`
-    SELECT CASE WHEN model='computer' THEN 'computer'
+    SELECT CASE WHEN model IN ('speech-input','speech-output','live-audio','telephony','live-video','video-traffic','storage','background-service') THEN model
+                WHEN model ILIKE '%:gpt-live-%' OR model ILIKE '%:gpt-realtime%' THEN 'live-audio'
+                WHEN model ILIKE '%:whisper%' OR model ILIKE '%transcribe%' THEN 'speech-input'
+                WHEN model ILIKE '%:tts-%' OR model ILIKE '%-tts' THEN 'speech-output'
+                WHEN model='computer' THEN 'computer'
                 WHEN model='infrastructure' THEN 'infrastructure'
                 WHEN model='provider-fee' THEN 'fees'
                 WHEN video_id IS NOT NULL THEN 'video'
                 WHEN model='openai:gpt-image-2.6-flare' THEN 'edit'
-                WHEN background THEN 'background'
                 WHEN pot='search' THEN 'search'
+                WHEN background THEN 'background'
                 WHEN model LIKE '%:%' THEN 'ai' ELSE 'other' END AS activity,
            CASE WHEN pot IN ('strong','instant','search','reserve') THEN pot ELSE 'other' END AS bucket,
+           coalesce(background,false) AS background,
+           count(*)::int AS entries,
+           coalesce(sum(micros),0)::text AS "boundMicros",
            coalesce(sum(micros) FILTER (WHERE NOT held AND NOT estimated),0)::float8 / 1000000 AS booked,
            coalesce(sum(micros) FILTER (WHERE NOT held AND estimated),0)::float8 / 1000000 AS estimated,
            coalesce(sum(micros) FILTER (WHERE held),0)::float8 / 1000000 AS pending,
@@ -175,6 +184,6 @@ export async function costBreakdown(db: Db) {
     FROM charges WHERE paid
       AND at >= (date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
       AND at < ((date_trunc('month',now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC')
-    GROUP BY 1,2 ORDER BY 1,2`);
+    GROUP BY 1,2,3 ORDER BY 1,2,3`);
   return rows;
 }
