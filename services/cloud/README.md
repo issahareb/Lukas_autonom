@@ -325,7 +325,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT` | no | [News by e-mail](#news-by-e-mail): the sender, and who is responsible (`\n` starts a new line). Both or none. Needs the address and the mail settings above |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
-| `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
+| `LUKAS_CLOUD_FREE_MODEL` | no | Hosted Free models in priority order. Defaults to `anthropic:claude-haiku-5-5` when only the Anthropic key is present, otherwise `openai:gpt-6-luna` |
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `0.5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
 | `LUKAS_CLOUD_JOBS` | no | `on` switches work at fixed times on. Off by default |
