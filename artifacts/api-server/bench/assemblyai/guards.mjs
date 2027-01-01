@@ -3,7 +3,9 @@ import { accessSync, constants, lstatSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export class Blocked extends Error {}
-const requireThat = (ok, message) => { if (!ok) throw new Blocked(message); };
+const requireThat = (ok, message, code) => {
+  if (!ok) throw Object.assign(new Blocked(message), code ? { code } : {});
+};
 
 export function limits(cpu, memory) {
   const match = /^(\d+)\s+(\d+)$/.exec(cpu.trim());
@@ -43,7 +45,7 @@ export function requireLedger(file, creating = false, fs = fileSystem) {
         if (e.code !== 'ENOENT') throw e;
         exists = false;
       }
-      if (creating) requireThat(!exists, 'Existing ledger or journal. Refusing reinitialization.');
+      if (creating) requireThat(!exists, 'Existing ledger or journal. Refusing reinitialization.', 'EEXIST');
       else if (exists || !suffix) inspect(file + suffix, false);
     }
   } catch (e) {
