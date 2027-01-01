@@ -18,7 +18,17 @@ struct SettingsView: View {
                 Group {
                     Section {
                         NavigationLink { ColourPage() } label: {
-                            LabeledContent(t("Lukas’ colour", "Lukas’ Farbe")) { Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24).accessibilityHidden(true) }
+                            HStack(spacing: 14) {
+                                Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
+                                    .frame(width: 56, height: 56).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(t("Appearance", "Erscheinungsbild")).font(.headline)
+                                    Text(t("Lukas’ colour", "Lukas’ Farbe")).font(.subheadline).foregroundStyle(.muted)
+                                }
+                                Spacer(minLength: 0)
+                                Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24)
+                                    .accessibilityHidden(true)
+                            }.padding(.vertical, 8)
                         }
                         .accessibilityIdentifier("colour")
                     }
@@ -65,11 +75,11 @@ struct SettingsView: View {
                             .accessibilityIdentifier("leave")
                     }
                 }
-                .listRowBackground(Color.sunken)
+                .listRowBackground(Color.card)
             }
             .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
-            .navigationTitle(t("Settings", "Einstellungen")).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(t("Settings", "Einstellungen")).navigationBarTitleDisplayMode(.large)
             .task(id: app.tab) { if app.tab == .settings { try? await app.loadOffer(); await app.readAccount(); await app.readNews() } }
         }
         .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {

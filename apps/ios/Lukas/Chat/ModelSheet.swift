@@ -70,7 +70,7 @@ struct ModelSheet: View {
             .navigationTitle(t("How Lukas thinks", "So denkt Lukas")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Fertig")) { dismiss() }.accessibilityIdentifier("close-models") } }
         }
-        .presentationDetents([.medium, .large]).presentationBackground(Color.paper).presentationCornerRadius(36)
+        .presentationDetents([.medium, .large]).presentationBackground(Color.paper).presentationCornerRadius(30)
         .task { await load() }
         .sensoryFeedback(.selection, trigger: choice)
     }
@@ -83,7 +83,7 @@ struct ModelSheet: View {
     }
 
     private func choose(_ new: ModelChoice) {
-        withAnimation(still ? nil : .bouncy(duration: 0.4, extraBounce: 0.05)) { app.choice = new }
+        withAnimation(still ? nil : .smooth(duration: 0.24)) { app.choice = new }
     }
 
     private var depth: some View {
@@ -149,7 +149,7 @@ struct ModelSheet: View {
                 Spacer(minLength: 0)
                 if isChosen { Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.glowText).transition(.scale.combined(with: .opacity)) }
             }
-            .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(26).contentShape(.rect)
+            .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(20).contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
     }

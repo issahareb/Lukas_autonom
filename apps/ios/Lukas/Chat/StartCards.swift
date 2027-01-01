@@ -39,21 +39,39 @@ struct StartCard: Identifiable {
 
 struct StartCardView: View {
     let card: StartCard
+    var featured = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+
+    private var sendsPrompt: Bool {
+        if case .ask = card.step { return true }
+        return false
+    }
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 14) {
-                    RowSymbol(name: card.icon.rawValue).frame(width: 46, height: 46)
-                    Text(card.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: 12) {
+                if !type.isAccessibilitySize {
+                    RowSymbol(name: card.icon.rawValue, color: featured ? .onGlow : .ink,
+                              surface: featured ? .glow : .sunken)
                 }
-                if !card.text.isEmpty { Text(card.text).font(.subheadline).foregroundStyle(.muted).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading) }
-                Text(card.button).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay { Capsule().strokeBorder(Color.line) }.padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title).font(.body.weight(.semibold))
+                    if !card.text.isEmpty {
+                        Text(card.text).font(.subheadline).foregroundStyle(.muted)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                    }
+                    if featured || sendsPrompt || type.isAccessibilitySize {
+                        Text(card.button).font(.footnote.weight(.semibold)).foregroundStyle(.glowText)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: sendsPrompt ? "arrow.up.right" : "chevron.forward").font(.footnote.weight(.medium))
+                    .foregroundStyle(.muted).padding(.top, 4).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).foregroundStyle(.ink)
-            .padding(18).cardSurface(28).contentShape(.rect(cornerRadius: 28))
+            .padding(16).contentShape(.rect)
         }
         .buttonStyle(StartCardPress())
         // The entire card is one action. Its visible text must still be spoken
@@ -66,7 +84,7 @@ struct StartCardView: View {
 
 private struct StartCardPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.98 : 1).opacity(configuration.isPressed ? 0.85 : 1).animation(.snappy(duration: 0.18), value: configuration.isPressed)
+        configuration.label.opacity(configuration.isPressed ? 0.62 : 1).animation(.easeOut(duration: 0.13), value: configuration.isPressed)
     }
 }
 

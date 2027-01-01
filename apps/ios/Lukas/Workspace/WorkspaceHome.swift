@@ -72,7 +72,7 @@ struct WorkspaceEntry: View {
     var body: some View {
         Button { show = true } label: {
             HStack(spacing: 5) {
-                Image(systemName: "square.grid.2x2")
+                Image(systemName: "rectangle.3.group")
                 if app.chat?.conversationId == nil {
                     Text(startTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if let n = start?.waiting, n > 0 { Text("\(n)").font(.caption.bold()).foregroundStyle(.glowText) }
@@ -174,6 +174,8 @@ struct DeskHome: View {
                 } else if model.issue == nil { ProgressView() }
                 Button(t("Reload", "Aktualisieren")) { Task { await model.reload() } }
             }
+            .scrollContentBackground(.hidden).background(Color.paper)
+            .listSectionSpacing(16).tint(.glowText)
             .navigationTitle(t("Today", "Heute"))
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button(t("Close", "Schließen")) { dismiss() } } }
             .refreshable { await model.reload() }

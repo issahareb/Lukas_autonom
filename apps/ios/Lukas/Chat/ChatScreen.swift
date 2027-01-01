@@ -321,14 +321,14 @@ private struct EmptyChat: View {
 
     var body: some View {
         GeometryReader { space in
-            let top: CGFloat = 12
+            let top: CGFloat = 8
             let room = max(0, space.size.height - top)
             let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
             let face = portraitSize(room: room, compact: compact)
 
             VStack(spacing: 0) {
                 // Keep one live scene while the keyboard changes the available height.
-                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 14))
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 8))
                 layout {
                     homePortrait
                         .scaleEffect(max(face, 1) / 132)
@@ -338,16 +338,17 @@ private struct EmptyChat: View {
                             if !isWriting, frame.width > 0 { app.portraitFrame = frame }
                         }
                     if room > 95 || isWriting {
-                        VStack(spacing: 4) {
-                            if !compact && !isWriting {
-                                Text(AppState.greeting()).font(.title3).foregroundStyle(.muted)
-                            }
-                            Text(isWriting ? t("I'm listening.", "Ich höre zu.") : t("What can I do for you?", "Was kann ich für dich tun?"))
-                                .font(compact ? .headline : .title.weight(.heavy))
+                        VStack(spacing: 6) {
+                            Text(isWriting ? t("What's on your mind?", "Was steht an?") : AppState.greeting())
+                                .font(compact ? .headline : .title.weight(.semibold))
                                 .multilineTextAlignment(.center)
-                                .lineLimit(compact ? 2 : 3).minimumScaleFactor(0.75)
+                                .lineLimit(2).minimumScaleFactor(0.8)
                                 .accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier("start-heading")
+                            if !compact && !isWriting {
+                                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(AppLanguage.locale)))
+                                    .font(.subheadline).foregroundStyle(.muted)
+                            }
                         }
                         .frame(maxHeight: compact ? min(80, room * 0.4) : min(160, room * 0.32))
                         .fixedSize(horizontal: false, vertical: true)
@@ -369,7 +370,7 @@ private struct EmptyChat: View {
             .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
             .padding(.top, top)
         }
-        .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
+        .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.31), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
     }
@@ -377,7 +378,7 @@ private struct EmptyChat: View {
     private func portraitSize(room: CGFloat, compact: Bool) -> CGFloat {
         if isWriting { return room < 84 ? 0 : min(116, room * 0.52) }
         if compact { return min(70, room * 0.34) }
-        return min(132, room * 0.27)
+        return min(164, room * 0.29)
     }
 
     // Match the welcome animation's camera and keep the existing contact shadow.
@@ -400,14 +401,18 @@ private struct EmptyChat: View {
 
     private var suggestions: some View {
         ScrollView(.vertical) {
-            VStack(spacing: 14) {
-                ForEach(Array(app.startCards.enumerated()), id: \.element.id) { number, card in
-                    StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
-                        insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
-                        removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+            let cards = app.startCards
+            VStack(alignment: .leading, spacing: 10) {
+                Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 6)
+                VStack(spacing: 0) {
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
+                        if number > 0 { Divider().padding(.leading, 68) }
+                        StartCardView(card: card, featured: number == 0) { take(card) }
+                    }
                 }
+                .cardSurface(24)
             }
-            .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 24)
+            .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 14)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -421,11 +426,6 @@ private struct EmptyChat: View {
         case .inbox: app.open(.inbox)
         case .job(let job): app.open(job)
         }
-    }
-
-    private func title(_ text: String, isShown: Bool) -> some View {
-        Text(text).font(.title.weight(.heavy)).multilineTextAlignment(.center)
-            .opacity(isShown ? 1 : 0).blur(radius: isShown || still ? 0 : 8).accessibilityHidden(!isShown)
     }
 }
 

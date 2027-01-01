@@ -20,13 +20,16 @@ struct ColourPage: View {
             VStack(spacing: 26) {
                 HeadView(expression: face, plays: true).frame(width: 190, height: 190)
                     .padding(.vertical, 26).frame(maxWidth: .infinity)
-                    .background(Color.stage, in: .rect(cornerRadius: 32, style: .continuous))
+                    .background {
+                        Ellipse().fill(Color.glow.opacity(0.38)).frame(width: 144, height: 18)
+                            .blur(radius: 13).offset(y: 74).accessibilityHidden(true)
+                    }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 18) {
                     ForEach(Self.choices, id: \.icon) { choice in tile(choice.icon.hex, choice.name) }
                 }
                 ColorPicker(t("Your own colour", "Eigene Farbe"), selection: own, supportsOpacity: false)
                     .fontWeight(.medium).padding(.horizontal, 18).frame(minHeight: 56)
-                    .background(Color.sunken, in: .rect(cornerRadius: 22, style: .continuous))
+                    .cardSurface(20)
                 if app.iconChangeFailed {
                     Button(t("Retry changing the app icon", "App-Symbol erneut ändern")) {
                         Task { await app.syncIcon() }

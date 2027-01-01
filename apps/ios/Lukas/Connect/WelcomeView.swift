@@ -434,7 +434,7 @@ struct WelcomePanel: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var still
     let isOnStage: Bool
-    private static let corners = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
+    private static let corners = UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
 
     var body: some View {
         GeometryReader { space in
@@ -451,7 +451,7 @@ struct WelcomePanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, max(0, WelcomeStage.watching(whole) - space.safeAreaInsets.top))
         }
-        .animation(still ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.14), value: app.isConnecting || app.signIn != nil || app.isMeeting)
+        .animation(still ? .easeInOut(duration: 0.25) : .smooth(duration: 0.36), value: app.isConnecting || app.signIn != nil || app.isMeeting)
     }
 
     private func panel(@ViewBuilder _ content: () -> some View) -> some View {

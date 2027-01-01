@@ -42,6 +42,8 @@ struct SkillStore: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden).background(Color.paper)
+        .listSectionSpacing(16).tint(.glowText)
         .navigationTitle(t("Skills","Skills")).searchable(text:$search).refreshable { await model.reload() }
     }
     private func row(_ item:DeskState.Offer)->some View {
@@ -49,7 +51,11 @@ struct SkillStore: View {
             ListingDetails(model:model,edition:item.edition)
         } label: {
             HStack(spacing:12) {
-                if let cover=item.photos.first { RemoteSample(model:model,id:cover,size:64) }
+                if let cover=item.photos.first {
+                    RemoteSample(model:model,id:cover,size:64).clipShape(.rect(cornerRadius: 16, style: .continuous))
+                } else {
+                    RowSymbol(name: "graduationcap", color: .ink, surface: .sunken)
+                }
                 VStack(alignment:.leading,spacing:4) {
                     Text(item.title).font(.headline)
                     Text(item.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)

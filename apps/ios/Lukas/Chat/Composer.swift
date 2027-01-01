@@ -64,7 +64,12 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
-        .glassTile(.rect(cornerRadius: 28, style: .continuous))
+        .background(Color.card, in: .rect(cornerRadius: 28, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.line, lineWidth: 0.8).allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
         .overlay {
             if hasFocus {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -78,7 +83,7 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
-        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
+        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .onChange(of: addMenu) { _, choice in perform(choice) }
         .onChange(of: addUnavailable || app.showsChats || app.showsTools || app.tab != .chat) { _, hide in
@@ -151,7 +156,7 @@ struct Composer: View {
             Image(systemName: "plus").font(.title3.weight(.medium))
                 .rotationEffect(.degrees(expanded ? 45 : 0))
                 .frame(width: 38, height: 38)
-                .background(expanded ? Color.glowSoft : Color.clear, in: .circle)
+                .background(expanded ? Color.glowSoft : Color.sunken, in: .circle)
                 .frame(width: 44, height: 44).contentShape(.circle)
                 .animation(still ? nil : .easeInOut(duration: 0.18), value: expanded)
         }
@@ -200,12 +205,12 @@ struct Composer: View {
     private var send: some View {
         Button(action: press) {
             Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
-                .background(Color.action, in: .circle).padding(2)
+                .foregroundStyle(stops ? Color.onAction : Color.onGlow).frame(width: 40, height: 40)
+                .background(stops ? Color.action : Color.glow, in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
         .opacity(chat.isBusy || chat.canSend || talks ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend || talks ? 1 : 0.88)
-        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend || talks)
+        .animation(still ? nil : .smooth(duration: 0.22), value: chat.isBusy || chat.canSend || talks)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
         .accessibilityLabel(stops ? t("Stop", "Stopp") : chat.canWait ? t("Queue message", "In die Warteschlange") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))

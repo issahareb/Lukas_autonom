@@ -146,7 +146,7 @@ struct Pages: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             // A new page is built beside the open one first. Then both move.
             if !visited.contains(tab) { visited.append(tab) }
-            Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
+            Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.28)) { shown = app.tab } }
         }
         // Where he works and what is new: often while somebody looks at the list or he works, else now and then.
         .task(id: Watch(isActive: phase == .active, isOpen: app.showsChats)) {

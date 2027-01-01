@@ -4,7 +4,7 @@ import LukasKit
 import SwiftUI
 
 /// The bar at the bottom: home, what Lukas works towards, and everything else behind the tools.
-/// One tile of glass that floats over the content. A drop of his light marks the open page and flows to the next one.
+/// The selected tab is the only filled surface in the navigation row.
 struct GlassBar: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,13 +19,12 @@ struct GlassBar: View {
                     // The hosted Lukas has jobs instead of goals. Finished ones count, and goals that wait for a decision.
                     item(1, app.isHosted ? t("Jobs", "Aufträge") : t("Goals", "Ziele"), app.isHosted ? "clock.fill" : "target", "tab-goals", count: app.isHosted ? app.news : app.goals?.decisions ?? 0) { app.tab = .goals }
                     item(2, app.showsTools ? t("Close tools", "Schließen") : t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2.fill", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
-                        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.2)) { app.showsTools.toggle() }
+                        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.26)) { app.showsTools.toggle() }
                     }
                 }
-                .padding(5)
-                .glassTile(.capsule)
-                .padding(.horizontal, 12)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .padding(.vertical, 4)
+                .padding(.horizontal, 16)
+                .transition(reduceMotion ? .opacity : .offset(y: 8).combined(with: .opacity))
                 .accessibilityElement(children: .contain).accessibilityAddTraits(.isTabBar)
             }
         }
@@ -35,35 +34,29 @@ struct GlassBar: View {
     }
 
     private func item(_ place: Int, _ title: String, _ symbol: String, _ name: String, count: Int = 0, isNew: Bool = false, _ action: @escaping () -> Void) -> some View {
-        let isOpen = app.tab.place == place
+        let isOpen = app.showsTools ? place == 2 : app.tab.place == place
         return Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).frame(height: 23).contentTransition(.symbolEffect(.replace))
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(width: 20, height: 22).contentTransition(.symbolEffect(.replace))
                     .overlay(alignment: .topTrailing) {
-                        if count > 0 { CountBadge(count: count).offset(x: 13, y: -6) } else if isNew { NewDot().offset(x: 7, y: -3) }
+                        if count > 0 { CountBadge(count: count).offset(x: 7, y: -10) } else if isNew { NewDot().offset(x: 7, y: -3) }
                     }
-                Text(title).font(.caption2.weight(isOpen ? .bold : .semibold)).lineLimit(1)
+                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.74)
             }
-            .foregroundStyle(isOpen ? Color.onGlow : .ink)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(isOpen ? Color.onAction : .muted)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background { if isOpen { drop.matchedGeometryEffect(id: "open", in: space) } }
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .animation(reduceMotion ? nil : .bouncy(duration: 0.42, extraBounce: 0.06), value: app.tab)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: app.tab)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityLabel(title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : isNew ? t("New answer", "Neue Antwort") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier(name)
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
 
-    /// His colour with light from above, like a drop on the glass.
-    private var drop: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [.glow.opacity(0.82), .glow], startPoint: .top, endPoint: .bottom))
-            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)) }
-            .shadow(color: .glow.opacity(0.22), radius: 7, y: 2)
-    }
+    private var drop: some View { Capsule().fill(Color.action) }
 }
 
 /// An answer nobody has read yet.
@@ -100,10 +93,11 @@ extension View {
             VStack(spacing: 8) { content(); GlassBar().hidden() }
                 .padding(.bottom, 2)
                 .background(alignment: .bottom) {
-                    LinearGradient(stops: [.init(color: .glowSoft.opacity(0), location: 0), .init(color: .glowSoft.opacity(0.35), location: 0.55), .init(color: .glow.opacity(0.13), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .background(LinearGradient(stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper.opacity(0.9), location: 0.62), .init(color: .paper, location: 1)],
-                                                   startPoint: .top, endPoint: .bottom))
+                    LinearGradient(stops: [
+                        .init(color: .paper.opacity(0), location: 0),
+                        .init(color: .paper.opacity(0.92), location: 0.32),
+                        .init(color: .paper, location: 0.72)
+                    ], startPoint: .top, endPoint: .bottom)
                         .overlay { WorkLight(works: works) }
                         .padding(.top, -34).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
                 }

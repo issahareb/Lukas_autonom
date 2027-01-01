@@ -192,7 +192,10 @@ private struct SidebarContent: View {
                 if row.isRunning { WorkingDot().padding(.trailing, 5) } else if row.isUnread { NewDot().padding(.trailing, 4) }
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(isOpen ? Color.glowSoft : .clear, in: .rect(cornerRadius: 15, style: .continuous))
+            .background(isOpen ? Color.card : .clear, in: .rect(cornerRadius: 15, style: .continuous))
+            .overlay(alignment: .leading) {
+                if isOpen { Capsule().fill(Color.glowText).frame(width: 3, height: 16).accessibilityHidden(true) }
+            }
             .contentShape(.rect)
         }
         .listRowInsets(EdgeInsets(top: 1, leading: 10, bottom: 1, trailing: 10)).listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -269,7 +272,7 @@ private struct ChatPreview: View {
                         ForEach(messages) { message in
                             if message.role == .user {
                                 Text(Clarification.answers(in: message.content)?.joined(separator: "\n") ?? message.content).lineLimit(6)
-                                    .padding(.horizontal, 13).padding(.vertical, 9).background(Color.glowSoft, in: .rect(cornerRadius: 18, style: .continuous))
+                                    .padding(.horizontal, 13).padding(.vertical, 9).background(Color.sunken, in: .rect(cornerRadius: 18, style: .continuous))
                                     .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
                             } else { MarkdownView(text: message.content) }
                         }
