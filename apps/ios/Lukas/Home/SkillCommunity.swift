@@ -169,22 +169,28 @@ struct CommunityDesk: View {
             Text(t("Return means another request after starting on day 0. Only complete windows count. Purchases require verified production receipts. Missing history can lower counts.",
                    "Wiederkehr bedeutet eine erneute Anfrage nach Nutzung am ersten Tag. Nur vollständige Zeiträume zählen. Abos brauchen bestätigte Produktionsbelege. Fehlende Historie kann die Zahlen senken.")).font(.caption)
         }
-        Section(t("Shared monthly budget", "Gemeinsames Monatsbudget")) {
+        Section(t("Shared subscription budget", "Gemeinsames Abo-Budget")) {
             let p = stats.pool
             LabeledContent(t("Mode", "Modus"), value: modeTitle(p))
             if p.mode == "off" {
                 Text(t("Check the server mode and the approved USD per EUR rate. Individual limits still apply.",
                        "Servermodus und freigegebenen USD-Kurs pro Euro prüfen. Einzelgrenzen gelten weiter.")).font(.caption)
             } else if p.waitingForBuyer == true {
-                Text(t("Individual limits apply until the first paid reservation with a verified paying account in production.",
-                       "Einzelgrenzen gelten bis zur ersten kostenpflichtigen Reservierung bei vorhandenem zahlendem Produktionskonto.")).font(.caption)
+                Text(t("Only the configured test budget is available before the first verified purchase.",
+                       "Bis zum ersten bestätigten Kauf steht nur das eingerichtete Testbudget zur Verfügung.")).font(.caption)
+                if let value = p.prelaunchLeftEUR { LabeledContent(t("Test budget left", "Testbudget übrig"), value: value.formatted(.currency(code:"EUR"))) }
+            } else if p.legacyBlocked == true {
+                Text(t("Verify existing subscriptions before launch.", "Bestehende Abos vor dem Start abgleichen.")).foregroundStyle(.red)
             } else if p.mode == "enforce", p.customers == 0 {
                 Text(t("No active subscribers. New paid reservations are blocked.", "Keine aktiven Abos. Neue kostenpflichtige Reservierungen sind gesperrt.")).foregroundStyle(.red)
             }
-            if let rate = p.rateUSDPerEUR { LabeledContent("USD / EUR", value: rate.formatted()) }
+            if let value = p.serviceBoundEUR { LabeledContent(t("Committed to subscription periods","Gebunden im Abo-Zeitraum"), value: value.formatted(.currency(code:"EUR"))) }
+            if let value = p.unfundedEUR, value > 0 { LabeledContent(t("Unfunded charges","Ungedeckte Kosten"), value: value.formatted(.currency(code:"EUR"))).foregroundStyle(.red) }
+            if let value = p.riskReductionEUR, value > 0 { LabeledContent(t("Reduction for risk","Kürzung für Risiken"), value: value.formatted(.currency(code:"EUR"))) }
+            if let rate = p.serviceRate ?? p.rateUSDPerEUR { LabeledContent("USD / EUR", value: rate.formatted()) }
             if let target = p.targetEUR { LabeledContent(t("Target per subscriber","Ziel je Abo"), value: target.formatted(.currency(code:"EUR"))) }
             if let total = p.spendableEUR { LabeledContent(t("Total spendable","Nutzbares Budget"), value: total.formatted(.currency(code:"EUR"))) }
-            if let buffer = p.bufferEUR { LabeledContent(t("Safety buffer","Sicherheitspuffer"), value: buffer.formatted(.currency(code:"EUR"))) }
+            if let buffer = p.bufferEUR { LabeledContent(t("Planned buffer","Geplanter Puffer"), value: buffer.formatted(.currency(code:"EUR"))) }
             if let over = p.overSpendableEUR, over > 0, p.mode == "enforce" {
                 LabeledContent(t("Above budget","Über Budget"), value: over.formatted(.currency(code:"EUR"))).foregroundStyle(.red)
             }
@@ -192,8 +198,8 @@ struct CommunityDesk: View {
             if let value = p.riskEUR, value > 0 { LabeledContent(t("Additional exposure","Zusatzrisiko"), value: value.formatted(.currency(code:"EUR"))) }
             if let value = p.overTargetEUR, value > 0 { LabeledContent(t("Above €8 target","Über dem 8-€-Ziel"), value: value.formatted(.currency(code:"EUR"))).foregroundStyle(.red) }
             if let n = p.customers { LabeledContent(t("Paying accounts", "Zahlende Konten"), value: String(n)) }
-            if let avg = p.average { LabeledContent(t("Average incl. holds", "Schnitt inkl. Reservierungen"), value: avg.formatted(.currency(code: "EUR"))) }
-            if let held = p.held { LabeledContent(t("Reserved", "Reserviert"), value: held.formatted(.currency(code: "EUR"))) }
+            if let avg = p.average { LabeledContent(t("UTC month per current payer", "UTC-Monat je aktuellem Zahler"), value: avg.formatted(.currency(code: "EUR"))) }
+            if let held = p.held { LabeledContent(t("Reserved this UTC month", "Reserviert im UTC-Monat"), value: held.formatted(.currency(code: "EUR"))) }
             if let left = p.left { LabeledContent(t("Available", "Verfügbar"), value: left.formatted(.currency(code: "EUR"))) }
         }
         if stats.pool.mode != "off" {
@@ -217,6 +223,7 @@ struct CommunityDesk: View {
         }
     }
     private func modeTitle(_ p: LukasCloud.Outcomes.Pool) -> String {
+        if p.legacyBlocked == true { return t("Receipt required","Kaufbeleg erforderlich") }
         if p.waitingForBuyer == true { return t("Waiting for first subscriber", "Wartet auf erstes Abo") }
         if p.automatic == true && p.activated == false && p.mode == "enforce" { return t("Ready for first paid request","Bereit für erste kostenpflichtige Anfrage") }
         switch p.mode {

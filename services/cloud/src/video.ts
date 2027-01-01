@@ -203,7 +203,7 @@ export function attachVideo(server: Server, pool: pg.Pool, config: Config, chats
         stats.questions++;
         if (detail) stats.details++;
         const answer = await chats.isolated(current.account,prompt,JSON.stringify({recent:history,question:text}),
-          abort.signal,{id:current.id,spec:current.spec,personal:current.personal,frames,detail});
+          abort.signal,{turn,id:current.id,spec:current.spec,personal:current.personal,frames,detail});
         if (!answer || closed) return close();
         await renew(pool,current,!!config.secret,0,0);
         if (closed) return;

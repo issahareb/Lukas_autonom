@@ -45,8 +45,9 @@ import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
 export type Step = { tool: string; input: string; result: string; ok: boolean; ms: number };
-export type VideoInput = { id: string; spec: string; personal: boolean; detail: boolean; frames: readonly string[] };
+export type VideoInput = { turn?:number; id: string; spec: string; personal: boolean; detail: boolean; frames: readonly string[] };
 type Turn = {
+  modelStep?:number; toolStep?:number; billingId?:string;
   videoId?: string;
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
   model?: string; output: number; micros: number; finished: Promise<void>;
@@ -65,6 +66,10 @@ export class Declined extends Error { constructor(readonly status: number, messa
 /** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
 export type Card = { id: string; grund: "knapp"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil: number };
 /** Which model works, and which part of the month pays for it (plans.ts). */
+function nextStep(turn:Turn,kind:"modelStep"|"toolStep") {
+  const step=turn[kind]=(turn[kind]??0)+1;
+  return JSON.stringify([turn.billingId??["chat",turn.conversation,turn.id],kind,step]);
+}
 type Way = { route: ModelRoute; pot: "strong" | "instant" };
 
 /** Questions at the same moment have taken what was left. */
@@ -218,7 +223,7 @@ export class Chats {
     if (!person || person.stopped || !await allowed(this.pool, this.config, job.account)) return "closing";
     if (this.turns.has(place)) return "busy";
     let done!: () => void;
-    const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true, own,
+    const turn: Turn = { id: randomUUID(), billingId: `job:${job.run}`, account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true, own,
       finished: new Promise((resolve) => { done = resolve; }) };
     this.turns.set(place, turn);
     const timer = setTimeout(() => turn.controller.abort("timeout"), this.longest);
@@ -278,7 +283,7 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
-      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };
@@ -537,7 +542,7 @@ export class Chats {
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: frames?.length
       ? [{ type: "text", text: material }, ...frames.map(url => ({ type: "image_url" as const, image_url: { url, detail: video?.detail ? "high" as const : "low" as const } }))]
       : material }], controller = isolated?.controller ?? new AbortController();
-    const turn: Turn = { id: randomUUID(), account, videoId: video?.id, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
+    const turn: Turn = { id: randomUUID(), billingId: video?.turn ? `video:${video.id}:${video.turn}` : undefined, account, videoId: video?.id, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], frames?.length ? 420 : 2_000);
     if (!held) return;
     const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
@@ -571,19 +576,20 @@ export class Chats {
     // The selection uses a smaller output than the normal minimum.
     const reserveFull = turn.conversation === 0 && !tools.length && messages[0]?.content === choose;
     if (reserveFull) longest = Math.min(80, longest);
-    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, videoId: turn.videoId, micros: reserveFull || turn.videoId ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"modelStep"), model: `${route.provider}:${route.model}`, pot, videoId: turn.videoId, micros: reserveFull || turn.videoId ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
     if (!held) return;
     const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
     return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };
   }
 
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
-  private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: (beforeAttempt?: (route:ModelRoute,input:number,output:number)=>Promise<void>) => Promise<T>, streamed: () => number): Promise<T> {
+  private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: (beforeAttempt?: (route:ModelRoute,input:number,output:number,attemptId:string)=>Promise<void>) => Promise<T>, streamed: () => number): Promise<T> {
     if(!turn.own && pooling()?.enforce){
-      const reservations:Hold[]=[];
-      const observed:MeasuredAttempt[]=[];
-      let initial=true;
-      const admit=async(route:ModelRoute,input:number,output:number)=>{
+      const reservations=new Map<string,Hold>();
+      const observed=new Map<string,MeasuredAttempt>();
+      let initial=true,sequence=0;
+      const admit=async(route:ModelRoute,input:number,output:number,attemptId:string)=>{
+        if(reservations.has(attemptId)) throw Error("Duplicate model attempt");
         const model=route.provider+":"+route.model;
         const {rate}=rateFor(route.base?OWN_SERVER:route);
         const price=upperBound(input,output,rate);
@@ -591,23 +597,24 @@ export class Chats {
         if(initial){
           initial=false;
           if(held.model===model && (!held.capped || held.micros>=price)){
-            reservations.push(held);
+            reservations.set(attemptId,held);
             return;
           }
           // The originally selected route was skipped or its envelope changed.
           await held.settle(0);
         }
         const reservation=await hold(this.pool,turn.account,this.config.grants,this.config.freeDailyUsd,{
+          attemptKey:held.attemptKey && `${held.attemptKey}:route:${++sequence}`,
           model,pot:turn.videoId?"instant":this.potOf(route),micros:price,
           free:!!route.base,videoId:turn.videoId,background:turn.background});
         if(!reservation) throw new Spent();
-        reservations.push(reservation);
+        reservations.set(attemptId,reservation);
       };
-      try { return await withAttemptObserver(attempt=>observed.push(attempt),()=>call(admit)); }
+      try { return await withAttemptObserver(attempt=>{observed.set(attempt.attemptId,attempt);},()=>call(admit)); }
       finally {
         if(initial) await held.settle(0);
         for(const [index,h] of reservations.entries()){
-          const a=observed[index];
+          const a=observed.get(index);
           if(!a || a.model!==h.model) continue; // Ambiguous outcome: keep the full hold.
           if(a.unbilled && !a.costUsd){ await h.settle(0); continue; }
           const item=this.price(a,messages,turn.controller.signal.aborted,streamed());

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import pg from "pg";
+import { fundingSchema } from "./pool-funding";
 import { poolSchema } from "./pool-schema";
 import { communitySchema } from "./community-schema";
 import { pooling } from "./portfolio";
@@ -229,6 +230,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
     pooling();
     await client.query(communitySchema);
     await client.query(poolSchema);
+    await client.query(fundingSchema);
   });
   return pool;
 }

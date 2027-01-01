@@ -11,17 +11,41 @@ export type Adjustment =
   | {charge:string; previous:number; actual:number}
   | {category:"infrastructure"|"provider-fee"; serviceAt:Date; actual:number};
 
+const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
+type Exposure = {charge:string} | {category:"infrastructure"|"provider-fee";serviceAt:Date;line:string};
+const subject=(x:Exposure)=>hash(JSON.stringify("charge" in x ? ["charge",x.charge]
+  : [x.category,x.serviceAt.toISOString(),x.line]));
+type Release={ref:string;month:string;micros:number};
+
+// Only additional unbooked cost, in micro-USD. The invoice-line ID is the
+// idempotency key used later by reconcile. Do not copy amounts already held.
+export async function reserveExposure(pool:pg.Pool,ref:string,item:Exposure,micros:number) {
+  if(!ref.trim() || !safeAmount(micros) || ("line" in item && !item.line.trim())) throw Error("Invalid exposure");
+  return inTransaction(pool,async db=>{
+    await db.query("SELECT pg_advisory_xact_lock(726513912)");
+    if("line" in item && (await db.query("SELECT 1 FROM pool_adjustments WHERE event_key=$1",[hash(item.line)])).rowCount)
+      throw Error("Already invoiced");
+    const at="charge" in item ? (await db.query("SELECT at FROM charges WHERE id=$1 AND paid AND NOT held",[item.charge])).rows[0]?.at : item.serviceAt;
+    if(!at) throw Error("Missing billed service");
+    const saved=await db.query(`INSERT INTO pool_risks(ref,subject,service_at,amount) VALUES($1,$2,$3,$4)
+      ON CONFLICT(ref) DO UPDATE SET ref=excluded.ref WHERE pool_risks.subject=excluded.subject
+      AND pool_risks.amount=excluded.amount AND pool_risks.service_at=excluded.service_at
+      AND pool_risks.cleared_by IS NULL`,[hash(ref),subject(item),at,micros]);
+    if(!saved.rowCount) throw Error("Exposure conflict");
+  });
+}
+
 export async function reconcile(pool:pg.Pool,event:string,item:Adjustment,
-  release?:{month:string;micros:number}) {
+  release?:Release) {
   if(release) safeAmount(release.micros);
   if(!event.trim()) throw Error("Missing billing reference");
   safeAmount(item.actual);
   const external="category" in item;
   if(!external) safeAmount(item.previous);
-  const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
+
   const key=hash(event),digest=hash(JSON.stringify(external
-    ? [item.category,item.serviceAt.toISOString(),item.actual,release?.month,release?.micros]
-    : [item.charge,item.previous,item.actual,release?.month,release?.micros]));
+    ? [item.category,item.serviceAt.toISOString(),item.actual,release?.month,release?.micros,...(release?.ref?[hash(release.ref)]:[])]
+    : [item.charge,item.previous,item.actual,release?.month,release?.micros,...(release?.ref?[hash(release.ref)]:[])]));
   return inTransaction(pool,async db=>{
     await db.query("SELECT pg_advisory_xact_lock(726513912)");
     const previous=(await db.query("SELECT digest,charge_id FROM pool_adjustments WHERE event_key=$1",[key])).rows[0];
@@ -29,10 +53,18 @@ export async function reconcile(pool:pg.Pool,event:string,item:Adjustment,
       if(previous.digest!==digest) throw Error("Conflicting reconciliation event");
       return String(previous.charge_id);
     }
+    const service=subject("charge" in item?item:{...item,line:event});
     if(release){
-      const adjusted=await db.query("UPDATE pool_periods SET pending_delta=pending_delta-$2 WHERE month=$1 AND pending_delta>=$2",
-        [release.month,release.micros]);
-      if(!adjusted.rowCount) throw Error("Pending exposure mismatch");
+      if(!release.ref?.trim()) throw Error("Missing exposure reference");
+      const adjusted=await db.query(`UPDATE pool_risks SET cleared_by=$1
+        WHERE ref=$2 AND subject=$3 AND amount=$4 AND cleared_by IS NULL
+          AND date_trunc('month',service_at AT TIME ZONE 'UTC')::date=$5::date
+          AND ($6::bigint IS NULL OR EXISTS(SELECT FROM charges c WHERE c.id=$6
+            AND date_trunc('month',c.at AT TIME ZONE 'UTC')::date=$5::date))`,
+        [key,hash(release.ref),service,release.micros,release.month,"charge" in item?item.charge:null]);
+      if(!adjusted.rowCount) throw Error("Pending exposure mismatch or period mismatch");
+    }else if((await db.query("SELECT 1 FROM pool_risks WHERE subject=$1 AND cleared_by IS NULL",[service])).rowCount){
+      throw Error("Matching exposure release required");
     }
     let id:string,delta=item.actual;
     if(external){

@@ -46,6 +46,7 @@ export async function finishLocked(db:Db,id:string,result:Completion,computer?:s
     await db.query(`UPDATE charges SET micros=$2,held=false,settled_at=clock_timestamp(),
       reservation=$1,position=0 WHERE id=$1 AND held`,[id,clean.real]);
   }else{
+    await db.query("SELECT set_config('cloud.replacing_hold',$1,true)",[id]);
     await db.query("DELETE FROM charges WHERE id=$1 AND held",[id]);
     for(const [index,item] of (clean.items??[]).entries()){
       // Ownership and quota are read under lock, including transfers/deletions.
@@ -55,6 +56,8 @@ export async function finishLocked(db:Db,id:string,result:Completion,computer?:s
         [h.account_id,h.plan,item.model,item.micros,item.paid,item.input,item.cached,item.output,
          item.background,h.pot==="reserve"?h.pot:item.pot,h.quota_id,item.videoId,item.estimated,h.service_time,id,index]);
     }
+    await db.query("SELECT set_config('cloud.replacing_hold','',true)");
+    if(h.paid || actual) await db.query("SELECT pool_delta($1,$2,$3)",[id,h.account_id,actual-(h.paid?Number(h.micros):0)]);
   }
   return "applied";
 }

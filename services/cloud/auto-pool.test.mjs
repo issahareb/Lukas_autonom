@@ -14,7 +14,7 @@ test("automatic pooling waits for production, serializes holds and stays closed 
   const name = "auto_pool_" + randomUUID().replaceAll("-", "");
   const client = new pg.Client({connectionString: admin.toString()});
   const dir = mkdtempSync(path.join(service, ".pool-test-"));
-  const previous = [process.env.LUKAS_POOL_MODE, process.env.LUKAS_POOL_USD_PER_EUR];
+  const previous = [process.env.LUKAS_POOL_MODE, process.env.LUKAS_POOL_USD_PER_EUR,process.env.LUKAS_POOL_PRELAUNCH_MICROS];
   let ledger, created = false;
   try {
     const outfile = path.join(dir, "bundle.mjs");
@@ -39,9 +39,13 @@ test("automatic pooling waits for production, serializes holds and stays closed 
     const take = micros => m.hold(ledger,account,new Map(),1,{model:"fixed",pot:"instant",micros});
     const latch = async () => (await ledger.query("SELECT FROM pool_activation")).rowCount;
     assert.equal((await status()).waitingForBuyer,true);
+    delete process.env.LUKAS_POOL_PRELAUNCH_MICROS;
+    assert.equal(await take(1),undefined);
+    process.env.LUKAS_POOL_PRELAUNCH_MICROS="50000";
     const prelaunch = await take(50000);
     assert.ok(prelaunch);
     await prelaunch.settle(50000);
+    assert.equal(await take(1),undefined);
     assert.equal(await latch(),0);
     await ledger.query("UPDATE purchases SET environment='Production',first_paid_at=NULL");
     assert.equal((await status()).customers,0);
@@ -49,7 +53,8 @@ test("automatic pooling waits for production, serializes holds and stays closed 
     assert.equal((await status()).customers,0,"a historic payment alone is insufficient");
     await ledger.query("UPDATE purchases SET paid_from=now(),paid_until=expires_at,paid_transaction='100'");
     assert.equal((await status()).spendableEUR,7.2);
-    assert.equal(await latch(),0);
+    assert.equal(await latch(),1);
+    assert.equal((await status()).left,7.15);
     const holds = (await Promise.all([take(4000000),take(4000000)])).filter(Boolean);
     assert.equal(holds.length,1);
     assert.equal(await latch(),1);
@@ -69,7 +74,7 @@ test("automatic pooling waits for production, serializes holds and stays closed 
     process.env.LUKAS_POOL_MODE = "shadow";
     assert.ok(await take(1));
   } finally {
-    for (const [i,key] of ["LUKAS_POOL_MODE","LUKAS_POOL_USD_PER_EUR"].entries()) {
+    for (const [i,key] of ["LUKAS_POOL_MODE","LUKAS_POOL_USD_PER_EUR","LUKAS_POOL_PRELAUNCH_MICROS"].entries()) {
       if (previous[i] === undefined) delete process.env[key];
       else process.env[key] = previous[i];
     }
