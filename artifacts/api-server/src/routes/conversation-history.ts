@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
 import { Router } from "express";
-import { db, conversations, messages } from "@workspace/db";
-import { eq, asc, sql } from "drizzle-orm";
+import { activeChats,db, conversations, messages } from "@workspace/db";
+import { eq, asc, sql, and } from "drizzle-orm";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runningTurns } from "../lib/chat-work-state";
@@ -22,13 +22,13 @@ const idOf = (value: unknown) => typeof value === "number" && Number.isSafeInteg
 router.get("/anthropic/conversations", async (_req, res) => {
   try {
     // Two looks into the index for each chat. Nothing else of a long history is read.
-    const { rows } = await db.execute<{ id: number; title: string; createdAt: Date; seen: number | null; opening: string | null; lastId: number | null; lastRole: string | null; lastAt: Date | null }>(sql`
-      SELECT c.id, c.title, c.created_at AS "createdAt", c.seen_message_id AS seen, first.content AS opening, last.id AS "lastId", last.role AS "lastRole", last.created_at AS "lastAt"
+    const { rows } = await db.execute<{ active:boolean; id: number; title: string; createdAt: Date; seen: number | null; opening: string | null; lastId: number | null; lastRole: string | null; lastAt: Date | null }>(sql`
+      SELECT c.id, c.title, EXISTS(SELECT 1 FROM lukas_active_chats work WHERE work.conversation_id=c.id AND NOT cancelled) AS active, c.created_at AS "createdAt", c.seen_message_id AS seen, first.content AS opening, last.id AS "lastId", last.role AS "lastRole", last.created_at AS "lastAt"
         FROM lukas_conversations c
         LEFT JOIN LATERAL (SELECT left(content, 400) AS content FROM lukas_messages WHERE conversation_id = c.id AND role = 'user' ORDER BY id LIMIT 1) first ON true
         LEFT JOIN LATERAL (SELECT id, role, created_at FROM lukas_messages WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1) last ON true`);
     res.json(rows.map((c) => {
-      const running = runningTurns.has(c.id), createdAt = new Date(c.createdAt).toISOString();
+      const running = runningTurns.has(c.id)||!!c.active, createdAt = new Date(c.createdAt).toISOString();
       return {
         id: c.id, title: conversationTitle(c.title, c.opening ?? undefined), createdAt, updatedAt: c.lastAt ? new Date(c.lastAt).toISOString() : createdAt,
         running, unread: !running && c.seen !== null && c.lastRole === "assistant" && c.lastId! > c.seen,
@@ -72,7 +72,9 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
     const id = parseInt(req.params.id);
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
-    const since = runningTurns.get(id);
+    const [active]=await db.select({at:messages.createdAt}).from(activeChats).innerJoin(messages,eq(activeChats.questionId,messages.id))
+      .where(and(eq(activeChats.conversationId,id),eq(activeChats.cancelled,false)));
+    const since = runningTurns.get(id)??active?.at.getTime();
     // An open chat asks every few seconds. Every change of a row gives it a new xmin, so no text is read to see that nothing is new.
     const { rows: [state] } = await db.execute<{ state: string }>(sql`
       SELECT concat_ws('-', count(*), max(id), sum(xmin::text::bigint)) AS state FROM lukas_messages WHERE conversation_id = ${id}`);

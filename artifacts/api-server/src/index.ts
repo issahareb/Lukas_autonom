@@ -8,6 +8,7 @@ import { startContextIndex } from "./lib/context-backfill";
 import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
+import { resumePersonalChat } from "./routes/anthropic";
 import { lockAutoStart } from "./lib/emergency-stop-state";
 import { loadEmergencyStop, startEmergencyStopSync } from "./lib/emergency-stop";
 import { startInstanceBus, stopInstanceBus, backgroundHere, lukasRole } from "./lib/instance-bus";
@@ -106,6 +107,8 @@ async function recoverActions() {
   } finally { sweepingActions = false; }
 }
 void recoverActions();
+const chatRecovery=!isolatedWorker && backgroundHere() ? setInterval(()=>void resumePersonalChat()
+  .catch(()=>logger.warn("Conversation recovery deferred")),4000).unref() : undefined;
 const actionRecovery = setInterval(recoverActions, 5 * 60_000).unref();
 const bind = isolatedWorker || process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
 const server = app.listen(bind, (err) => {
@@ -238,6 +241,7 @@ const server = app.listen(bind, (err) => {
   installShutdownHandlers(server, () => {
     const developmentStopped = development.stop();
     clearInterval(actionRecovery);
+    clearInterval(chatRecovery);
     stopUsageArchive();
     stopLogRetention();
     stopMonitor();

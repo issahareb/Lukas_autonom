@@ -66,7 +66,12 @@ import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import { ModelActivity } from "@workspace/lukas-core/model/model-activity";
-import type { Response } from "express";
+import type { Request } from "express";
+import {randomUUID} from "node:crypto";
+import {activeChats} from "@workspace/db";
+import {assertChatSlot, cancelChat, closeChat, privateRecovery, pulseChat, recoverChat, type PersonalClaim} from "../lib/chat-recovery";
+import {compactChat, contextNote, repeated, stepMark, type Progress} from "@workspace/lukas-core/agent/chat-checkpoint";
+import {autoStartBlocked, emergencyStopActive} from "../lib/emergency-stop-state";
 import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
@@ -86,7 +91,12 @@ import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
 
 /** A finished answer and the films made for it belong together, also when the turn was stopped. */
-const saveAnswer = (activity: ModelActivity, answer: typeof messages.$inferInsert) => db.transaction(async (tx) => {
+const persistAnswer = (activity: ModelActivity, answer: typeof messages.$inferInsert,holder?:string) => db.transaction(async (tx) => {
+  if(holder){
+    const [closed]=await tx.delete(activeChats).where(and(eq(activeChats.conversationId,answer.conversationId),eq(activeChats.holder,holder))).returning();
+    if(!closed)throw Error("Conversation ownership changed");
+    if(closed.cancelled)answer={...answer,content:"Gestoppt."};
+  }
   const row = { ...answer, modell: activity.close() ?? null };
   if (row.modell) await tx.update(messages).set({ modell: row.modell }).where(and(
     eq(messages.conversationId, row.conversationId), eq(messages.role, "user"), inArray(messages.id, activity.questions)));
@@ -110,16 +120,16 @@ const router = Router();
  * finished and the response was lost." So far, he's been advising, ask for two minutes, then give
  * up, and a train that reads a dozen files takes longer than two minutes — and then it said, "Reload
  * the page," even though Lukas was still working. No one has to guess with that information.
- * Consciously in memory and not in the database: the question is "THIS process is working on it",
- * and a restart answers no anyway - then the train really does not run anymore.
+ * Active dashboard turns are also recorded in PostgreSQL for recovery.
  */
 
-router.post("/anthropic/conversations/:id/stop", (req, res) => {
+router.post("/anthropic/conversations/:id/stop", async (req, res) => {
   const id = parseInt(req.params.id);
   if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
   const turnKey = req.headers?.["x-lukas-turn"];
   if (turnKey !== undefined && (typeof turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(turnKey))) return void res.sendStatus(400);
   stopConversationWork(id, turnKey);
+  await cancelChat(id,turnKey);
   // If the train is running on another instance, the stop must also arrive there.
   void sendEvent({ art: "stopp", conversationId: id, turnKey });
   logger.info({ conversationId: id }, "Stop from the operator");
@@ -235,8 +245,26 @@ async function buildAttachmentParts(
 // The old /anthropic path remains composed of compatibility grounds. Internally, it is
 // provider-dependent. Special model outputs are NOT streamed directly to the UI; only the uniform
 // Lukas output layer is visible.
-router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/:id/computer-messages"], async (req, res) => withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
+type ChatInput=Pick<Request,"body"|"headers"|"path"> & {params:{id:string};setTimeout:(ms:number)=>unknown;acceptsLanguages:(...names:string[])=>string|false};
+type ChatSink={writableEnded:boolean;destroyed:boolean;headersSent:boolean;setHeader:(k:string,v:string)=>unknown;
+  setTimeout:(ms:number)=>unknown;flushHeaders:()=>unknown;on:(event:"close",fn:()=>void)=>unknown;
+  write:(s:string)=>unknown;end:(s?:string)=>unknown;sendStatus:(code:number)=>unknown;status:(code:number)=>{json:(body:unknown)=>unknown}};
+router.post(["/anthropic/conversations/:id/messages","/anthropic/conversations/:id/computer-messages"],(req,res)=>runChat({
+  body:req.body,headers:req.headers,path:req.path,params:{id:String(req.params.id)},setTimeout:ms=>req.setTimeout(ms),
+  acceptsLanguages:(...names)=>req.acceptsLanguages(...names)
+},res));
+const silent=()=>undefined;
+export const resumePersonalChat=()=>recoverChat(async row=>{
+  await runChat({headers:{"x-lukas-turn":row.turn_key},path:"/messages",params:{id:String(row.conversation_id)},
+    body:{...row.options,content:row.content},setTimeout:silent,acceptsLanguages:()=>false},{
+    writableEnded:true,destroyed:true,headersSent:true,setHeader:silent,setTimeout:silent,flushHeaders:silent,
+    on:silent,write:silent,end:silent,sendStatus:silent,status:()=>({json:silent})},row);
+});
+const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
   const activity = new ModelActivity();
+  let activeHolder:string|undefined;
+  let leaseBeat:ReturnType<typeof setInterval>|undefined;
+  const saveAnswer=(a:ModelActivity,row:typeof messages.$inferInsert)=>persistAnswer(a,row,activeHolder);
   return activity.run(async () => {
   const turnStartedAt = Date.now();
   /*
@@ -299,7 +327,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       return void res.status(404).json({ error: (req.body.sprache === "en" ? english : localizedCopy).noticeUnknown });
     }
 
-    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId), isNull(attachmentsTable.origin));
+    const pending = and(eq(attachmentsTable.conversationId, convId), resume?eq(attachmentsTable.messageId,resume.question_id):isNull(attachmentsTable.messageId), isNull(attachmentsTable.origin));
     // An older text-only client must never consume drafts from another tab.
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
@@ -336,6 +364,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     // ordinary turn, including its scope checks.
     const question = !goal && !selected.length && !noticeId && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
       ? parseSmsStatusQuestion(content) : null;
+    if(resume && (day||goal||question))return;
     if (day || goal || question) {
       const language = day?.language ?? goal?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
       const copy = day ? (language === "en" ? dayEn : dayDe) : goal ? (language === "en" ? goalEn : goalDe) : (language === "en" ? smsEn : smsDe);
@@ -394,12 +423,14 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       } finally { delete req.headers["x-lukas-computer"]; }
     }
     let mediaInterrupted = false;
+    const durable=privateRecovery() && !req.body.fallstudie;
+    const ticket=resume?.holder??randomUUID();
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;
     releaseTurn = beginDashboardTurn(convId, turnKey);
     const meteredProject=!!computer?.offlineGrant("terminal");
-    const loop = new AgentLoop("de",meteredProject);
+    const loop = new AgentLoop("de",durable||meteredProject);
     runningTurns.set(convId, Date.now());
 
     /*
@@ -447,9 +478,22 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
         .values({ conversationId: convId, role: "user", content, ...(noticeId ? { noticeId } : {}) }).returning();
       return row;
     };
-    const { userMessage, pendingAttachments } = selected.length
-      ? await db.transaction(async tx => {
+    const { userMessage, pendingAttachments } = await db.transaction(async tx => {
+          if(resume){
+            const [existing]=await tx.select().from(messages).where(and(eq(messages.id,resume.question_id),
+              eq(messages.conversationId,convId),eq(messages.role,"user")));
+            if(!existing || existing.content!==content)throw Error("Message changed");
+            const files=selected.length ? await tx.select().from(attachmentsTable).where(and(pending,inArray(attachmentsTable.id,selected))) : [];
+            if(files.length!==selected.length)throw Error("Attachment changed");
+            const byId=new Map(files.map(f=>[f.id,f]));
+            return {userMessage:existing,pendingAttachments:selected.map(id=>byId.get(id)!)};
+          }
           const userMessage = await saveMessage(tx);
+          if(durable)await tx.insert(activeChats).values({conversationId:convId,questionId:userMessage.id,
+            holder:ticket,turnKey:turnKey??randomUUID(),due:new Date(Date.now()+35000),
+            options:{sprache:req.body.sprache==="en"?"en":"de",attachmentIds:selected,modell:wantedModel,denktiefe:wantedEffort,
+              restricted:!!(req.body.freigabe||noticeId||computer||needsReview||ownerCallGrant)}});
+          if(!selected.length)return {userMessage,pendingAttachments:[]};
           const linked = await tx.update(attachmentsTable).set({ messageId: userMessage.id })
             .where(and(pending, inArray(attachmentsTable.id, selected))).returning();
           if (linked.length !== selected.length)
@@ -458,8 +502,11 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
           if (!fitsMessage(actual) || actual.some(f => f.video) !== needsReview) throw Error(selectionError);
           const byId = new Map(linked.map(file => [file.id, file]));
           return { userMessage, pendingAttachments: selected.map(id => byId.get(id)!) };
-        })
-      : { userMessage: await saveMessage(db), pendingAttachments: [] };
+        });
+    if(durable){
+      activeHolder=ticket;
+      leaseBeat=setInterval(()=>void pulseChat(convId,ticket).catch(()=>stopConversationWork(convId,turnKey)),8000);
+    }
     const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
     if (privateTurn && !selected.length) traceTurn("task",{content,job:currentJobId()});
     if (privateTurn) closeAdditions = openForAdditions(convId, typeof turnKey === "string" ? turnKey : undefined);
@@ -470,7 +517,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       if (!res.writableEnded && !res.destroyed) res.write("data: " + JSON.stringify(event) + "\n\n");
     });
     markCurrentInput(userMessage.id, operatorName(), String(content));
-    rememberUserMessage(String(content), "dashboard");
+    if(!resume)rememberUserMessage(String(content), "dashboard");
 
     const history = await db
       .select()
@@ -481,7 +528,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     const previousUserText = previousRoutingTask(history, String(content));
     const routingTask = workProgressTask(activeRoutingTask(routingInput, previousUserText));
     // Store it before the prompt is built, so this very answer already follows it.
-    const learned = privateTurn ? await recordTypedCorrection({ conversationId: convId, messageId: userMessage.id, content: String(content) })
+    const learned = privateTurn && !resume ? await recordTypedCorrection({ conversationId: convId, messageId: userMessage.id, content: String(content) })
       .catch(err => { logger.warn({ err }, "Typed correction could not be stored"); return null; }) : null;
     if (learned && !res.writableEnded) res.write(`data: ${JSON.stringify({ korrektur: learned })}\n\n`);
     const guided = privateTurn && researchMode(content);
@@ -580,7 +627,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     // What the tools on this train really delivered — the proof for each “is out” message
     // (lib/action-receipts.ts).
     const outcomes: ToolOutcome[] = [];
-    const receiptBook=createReceiptBook({task:"conversation:"+convId+":"+turnStartedAt,actor:"owner"});
+    const receiptBook=createReceiptBook({task:"conversation:"+convId+":"+userMessage.id,actor:"owner"});
     let lastRound = "";
     let receiptChecked = false;
     const correction=receiptCorrection(outcomes,receiptBook);
@@ -756,7 +803,11 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     let raisedModel = false;
     // The text the turn currently follows. Something added later replaces it for every check of the
     // person's own words: a "yes" from before no longer counts then, and an added "yes" never does.
-    let current = { id: userMessage.id, text: String(content), added: waited };
+    let current = { id: userMessage.id, text: String(content), added: waited||!!resume };
+    if(resume){
+      const latest=history.filter(m=>m.role==="user" && m.id>=userMessage.id).at(-1);
+      if(latest)current={id:latest.id,text:latest.content,added:true};
+    }
     const followAdditions = async () => {
       for (const { key, content: text } of takeAdded(convId)) {
         const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
@@ -772,10 +823,12 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       }
     };
     const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
-    let repeatedProjectStep="", stalledProjectSteps=0;
+    const recent:Progress[]=[];
+    let stalled=false;
     while (loop.canContinue() && !stoppedValue()) {
-      if(meteredProject && (!await computer?.active() || stalledProjectSteps>=3)) {
-        interrupted=stalledProjectSteps>=3?"Kein Fortschritt. Bitte den Projektstand prüfen.":"Projekt pausiert. Bitte Zugang und Kontingent prüfen.";
+      if(durable)await pulseChat(convId,ticket);
+      if(stalled || (resume && autoStartBlocked()) || (durable && emergencyStopActive()) || (meteredProject && !await computer?.active())) {
+        interrupted=stalled?"Kein Fortschritt. Bitte den Projektstand prüfen.":"Auftrag pausiert. Bitte Zugang und Kontingent prüfen.";
         break;
       }
       if (req.body.freigabe != null && !approved) {
@@ -969,6 +1022,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
         }
         const input = checked.input;
         const started = Date.now();
+        if(durable)await pulseChat(convId,ticket);
         const workStep = await startWorkStep(toolCall);
         if (verification.session || stopTools() || correctionPending(convId)) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
@@ -1087,12 +1141,14 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
       traceTurn("batch",{calls:result.toolCalls,results:toolMessages});
-      if(meteredProject) {
-        const step=JSON.stringify([result.toolCalls.map(c=>[c.name,c.arguments]),toolMessages.map(t=>t.content)]).slice(0,64000);
-        stalledProjectSteps=step===repeatedProjectStep ? stalledProjectSteps+1 : 0;
-        repeatedProjectStep=step;
+      for(const [index,call] of result.toolCalls.entries()){
+        const mark=stepMark(call.name,call.arguments,String(toolMessages[index]?.content??""),true,true);
+        stalled ||= repeated(recent,mark);
+        recent.push(mark);
+        if(recent.length>12)recent.shift();
       }
       convo.push(...toolMessages);
+      if(durable)compactChat<OpenAI.Chat.Completions.ChatCompletionMessageParam>(convo,{role:"system",content:contextNote(recent)});
       if (verification.session) {
         lastRound=language==="en" ? "The site requires verification. I stopped. I cannot confirm completion."
           : "Die Website verlangt eine Sicherheitsprüfung. Ich habe angehalten und kann den Abschluss nicht bestätigen.";
@@ -1304,7 +1360,7 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
 
     return true;
-    });
+    },durable?{recover:!!resume,verify:()=>assertChatSlot(convId,resume?.holder)}:undefined);
 
     // A client can submit again as soon as it sees "done" or EOF. Keep both
     // behind the journal commit and release of the conversation lease.
@@ -1344,12 +1400,14 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.
+    if(leaseBeat)clearInterval(leaseBeat);
+    if(activeHolder && !resume)await closeChat(Number(req.params.id),activeHolder).catch(()=>logger.warn("Conversation closure pending"));
     if (computer) void computer.close();
     releaseTurn?.();
     closeAdditions?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
   });
-})));
+}));
 
 export default router;

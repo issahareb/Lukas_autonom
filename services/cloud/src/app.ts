@@ -636,11 +636,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json(receipt);
   });
   app.get(chat, async (req, res) => {
-    const { rows } = await pool.query<{ id: number; unread: boolean }>(
-      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
+    const { rows } = await pool.query<{ id: number; unread: boolean;active?:boolean }>(
+      `SELECT c.id, c.title, EXISTS(SELECT 1 FROM active_chats r WHERE r.account_id=c.account_id AND r.conversation_id=c.id AND NOT cancelled) AS active, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
        FROM conversations c LEFT JOIN LATERAL (SELECT id, role, created_at FROM messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) m ON true
        WHERE c.account_id=$1 AND NOT c.archived AND c.lock_hash IS NULL ORDER BY c.pinned DESC, 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
-    res.json(rows.map((row) => { const running = !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
+    res.json(rows.map(({active,...row}) => { const running = !!chats.turnOf(row.id)||!!active; return { ...row, running, unread: row.unread && !running }; }));
   });
   app.post(chat, async (req, res) => {
     const title = String(req.body?.title ?? "").replace(/\p{C}/gu, " ").trim().slice(0, 200) || "Chat";
@@ -648,11 +648,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get(chat + "/:id", async (req, res) => {
     const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
+    const stored=turn?undefined:(await pool.query("SELECT created FROM active_chats WHERE account_id=$1 AND conversation_id=$2 AND NOT cancelled",[who(req),conversation.id])).rows[0];
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
     const waiting = !turn && !!await chats.card(conversation.id, who(req));
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || waiting, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || !!stored || waiting, ...(turn || stored ? { laeuftSeit: (turn?.startedAt??stored.created).toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
@@ -696,7 +697,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.post(chat + "/:id/stop", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
-    res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
+    res.json({ gestoppt: await chats.stopPersisted(who(req), id, turn || undefined) });
   });
   app.post(chat + "/:id/add", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), key = String(req.body?.key ?? ""), text = typeof req.body?.content === "string" ? req.body.content.trim() : "";

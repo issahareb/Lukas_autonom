@@ -23,4 +23,4 @@ Mit zwei getrennten Testkonten einen Auftrag vom iPhone starten. Eine neue Datei
 
 ## Dauerhafte Projektaufträge
 
-Im Chat kann Lukas einen Hintergrundauftrag mit Ziel und Einschränkungen vorschlagen. Nach Bestätigung unter **Projekte** führt der Cloud-Dienst diesen Auftrag mit seinem eigenen Modellrouting und dem Kontingent des ausgewählten Kontos aus. Der persönliche Chat bleibt auf dem persönlichen Server. Ein normaler Chat wird bei einem Serverneustart nicht automatisch als Auftrag wiederholt. Details stehen in [Projekte](PROJECTS.de.md).
+Im Chat kann Lukas einen Hintergrundauftrag mit Ziel und Einschränkungen vorschlagen. Nach Bestätigung unter **Projekte** führt der Cloud-Dienst diesen Auftrag mit seinem eigenen Modellrouting und dem Kontingent des ausgewählten Kontos aus. Der persönliche Chat bleibt auf dem persönlichen Server. Der normale persönliche Chat kann nach einem Neustart automatisch fortfahren. Für eine aktive externe Rechnerfreigabe braucht Lukas einen neuen Nachweis. Siehe [Chat-Wiederaufnahme](CHAT-RECOVERY.de.md). Details stehen in [Projekte](PROJECTS.de.md).

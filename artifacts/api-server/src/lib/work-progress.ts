@@ -16,7 +16,7 @@ type LeaseStamp = {leaseId:string;revision:string;refreshes?:number};
 type Step = { coordination?: PlanStep & Partial<LeaseStamp>; id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
 type Journal = { auftrag: string; status: string; schritte: Step[] };
 type Previous = "uncertain" | "completed";
-type Work = { scope: string; probe:()=>Promise<void>; journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
+type Work = { prior?:Set<string>; scope: string; probe:()=>Promise<void>; journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
 export type StepBinding = {
   previous(tool: string, fingerprint: string): Previous | undefined;
   link(ref: Link): Promise<void>;
@@ -88,7 +88,7 @@ export function workProgressStatus(status: string): void { const work = current.
 /** Reserve all calls before running any. No automatic replay of effects. */
 export async function planWorkBatch(calls: Call[]): Promise<void> {
   const work = current.getStore(); if (!work) return;
-  if (work.journal.schritte.length + calls.length > 2000) throw new Error(localizedCopy.planWorkBatchWorkingJournalFullNewOrder);
+  if (!work.scope.startsWith("conversation:") && work.journal.schritte.length + calls.length > 2000) throw new Error(localizedCopy.planWorkBatchWorkingJournalFullNewOrder);
   // Provider call IDs can start over on reconnect. A stale call must never
   // select a persisted step, even if a model copies the ID verbatim.
   const ids = new Set(work.turn.keys());
@@ -138,6 +138,8 @@ export async function startWorkStep(call: Call): Promise<StepBinding | undefined
   const work = current.getStore(); if (!work) return;
   const step = work.turn.get(call.id);
   if (!step || step.status !== "pending") throw new Error(localizedCopy.startWorkStepWorkStepHasAlreadyStarted);
+  if(!isParallelRead(call.name) && work.prior?.has(JSON.stringify([step.werkzeug,step.eingabe])))
+    throw Error("Previously executed action. Check the original receipt.");
   step.status = "started";
   // This write is awaited BEFORE dispatch. Persistence failure stops effects.
   await work.save();
@@ -184,16 +186,17 @@ function resumesInterruptedWork(text: string): boolean {
 }
 
 /** A connection-scoped lock also protects overlapping deploys and releases on crash. */
-export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
+type ChatLease={recover:boolean;verify:()=>Promise<void>};
+export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>,lease?:ChatLease): Promise<T> {
   const run = fn;
   fn = () => withWorkspaceEvidence(task, run);
-  if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || isToolFreeTask(task)) return current.exit(fn);
+  if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || (!lease && isToolFreeTask(task))) return current.exit(fn);
   if (runningScopes.has(scope)) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
   runningScopes.add(scope);
-  try { return await withDbLock(scope, task, fn); } finally { runningScopes.delete(scope); }
+  try { return await withDbLock(scope, task, fn,lease); } finally { runningScopes.delete(scope); }
 }
 
-async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
+async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>,lease?:ChatLease): Promise<T> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, keepAlive: true });
   let lockHeld = false;
@@ -204,10 +207,12 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
     const lock = await client.query("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS ok", ["lukas-work:" + scope]);
     lockHeld = lock.rows[0]?.ok === true;
     if (!lockHeld) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
+    await lease?.verify();
     const { rows } = await client.query<Journal>("SELECT auftrag, status, schritte FROM lukas_arbeitsfortschritt WHERE scope=$1", [scope]);
     const previous = rows[0];
     const autonomous = scope === "autonomie" || scope.startsWith("autonomie:");
-    const resume = Boolean(previous && (isTaskContinuation(task) || previous.status !== "answered" && (autonomous || resumesInterruptedWork(task))));
+    if(lease?.recover && (!previous || ["answered","cancelled"].includes(previous.status)))throw Error("Missing interrupted work journal");
+    const resume = Boolean(previous && (lease?.recover || isTaskContinuation(task) || previous.status !== "answered" && (autonomous || resumesInterruptedWork(task))));
     const journal: Journal = resume ? previous : { auftrag: task, status: "running", schritte: [] };
     const held = new Map<string, Previous>();
     // Only reconcile an interrupted task. A later, separate instruction may
@@ -243,6 +248,9 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
         }
       }
     }
+    if(lease?.recover && journal.schritte.some(step=>["uncertain","started"].includes(step.status) && !isParallelRead(step.werkzeug)))
+      throw Error("Verify the interrupted action before resuming.");
+    const prior=lease?.recover ? new Set(journal.schritte.filter(step=>step.status==="returned").map(step=>JSON.stringify([step.werkzeug,step.eingabe]))) : undefined;
     const recovered = resume ? recoveryContext(journal) : "";
     if (autonomous && !isTaskContinuation(task)) journal.auftrag = task;
     // Calls that started before the connection died have an unknown outcome.
@@ -263,7 +271,7 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       if(!lockHeld || connectionError) throw Error("Parent work lease lost.");
       await client.query("SELECT 1");
     };
-    return await current.run({ scope, probe, journal, recovered, save, held, turn: new Map() }, async () => {
+    return await current.run({ scope, probe, journal, recovered, save, held, prior, turn: new Map() }, async () => {
       try {
         const result = await fn();
         if (journal.status === "running") journal.status = "answered";

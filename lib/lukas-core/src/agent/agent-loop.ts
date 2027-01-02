@@ -78,7 +78,7 @@ export class AgentLoop {
   // budgets, round checks and recording logic when used by agentRounds.
   readonly #messages: typeof german | typeof english;
 
-  constructor(language: "de" | "en" = "de", private readonly meteredProject=false) {
+  constructor(language: "de" | "en" = "de", private readonly continuousChat=false) {
     this.#messages = language === "en" ? english : german;
   }
 
@@ -128,7 +128,7 @@ export class AgentLoop {
   }
 
   remainingMs(): number {
-    if(this.meteredProject) return Infinity;
+    if(this.continuousChat) return Infinity;
     return Number.isFinite(this.duration) && this.duration > 0
       ? Math.max(0, this.duration - (Date.now() - this.startedAt))
       : Infinity;
@@ -165,7 +165,7 @@ export class AgentLoop {
 
   /** @deprecated Use canContinue. */
   darfWeiter(): boolean {
-    if(this.meteredProject) return true;
+    if(this.continuousChat) return true;
     return (
       this.remainingMs() > 0 &&
       this.roundIndex < EMERGENCY_BRAKE &&
@@ -176,9 +176,9 @@ export class AgentLoop {
   /** @deprecated Use stopReason. */
   abbruchGrund(): string | null {
     if (!this.remainingMs()) return this.#messages.deadline;
-    if (!this.meteredProject && this.roundIndex >= EMERGENCY_BRAKE)
+    if (!this.continuousChat && this.roundIndex >= EMERGENCY_BRAKE)
       return this.#messages.roundLimit(this.roundIndex);
-    if (!this.meteredProject && this.budgetFraction() >= 1.5) {
+    if (!this.continuousChat && this.budgetFraction() >= 1.5) {
       const minutes = Math.round((Date.now() - this.startedAt) / 60000);
       return this.#messages.budgetStop(this.tokens, minutes);
     }
@@ -260,7 +260,7 @@ export class AgentLoop {
 
     // The first budget warning still leaves time to finish the turn.
     const share = this.budgetFraction();
-    if (!this.meteredProject && share >= 1 && !this.budgetWarningSent) {
+    if (!this.continuousChat && share >= 1 && !this.budgetWarningSent) {
       this.budgetWarningSent = true;
       const minutes = Math.round((Date.now() - this.startedAt) / 60000);
       out.push({
@@ -287,7 +287,7 @@ export class AgentLoop {
 
   /** @deprecated Use hitRoundLimit. */
   notbremseGriff(): boolean {
-    return !this.meteredProject && this.roundIndex >= EMERGENCY_BRAKE;
+    return !this.continuousChat && this.roundIndex >= EMERGENCY_BRAKE;
   }
 }
 

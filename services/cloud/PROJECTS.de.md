@@ -60,7 +60,7 @@ den Zwischenstand. Ein abgebrochener Prozess ist kein speicherbarer CPU-Zustand.
 Bei einem Neustart versucht der Dienst, das bestehende Terminal anhand seiner
 Sitzung wieder zu erreichen. Ungeklärte Ausführungen werden zur Prüfung
 angehalten. Er sendet den ursprünglichen Befehl nicht automatisch erneut.
-Ein normaler Chat besitzt keine dauerhafte Wiederaufnahme des gesamten Dialogs.
+Normale Chats verwenden die [Chat-Wiederaufnahme](CHAT-RECOVERY.de.md).
 
 Die App zeigt die letzten 50 Rechneraktionen aus bis zu 30 Tagen sowie bis
 zu 100 Aufträge. Auftragsdaten einschließlich gekürzter Ausgaben und

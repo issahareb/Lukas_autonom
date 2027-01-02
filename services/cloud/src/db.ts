@@ -3,6 +3,7 @@
 import { phoneSchema } from "./phone-requests";
 import { vaultSchema } from "./vault-storage";
 import pg from "pg";
+import { chatSchema } from "./chat-recovery";
 import { actionSchema } from "./action-book";
 import { workspaceSchema } from "./workspace/schema";
 import { memorySchema } from "./memory-schema";
@@ -323,6 +324,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       await client.query("SELECT pg_advisory_xact_lock(726513901)");
       await client.query(SCHEMA);
       await client.query(actionSchema);
+      await client.query(chatSchema);
       await client.query(vaultSchema);
       await client.query(phoneSchema);
       pooling();
