@@ -676,7 +676,10 @@ private struct ProductPanel: View {
         case "locked": t("Previous study pending","Vorgänger offen")
         case "planned": t("Planned","Geplant")
         case "waiting": t("Waiting for sample and D7","Stichprobe oder D7 offen")
-        case "incomplete": t("Incomplete","Unvollständig")
+        case "followup": t("Enrollment closed · awaiting D7","Aufnahme beendet · D7 offen")
+        case "descriptive": t("Descriptive only","Nur beschreibend")
+        case "archived": t("Study ended · archive","Beendet · Archiv")
+        case "incomplete": t("Interrupted","Vorzeitig abgebrochen")
         case "cost": t("Budget warning","Budgetwarnung")
         case "worse": t("Worse outcome","Verschlechterung")
         case "review": t("Review data and risks","Daten und Risiken prüfen")
@@ -692,23 +695,54 @@ private struct ProductPanel: View {
 
     private typealias Comparison = LukasCloud.ProductGroups.Comparison
     private func comparison(_ item:Comparison, _ test:ProductTest) -> some View {
-        let arms = results.groups.filter { !$0.tester && $0.trial == item.trial }
-        let mature = arms.reduce(0) { $0 + $1.n7 }
-        return DisclosureGroup {
-            LabeledContent(t("D7 complete","D7 vollständig"),value:"\(mature) / \(item.perArm * 2)")
-            LabeledContent(t("Minimum / goal · B − A","Minimum / Ziel · B − A"),
-                           value:points(item.minimum) + " / " + points(item.goal))
-            if let i = item.interval {
-                LabeledContent(t("Effect","Effekt"),value:points(i.delta))
-                LabeledContent(t("95% interval","95-%-Intervall"),value:points(i.lower) + " … " + points(i.upper))
+        DisclosureGroup {
+            if item.state == "archived" {
+                if let summary = item.archive {
+                    LabeledContent(t("At least","Mindestens"), value:String(summary.atLeast))
+                    LabeledContent(t("Rounded difference","Gerundete Differenz"),value:points(summary.delta))
+                    Text(t("Rounded to 5 percentage points. No decision from archived data.",
+                           "Auf 5 Prozentpunkte gerundet. Keine Entscheidung anhand der Archivwerte.")).font(.caption)
+                } else {
+                    Text(t("No releasable group result.","Kein ausreichend abgesichertes Gruppenergebnis."))
+                }
+            } else {
+                sample(item)
+                costs(item)
+                safeguards(item)
+                if item.state != "locked" && item.state != "planned" {
+                    ProductExplanation(item:item, name:test.name, status:status(item.state),
+                                       pool:results.budget?.state ?? "unknown")
+                }
             }
-            costs(item)
-            safeguards(item)
         } label: {
             VStack(alignment:.leading,spacing:4) {
-                Text(test.name + " · \(item.perArm) + \(item.perArm)").font(.headline)
+                Text(test.name + " · " + t("Goal ","Ziel ") + String(item.perArm * 2)).font(.headline)
                 Text(status(item.state)).font(.subheadline)
             }
+        }
+    }
+
+    @ViewBuilder private func sample(_ item:Comparison) -> some View {
+        let arms = results.groups.filter { !$0.tester && $0.trial == item.trial }
+        let mature = item.n ?? arms.reduce(0) { $0 + $1.n7 }
+        let assigned = item.assigned ?? arms.reduce(0) { $0 + $1.assigned }
+        LabeledContent(t("Assigned / goal","Zugeteilt / Ziel"),value:"\(assigned) / \(item.perArm * 2)")
+        LabeledContent(t("D7 complete","D7 vollständig"),value:"\(mature) / \(assigned)")
+        if let next = item.next {
+            LabeledContent(t("Next look per arm","Nächste Auswertung je Gruppe"),value:String(next / 2))
+        }
+        if item.sealed == true {
+            Text(t("Closed. The next study still requires manual selection.",
+                   "Abgeschlossen. Der nächste Versuch muss separat ausgewählt werden.")).font(.caption)
+        }
+        LabeledContent(t("Minimum / goal · B − A","Minimum / Ziel · B − A"),
+                       value:points(item.minimum) + " / " + points(item.goal))
+        LabeledContent(t("Observed · B − A","Beobachtet · B − A"),value:points(item.delta))
+        if let i = item.interval, let confidence = item.confidence, let size = item.lookSize {
+            LabeledContent(t("Decision sample","Entscheidungsstichprobe"),value:String(size))
+            LabeledContent(t("Effect","Effekt"),value:points(i.delta))
+            LabeledContent(confidence.formatted(.number.precision(.fractionLength(0...1))) + t("% interval","-%-Intervall"),
+                           value:points(i.lower) + " … " + points(i.upper))
         }
     }
 
@@ -784,4 +818,102 @@ private struct ProductPanel: View {
         LabeledContent(t("Estimated","Geschätzt"),value:money(g.estimated,"USD"))
         LabeledContent(t("Held","Reserviert"),value:money(g.held,"USD"))
     }
+}
+
+
+private struct ProductExplanation: View {
+    let item: LukasCloud.ProductGroups.Comparison
+    let name, status, pool: String
+    @State private var busy = false
+    @State private var answer: String?
+    @State private var source: String?
+
+    private var guidance: String {
+        if item.state == "incomplete" { return t("Interrupted. Keep A.","Abgebrochen. A beibehalten.") }
+        if item.sealed == true {
+            switch item.state {
+            case "candidate":
+                return t("Review safety, costs and actual task completion before adopting B.",
+                         "Vor Übernahme von B Sicherheit, Kosten und Aufgabenerfolg prüfen.")
+            case "worse":
+                return t("The primary outcome deteriorated. Keep A.","Die Hauptkennzahl hat sich verschlechtert. A beibehalten.")
+            case "cost", "review":
+                return t("Resolve the warnings before deciding. Keep A for now.",
+                         "Erst die Warnungen klären. Bis dahin A beibehalten.")
+            default:
+                return t("No supported winner. Keep A. Any new sample requires a separate study.",
+                         "Kein abgesicherter Gewinner. A beibehalten. Weitere Daten erfordern einen neuen Versuch.")
+            }
+        }
+        if item.closed == true {
+            return t("Do not recruit more. Wait for D7 for everyone already enrolled.",
+                     "Keine weiteren Konten aufnehmen. D7 aller Teilnehmer abwarten.")
+        }
+        switch item.tier {
+        case "observe": return t("Observe friction only. More data needed.","Nur Nutzungshürden beobachten. Mehr Daten erforderlich.")
+        case "trend": return t("Early trend only. Wait for at least 50 contributing accounts per arm.",
+                               "Erste Tendenz. Mindestens 50 beitragende Konten je Gruppe abwarten.")
+        default: return t("Continue to the next scheduled look. No decision from live rates.",
+                          "Bis zur nächsten geplanten Auswertung fortfahren. Keine Entscheidung aus laufenden Quoten.")
+        }
+    }
+
+    private var economics: String {
+        guard let cost = item.cost else { return t("Costs unavailable.","Kostenvergleich offen.") }
+        let label = cost.perAccountUSD < 0 ? t("B costs less","B kostet weniger") :
+            cost.perAccountUSD > 0 ? t("A costs less","A kostet weniger") : t("Equal cost","Kosten gleich")
+        let qualifier = cost.pending ? t(" · provisional"," · vorläufig") : ""
+        return label + t(" per account in the first 24 h"," je Konto in den ersten 24 Stunden") + qualifier
+    }
+
+    private var facts: String {
+        let count = "\(item.n ?? 0)/\(item.assigned ?? 0)"
+        let safety = item.warnings.joined(separator:",")
+        let interval = item.interval.map { "\($0.lower)...\($0.upper)" } ?? "unavailable"
+        let difference = item.delta.map { String($0) } ?? "unavailable"
+        let level = item.confidence.map { String($0) } ?? "unavailable"
+        let costs = item.cost.map { "USD B-A=\($0.perAccountUSD), exceeded=\($0.exceeded), pending=\($0.pending)" } ?? "unknown"
+        return """
+        \(name) · \(status). D7/assigned \(count), goal \(item.perArm * 2).
+        Directional target B-A \(item.goal) pp. Observed B-A \(difference) pp.
+        Decision sample \(item.lookSize ?? 0), interval \(interval) pp, level \(level)%.
+        \(economics). \(costs). Pool \(pool). Warnings \(safety).
+        \(guidance)
+        """
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(guidance)
+            Text(economics).foregroundStyle(.secondary)
+            #if canImport(FoundationModels)
+            if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
+                Button {
+                    let snapshot = facts
+                    Task { await explain(snapshot) }
+                } label: {
+                    Label(t("Explain this comparison on device","Vergleich lokal erklären"),systemImage:"sparkles")
+                }.disabled(busy)
+                if busy { ProgressView() }
+                if let answer, source == facts { Text(answer).textSelection(.enabled) }
+            }
+            #endif
+        }.font(.footnote)
+    }
+
+    #if canImport(FoundationModels)
+    @MainActor @available(iOS 26.0, *)
+    private func explain(_ snapshot:String) async {
+        guard !busy else { return }
+        busy = true
+        answer = nil
+        defer { busy = false }
+        let session = LanguageModelSession(instructions:t(
+            "Explain the supplied study status in three short sentences. Cover uncertainty, first-day cost and whether more participants help. Follow the given guidance. No new decision, causal claim, rollout, extrapolation or invented data.",
+            "Erkläre den vorgegebenen Status in drei kurzen Sätzen. Nenne Unsicherheit, Kosten am ersten Tag und ob weitere Teilnehmer helfen. Halte dich an die angegebene Empfehlung. Keine eigene Entscheidung, Kausalbehauptung, Freigabe, Hochrechnung oder erfundene Daten."))
+        do { answer = try await session.respond(to:snapshot).content }
+        catch { answer = t("Local explanation unavailable.","Lokale Erklärung derzeit nicht verfügbar.") }
+        source = snapshot
+    }
+    #endif
 }

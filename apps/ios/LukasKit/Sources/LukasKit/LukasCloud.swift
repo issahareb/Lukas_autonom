@@ -1091,7 +1091,16 @@ extension LukasCloud {
                 public let perAccountUSD, totalUSD: Double
                 public let exceeded, pending: Bool
             }
+            public struct Archive: Decodable, Sendable {
+                public let atLeast: Int
+                public let delta: Double
+            }
             public let trial, state: String
+            public let tier, reason: String?
+            public let n, assigned, next, lookSize: Int?
+            public let confidence, delta: Double?
+            public let sealed, closed: Bool?
+            public let archive: Archive?
             public let perArm: Int
             public let minimum, goal, capUSD, totalCapUSD: Double
             public let interval: Interval?
@@ -1107,7 +1116,7 @@ extension LukasCloud {
     }
     public func joinStudy(_ name: String, build: Int) async throws {
         _ = try await line.call("POST", "/cloud/product-trials",
-                                body: ["trial":name, "consent":1, "build":build])
+                                body: ["trial":name, "consent":2, "build":build])
     }
     public func leaveStudies() async throws {
         _ = try await line.call("DELETE", "/cloud/product-trials")

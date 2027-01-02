@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
 import type { budgetSummary } from "./portfolio";
-import { comparisons, plans, poolStatus, type Trial } from "./product-decisions";
+import { archive, arms, checkpoint, comparisons, evaluate, plans, poolStatus, type Group, type Run, type Trial } from "./product-decisions";
 import type { Express, Request } from "express";
 import type pg from "pg";
 import { inTransaction, type Db } from "./db";
@@ -70,26 +70,89 @@ UPDATE accounts SET ab_excluded=true WHERE NOT ab_excluded AND id IN (
 DELETE FROM product_trials t USING accounts a WHERE t.person=a.id AND a.ab_excluded;
 DELETE FROM desk_trials t USING accounts a WHERE t.person=a.id AND a.ab_excluded;
 
--- Only the study clock survives the 90-day deletion of individual assignments.
+-- Single-use analysis boundaries are shared by all workers.
 CREATE TABLE IF NOT EXISTS product_runs (
   trial text PRIMARY KEY, started timestamptz NOT NULL DEFAULT now(), completed timestamptz);
+ALTER TABLE product_runs ADD COLUMN IF NOT EXISTS step int NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS stopped boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS evidence jsonb, ADD COLUMN IF NOT EXISTS archive jsonb,
+  ADD COLUMN IF NOT EXISTS invalidated boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS reason text, ADD COLUMN IF NOT EXISTS purged boolean NOT NULL DEFAULT false;
+CREATE OR REPLACE FUNCTION invalidate_product_result() RETURNS trigger LANGUAGE plpgsql AS $ab_change$
+BEGIN
+  -- A changed sample must not get a second attempt at a consumed boundary.
+  UPDATE cloud.product_runs SET invalidated=invalidated OR evidence IS NOT NULL OR stopped
+    OR completed IS NOT NULL,evidence=NULL WHERE trial=OLD.trial AND NOT purged;
+  RETURN OLD;
+END $ab_change$;
+CREATE OR REPLACE TRIGGER product_sample_changed AFTER DELETE ON product_trials
+  FOR EACH ROW EXECUTE FUNCTION invalidate_product_result();
 INSERT INTO product_runs(trial,started)
   SELECT trial,min(entered) FROM product_trials GROUP BY trial ON CONFLICT DO NOTHING;
 `;
 
-// The hourly sweep seals a study only after both arms have complete D7
-// windows. No automatic transition, enablement or decision. A withdrawal
-// before sealing frees a place for the same arm during recruitment.
-export async function sealProductRuns(db:Db) {
-  const name=productTrial();
-  if (!name) return;
-  await db.query(`UPDATE product_runs r SET completed=now()
-    WHERE trial=$1 AND completed IS NULL AND now()<started+interval '90 days'
-      AND (SELECT count(*) FROM (
-        SELECT t.arm FROM product_trials t JOIN accounts a ON a.id=t.person
-        WHERE t.trial=r.trial AND NOT t.test_account AND NOT a.ab_excluded
-        GROUP BY t.arm HAVING count(*)=$2 AND max(t.entered)<=now()-interval '192 hours'
-      ) ready)=2`,[name,plans[name].perArm]);
+// Called hourly, independently of opening the operator panel. Keep enrollment
+// and the decision about closing the last slot serialized across replicas.
+export async function sealProductRuns(pool:pg.Pool) {
+  const {rows}=await pool.query<{trial:Trial}>("SELECT trial FROM product_runs WHERE completed IS NULL");
+  for(const {trial} of rows) {
+    if(!Object.hasOwn(plans,trial)) continue;
+    await inTransaction(pool,async db=>{
+      await db.query("SELECT pg_advisory_xact_lock(726513978)");
+      const {rows:[run]}=await db.query<Run>(`SELECT *,
+        started<=now()-interval '1920 hours' AS closed,
+        started<=now()-interval '90 days' AS expired
+        FROM product_runs WHERE trial=$1 AND completed IS NULL FOR UPDATE`,[trial]);
+      if(!run) return;
+      const interrupted=run.reason==="interrupted" || productTrial()!==trial;
+      const {rows:[counts]}=await db.query<{na:number;nb:number;da:number;db:number}>(`
+        SELECT count(*) FILTER(WHERE arm='A')::int na,count(*) FILTER(WHERE arm='B')::int nb,
+          count(*) FILTER(WHERE arm='A' AND entered<=now()-interval '192 hours')::int da,
+          count(*) FILTER(WHERE arm='B' AND entered<=now()-interval '192 hours')::int db
+        FROM product_trials t JOIN accounts a ON a.id=t.person
+        WHERE trial=$1 AND NOT t.test_account AND NOT a.ab_excluded`,[trial]);
+      const {na,nb,da,db:doneB}=counts;
+      const full=na>=plans[trial].perArm && nb>=plans[trial].perArm;
+      let step=run.step,reason=interrupted?"interrupted":run.reason;
+      let evidence=run.evidence;
+      if(!reason && !run.closed && !full) {
+        const size=checkpoint(trial,step+1);
+        if(step>=3 || Math.min(da,doneB)<size) return;
+        // A fast enrollment wave can pass multiple checkpoints between sweeps.
+        // Consume each eligible prefix once, in order, never selecting the best.
+        while(step<3 && Math.min(da,doneB)>=checkpoint(trial,step+1)) {
+          step++;
+          const prefix=await productRows(db,trial,checkpoint(trial,step));
+          const [a,b]=arms(prefix,trial);
+          if(a?.n7!==checkpoint(trial,step) || b?.n7!==checkpoint(trial,step)) break;
+          evidence=evaluate(trial,prefix,step);
+          if(evidence && evidence.signal!=="uncertain") {
+            reason="early";
+            break;
+          }
+          evidence=null;
+        }
+      }
+      const closing=!!reason || run.closed || full;
+      // Preserve D7 for everyone already enrolled, including any overrun.
+      if(!closing || da!==na || doneB!==nb) {
+        await db.query(`UPDATE product_runs SET step=$2,stopped=$3,reason=$4,evidence=$5
+          WHERE trial=$1`,[trial,step,closing,reason??(full?"target":run.closed?"time":null),evidence]);
+        return;
+      }
+      const sample=run.expired || interrupted ? [] : await productRows(db,trial);
+      if(!reason) reason=full?"target":"time";
+      if(reason!=="early" && !run.expired && !interrupted) {
+        step=4;
+        evidence=evaluate(trial,sample,step);
+      }
+      await db.query(`UPDATE product_runs SET completed=now(),stopped=true,step=$2,
+        reason=$3,evidence=$4,archive=$5 WHERE trial=$1`,[trial,step,
+        run.expired?"interrupted":reason,
+        interrupted || run.invalidated || run.expired ? null : evidence,
+        run.invalidated ? null : archive(trial,sample)]);
+    });
+  }
 }
 
 export async function offerTrial(db:Db,person:string) {
@@ -105,8 +168,9 @@ export async function offerTrial(db:Db,person:string) {
     LEFT JOIN product_runs run ON run.trial=$2
     WHERE a.id=$1 AND a.guest_left IS NULL AND a.stopped_at IS NULL
     AND NOT a.ab_excluded AND NOT coalesce(t.test_account,false)
+    AND run.completed IS NULL AND run.reason IS DISTINCT FROM 'interrupted'
     AND ($3::text IS NULL OR EXISTS (SELECT FROM product_runs WHERE trial=$3 AND completed IS NOT NULL))
-    AND (t.entered IS NOT NULL OR (run.completed IS NULL
+    AND (t.entered IS NOT NULL OR (NOT coalesce(run.stopped,false)
       AND (run.started IS NULL OR run.started>now()-interval '1920 hours')
       AND (SELECT count(*) FROM product_trials p JOIN accounts b ON b.id=p.person
         WHERE p.trial=$2 AND p.arm=$4 AND NOT p.test_account AND NOT b.ab_excluded)<$5))
@@ -132,7 +196,7 @@ const root="/api/cloud/product-trials";
 export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string) {
   app.post(root,async(req,res)=>{
     const active=productTrial(),person=who(req),b=req.body;
-    if(!active || !b || b.trial!==active || b.consent!==1 || Object.keys(b).length!==3 ||
+    if(!active || !b || b.trial!==active || b.consent!==2 || Object.keys(b).length!==3 ||
        !Number.isInteger(b.build)||b.build<0||b.build>2147483647){res.sendStatus(400);return}
     const result=await inTransaction(pool,async db=>{
       // Serialize the last slot across replicas, then recount in a new
@@ -144,7 +208,7 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
       if(offer.arm)return offer;
       await db.query("INSERT INTO product_runs(trial) VALUES ($1) ON CONFLICT DO NOTHING",[active]);
       await db.query(`INSERT INTO product_trials(person,trial,arm,consent,build,test_account)
-        VALUES ($1,$2,$3,1,$4,false) ON CONFLICT(person,trial) DO NOTHING`,
+        VALUES ($1,$2,$3,2,$4,false) ON CONFLICT(person,trial) DO NOTHING`,
         [person,active,armFor(person,active),b.build]);
       return offerTrial(db,person);
     });
@@ -167,7 +231,9 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
     const result=await pool.query(`WITH active AS (
       SELECT t.ticket FROM product_trials t JOIN accounts a ON a.id=t.person
       WHERE t.person=$1 AND trial=$2 AND ticket=$3 AND NOT a.ab_excluded AND NOT t.test_account
-      AND entered>now()-interval '30 days' FOR KEY SHARE OF t
+      AND entered>now()-interval '30 days'
+      AND EXISTS(SELECT FROM product_runs r WHERE r.trial=t.trial AND r.completed IS NULL
+        AND r.reason IS DISTINCT FROM 'interrupted') FOR KEY SHARE OF t
     ), written AS (
       INSERT INTO product_signals(ticket,event) SELECT ticket,$4 FROM active ON CONFLICT DO NOTHING
     ) SELECT ticket FROM active`,[who(req),name,b.ticket,b.event]);
@@ -178,8 +244,14 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
 
 // Keep assignment, actual exposure, account and attempt denominators distinct.
 // Only fully observed windows contribute to 24 h, D1 and D7 rates.
-export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budgetSummary>>) {
-  const {rows}=await db.query(`WITH cohort AS (
+async function productRows(db:Db,trial:Trial|null=null,perArm:number|null=null) {
+  const {rows}=await db.query<Group>(`WITH eligible AS (
+    SELECT t.*,row_number() OVER(PARTITION BY t.trial,t.arm ORDER BY t.entered,t.ticket) AS position_in_arm
+    FROM product_trials t JOIN accounts a ON a.id=t.person JOIN product_runs r ON r.trial=t.trial
+    WHERE t.entered>now()-interval '90 days' AND NOT t.test_account AND NOT a.ab_excluded
+      AND r.started>now()-interval '90 days' AND NOT r.purged
+      AND ($1::text IS NULL OR t.trial=$1)
+  ), cohort AS (
     SELECT t.*,events.shown,events.used,events.left_busy,events.clicked_stop,events.visible,events.dismissed,
       t.entered<=now()-interval '24 hours'-CASE WHEN t.trial='followup-v1' THEN interval '10 minutes' ELSE interval '0' END AS day0,
       t.entered<=now()-interval '48 hours' AS day1,
@@ -188,7 +260,7 @@ export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budget
       EXISTS(SELECT FROM operator_resets r WHERE r.account_id=t.person AND r.at<t.entered+interval '24 hours'
         AND r.period_end>t.entered) was_reset,
       budget.booked,budget.estimated,budget.held
-    FROM product_trials t
+    FROM eligible t
     CROSS JOIN LATERAL (
       SELECT bool_or(event='exposed') shown,bool_or(event IN ('draftOpened','inserted')) used,
         bool_or(event='stopRequested') clicked_stop,bool_or(event='visible') visible,bool_or(event='dismissed') dismissed,bool_or(event='leftWhileBusy') left_busy
@@ -222,8 +294,7 @@ export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budget
       FROM charges WHERE paid AND NOT operator_computer AND account_id=t.person
         AND at>=t.entered AND at<t.entered+interval '24 hours'
     ) budget
-    WHERE t.entered>now()-interval '90 days' AND NOT t.test_account
-      AND EXISTS(SELECT FROM accounts a WHERE a.id=t.person AND NOT a.ab_excluded)
+    WHERE $2::int IS NULL OR t.position_in_arm<=$2
   ) SELECT trial,arm,test_account AS tester,count(*)::int assigned,
     count(*) FILTER(WHERE day0)::int mature,count(*) FILTER(WHERE day0 AND shown)::int exposed,
     count(*) FILTER(WHERE day0 AND visible)::int visible,count(*) FILTER(WHERE day0 AND used)::int used,
@@ -242,6 +313,13 @@ export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budget
     coalesce(sum(rated) FILTER(WHERE day0),0)::int rated,
     coalesce(sum(previews) FILTER(WHERE day0),0)::int previews,
     coalesce(sum(followed) FILTER(WHERE day0),0)::int followed,
+    bool_and(consent=2) AS "archiveAllowed",
+    count(*) FILTER(WHERE day0 AND CASE trial WHEN 'onboarding-v1' THEN true
+      WHEN 'progress-v1' THEN requests>0 ELSE previews>0 END)::int AS contributors,
+    count(*) FILTER(WHERE day0 AND CASE trial WHEN 'onboarding-v1' THEN quick IS TRUE
+      WHEN 'progress-v1' THEN stopped>0 ELSE followed>0 END)::int AS "withEvent",
+    count(*) FILTER(WHERE day0 AND CASE trial WHEN 'onboarding-v1' THEN quick IS NOT TRUE
+      WHEN 'progress-v1' THEN requests>stopped ELSE previews>followed END)::int AS "withoutEvent",
     -- Account-level second moments for cluster-robust ratio intervals.
     sum(stopped::float8*stopped) FILTER(WHERE day0) AS ss,
     sum(stopped::float8*requests) FILTER(WHERE day0) AS sr,
@@ -253,13 +331,21 @@ export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budget
     (avg(booked) FILTER(WHERE day0)/1e6)::float8 AS booked,
     (avg(estimated) FILTER(WHERE day0)/1e6)::float8 AS estimated,
     (avg(held) FILTER(WHERE day0)/1e6)::float8 AS held
-  FROM cohort GROUP BY trial,arm,test_account ORDER BY trial,test_account,arm`);
-  const runs=await db.query(`SELECT trial,completed IS NOT NULL AS sealed,
+  FROM cohort GROUP BY trial,arm,test_account ORDER BY trial,test_account,arm`,[trial,perArm]);
+  return rows;
+}
+
+export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budgetSummary>>) {
+  const rows=await productRows(db);
+  const runs=await db.query<Run>(`SELECT trial,completed IS NOT NULL AS sealed,
+    step,reason,evidence,archive,invalidated,stopped,
     started<=now()-interval '1920 hours' AS closed,
     started<=now()-interval '90 days' AS expired FROM product_runs`);
   const budget=poolStatus(pool);
   const states=comparisons(rows,runs.rows,budget.state);
   const selected=states.find(s=>s.trial===productTrial());
-  const active=selected && selected.state!=="locked" ? selected.trial : "";
-  return {active,groups:rows,budget,comparisons:states};
+  const active=selected && !selected.sealed && selected.reason!=="interrupted" && selected.state!=="locked" ? selected.trial : "";
+  // The per-account moments are only inputs to the server's interval calculations.
+  const groups=rows.map(({ss,sr,rr,ff,fp,pp,micros,contributors,withEvent,withoutEvent,archiveAllowed,...group})=>group);
+  return {active,groups,budget,comparisons:states};
 }

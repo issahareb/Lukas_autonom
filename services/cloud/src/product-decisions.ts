@@ -24,27 +24,26 @@ export function poolStatus(p:Summary) {
   return {...policy,state:blocked?"blocked":"ok"};
 }
 
-type Group = {
+export type Group = {
+  archiveAllowed:boolean; contributors:number; withEvent:number; withoutEvent:number;
   trial:string; arm:string; tester:boolean; assigned:number; mature:number; quick:number;
   n1:number; d1:number; n7:number; d7:number; failed:number; requests:number;
   rated:number; positive:number; stopped:number; previews:number; followed:number;
   ss:number; sr:number; rr:number; ff:number; fp:number; pp:number;
   micros:string|null; estimated:number|null; held:number|null;
 };
-type Run={trial:string; sealed:boolean; closed:boolean; expired:boolean};
-const z=1.959963984540054;
-function wilson(p:number,n:number) {
+function wilson(p:number,n:number,z:number) {
   const scale=1+z*z/n, mid=(p+z*z/(2*n))/scale;
   const radius=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/scale;
   return [mid-radius,mid+radius];
 }
 
-function effect(name:Trial,a:Group,b:Group) {
+function effect(name:Trial,a:Group,b:Group,z:number) {
   if (Math.min(a.mature,b.mature)<2) return null;
   if (name==="onboarding-v1") {
     // Newcombe interval using Wilson bounds for independent accounts.
     const x=a.quick/a.mature, y=b.quick/b.mature;
-    const [al,au]=wilson(x,a.mature),[bl,bu]=wilson(y,b.mature);
+    const [al,au]=wilson(x,a.mature,z),[bl,bu]=wilson(y,b.mature,z);
     return {delta:100*(y-x),lower:100*(y-x-Math.hypot(y-bl,au-x)),
       upper:100*(y-x+Math.hypot(bu-y,x-al))};
   }
@@ -52,7 +51,7 @@ function effect(name:Trial,a:Group,b:Group) {
   function ratio(g:Group) {
     const [y,n,yy,yn,nn]=name==="progress-v1"
       ? [g.stopped,g.requests,g.ss,g.sr,g.rr] : [g.followed,g.previews,g.ff,g.fp,g.pp];
-    if (!n) return null;
+    if (!n || !nn || n*n/nn<30 || g.withEvent<10 || g.withoutEvent<10) return null;
     const p=y/n, residual=yy-2*p*yn+p*p*nn;
     if (!(residual>0)) return null;
     return {p,v:g.mature/(g.mature-1)*residual/(n*n)};
@@ -82,13 +81,89 @@ function quality(a:Group,b:Group) {
     ratings:delta(a.positive,a.rated,b.positive,b.rated)};
 }
 
+// Three single-use interim looks, then one final look at target or timeout.
+// Two-sided Bonferroni allocation per experiment, no recycling skipped looks.
+const boundaries=[
+  {alpha:0.005,z:2.807033768343811},
+  {alpha:0.005,z:2.807033768343811},
+  {alpha:0.010,z:2.5758293035489004},
+  {alpha:0.030,z:2.1700903775845606}
+] as const;
+export function checkpoint(name:Trial,step:number) {
+  return Math.ceil(plans[name].perArm*step/4);
+}
+
+// Conditional two-sided Fisher probability. Normalize adjacent hypergeometric
+// weights in log space. Only used for independent binary onboarding outcomes.
+function exactProbability(a:Group,b:Group) {
+  const wins=a.quick+b.quick, low=Math.max(0,wins-b.mature), high=Math.min(a.mature,wins);
+  const logs=[0];
+  for(let k=low;k<high;k++)
+    logs.push(logs[k-low]+Math.log((a.mature-k)*(wins-k)/((k+1)*(b.mature-wins+k+1))));
+  const max=Math.max(...logs), observed=logs[a.quick-low];
+  let total=0,tail=0;
+  for(const log of logs) {
+    const w=Math.exp(log-max);
+    total+=w;
+    if(log<=observed+1e-10) tail+=w;
+  }
+  return tail/total;
+}
+
+export function arms(rows:Group[],trial:Trial) {
+  const group=(arm:string)=>rows.find(g=>g.trial===trial && !g.tester && g.arm===arm);
+  return [group("A"),group("B")] as const;
+}
+function primary(trial:Trial,g:Group) {
+  const [yes,n]=trial==="onboarding-v1"?[g.quick,g.mature]:
+    trial==="progress-v1"?[g.stopped,g.requests]:[g.followed,g.previews];
+  return n ? yes/n : null;
+}
+function observed(trial:Trial,a:Group,b:Group) {
+  const x=primary(trial,a),y=primary(trial,b);
+  return x==null || y==null ? null : 100*(y-x);
+}
+function reaches(trial:Trial,delta:number) {
+  const minimum=plans[trial].minimum;
+  return minimum<0 ? delta<=minimum+1e-10 : delta>=minimum-1e-10;
+}
+
+export function evaluate(trial:Trial,rows:Group[],step:number) {
+  const [a,b]=arms(rows,trial),boundary=boundaries[step-1];
+  if (!a || !b || !boundary || [a,b].some(g=>g.n7!==g.assigned || g.mature!==g.assigned ||
+      g.n1!==g.assigned || g.contributors<50 || g.assigned>plans[trial].perArm)) return null;
+  const interval=effect(trial,a,b,boundary.z);
+  if (!interval) return null;
+  const down=plans[trial].minimum<0;
+  const passes=trial!=="onboarding-v1" || exactProbability(a,b)<=boundary.alpha;
+  const favorable=down ? interval.upper<0 : interval.lower>0;
+  const worse=down ? interval.lower>0 : interval.upper<0;
+  const signal=!passes?"uncertain":worse?"worse":
+    favorable && reaches(trial,interval.delta)?"benefit":"uncertain";
+  return {step,confidence:100*(1-boundary.alpha),n:a.assigned+b.assigned,signal,interval};
+}
+type Evidence=ReturnType<typeof evaluate>;
+
+// Only one coarse release per study, never a sequence of overlapping slices.
+// Require distinct accounts on each side of the outcome, not event counts.
+export function archive(trial:Trial,rows:Group[]) {
+  const [a,b]=arms(rows,trial);
+  if (!a || !b || [a,b].some(g=>!g.archiveAllowed || g.n7!==g.assigned || g.contributors<50 ||
+      g.withEvent<10 || g.withoutEvent<10)) return null;
+  const delta=observed(trial,a,b);
+  if(delta==null) return null;
+  return {atLeast:50*Math.floor((a.assigned+b.assigned)/50),delta:5*Math.round(delta/5)};
+}
+
+export type Run={trial:string; sealed:boolean; closed:boolean; expired:boolean; stopped:boolean;
+  step:number; evidence:Evidence; reason:string|null; invalidated:boolean;
+  archive:ReturnType<typeof archive>};
 export function comparisons(rows:Group[],runs:Run[],pool:string) {
   return (Object.keys(plans) as Trial[]).map(trial=>{
     const plan=plans[trial],run=runs.find(r=>r.trial===trial);
-    const group=(arm:string)=>rows.find(g=>g.trial===trial && !g.tester && g.arm===arm);
-    const a=group("A"),b=group("B");
-    const ready=!!a && !!b && [a,b].every(g=>g.assigned===plan.perArm &&
-      g.mature===plan.perArm && g.n1===plan.perArm && g.n7===plan.perArm);
+    const [a,b]=arms(rows,trial);
+    const ready=!!a && !!b && [a,b].every(g=>g.assigned===g.mature &&
+      g.n1===g.assigned && g.n7===g.assigned && g.contributors>=50);
     const cost=a && b ? costs(trial,a,b) : null;
     const changes=a && b ? quality(a,b) : null;
     const warnings:string[]=[];
@@ -98,21 +173,28 @@ export function comparisons(rows:Group[],runs:Run[],pool:string) {
       else if (key==="errors" ? value>limits[key] : value<limits[key]) warnings.push(key);
     }
     const locked=plan.previous!==null && !runs.some(r=>r.trial===plan.previous && r.sealed);
-    const incomplete=run?.expired || (run?.sealed && !ready) ||
-      (run?.closed && (a?.assigned!==plan.perArm || b?.assigned!==plan.perArm));
-    // No interim efficacy decisions, and no positive recommendation on incomplete data.
-    const interval=ready && run?.sealed && !incomplete && a && b ? effect(trial,a,b) : null;
-    const down=plan.minimum<0;
-    const meets=interval && (down ? interval.upper<0 && interval.delta<=plan.minimum+1e-10
-      : interval.lower>0 && interval.delta>=plan.minimum-1e-10);
-    const worse=interval && (down ? interval.lower>0 : interval.upper<0);
-    const state=locked?"locked":incomplete?"incomplete":!run?"planned":
-      cost?.exceeded || pool==="blocked" ? "cost":
-      !ready || !run.sealed ? "waiting":worse?"worse":
-      !interval || !cost || cost.pending || pool!=="ok" || warnings.length ? "review":
-      meets?"candidate":"uncertain";
+    const evidence=run && !run.invalidated && !run.expired ? run.evidence : null;
+    const delta=a && b ? observed(trial,a,b) : null;
+    const n=(a?.n7??0)+(b?.n7??0);
+    const assigned=(a?.assigned??0)+(b?.assigned??0);
+    const tier=n<50?"observe":n<100?"trend":n<200?"early":n<plan.perArm*2?"adaptive":"target";
+    const closed=!!run && (run.stopped || run.closed || run.sealed || assigned>=2*plan.perArm);
+    // A positive boundary stops intake, not the safety follow-up. Require
+    // consistency with all later D7 observations and current budget data.
+    const state=locked?"locked":!run?"planned":run.expired?"archived":
+      run.reason==="interrupted"?"incomplete":
+      cost?.exceeded || pool==="blocked"?"cost":
+      !run.sealed?(closed?"followup":"waiting"):
+      run.invalidated?"review":!ready?"descriptive":
+      evidence?.signal==="worse"?"worse":
+      !evidence || evidence.signal!=="benefit"?"uncertain":
+      !cost || cost.pending || pool!=="ok" || warnings.length ||
+      delta==null || !reaches(trial,delta)?"review":"candidate";
     return {trial,perArm:plan.perArm,minimum:plan.minimum,goal:plan.goal,
       capUSD:plan.cap/1e6,totalCapUSD:plan.cap*plan.perArm/1e6,
-      state,interval,changes,limits,warnings,cost};
+      state,interval:evidence?.interval??null,changes,limits,warnings,cost,
+      tier,n,assigned,delta,sealed:!!run?.sealed,closed,reason:run?.reason,
+      next:closed || locked ? null : 2*checkpoint(trial,(run?.step??0)+1),
+      confidence:evidence?.confidence,lookSize:evidence?.n,archive:run?.archive};
   });
 }
