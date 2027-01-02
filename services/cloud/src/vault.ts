@@ -9,6 +9,7 @@ import { usedStorage } from "./files";
 import { validId } from "./phone-requests";
 import { planOf, type Plan } from "./plans";
 import type { Config } from "./config";
+import { recordPut, recordRead } from "./vault-cost";
 import { allowances, digest, objectStore, pack, PART, unpack } from "./vault-storage";
 
 export function capacity(plan: Plan) {
@@ -20,8 +21,8 @@ export function partSize(bytes: number, slot: number) {
     ? Math.min(PART, bytes - slot * PART) : 0;
 }
 
-export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config, who: (req: Request) => string,
-  store = objectStore()) {
+export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Pick<Config,"grants">, who: (req: Request) => string,
+  store: Pick<NonNullable<ReturnType<typeof objectStore>>,"put"|"get"|"remove"> | undefined = objectStore(), edge=false) {
   if (!store) return;
   const backend = store;
   const root = "/api/cloud/vault", item = root + "/:id", chunk = item + "/:slot";
@@ -89,6 +90,7 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
     });
     if (!await attach()) {
       const packed=await pack(data);
+      await recordPut(pool,key,packed.bytes.length,edge);
       await backend.put(key,packed.bytes);
       await attach(packed.compressed);
     }
@@ -115,7 +117,9 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
       JOIN vault_files f ON f.id=p.file_id AND f.account_id=p.account_id
       WHERE p.account_id=$1 AND p.file_id=$2 AND f.ready AND p.slot=$3`,[account,id,slot]);
     if (!part) throw missing();
-    const data=await unpack(await backend.get(part.object_id),part.compressed,part.hash);
+    const stored=await backend.get(part.object_id);
+    const data=await unpack(stored,part.compressed,part.hash);
+    await recordRead(pool,part.object_id,stored.length,data.length,edge);
     await pool.query("UPDATE vault_files SET touched=now(),archived=false WHERE account_id=$1 AND id=$2 AND ready",[account,id]);
     res.type("application/octet-stream").send(data);
   });

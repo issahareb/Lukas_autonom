@@ -220,11 +220,7 @@ export class Identity {
 
   /** The account behind a session. One in use stays valid, one that was forgotten ends after 90 days. */
   async account(token: unknown): Promise<string | undefined> {
-    if (!isToken(token)) return;
-    const { rows: [row] } = await this.pool.query<{ account_id: string; stale: boolean }>(
-      "SELECT account_id, seen_at<now()-interval '1 day' AS stale FROM sessions WHERE digest=$1 AND expires_at>now()", [digest(token)]);
-    if (row?.stale) await this.pool.query("UPDATE sessions SET seen_at=now(), expires_at=now()+make_interval(days=>$2) WHERE digest=$1", [digest(token), DAYS]);
-    return row?.account_id;
+    return sessionAccount(this.pool,token);
   }
   async signOut(token: string): Promise<void> { await this.pool.query("DELETE FROM sessions WHERE digest=$1", [digest(token)]); }
 
@@ -269,3 +265,11 @@ export async function deleteAccount(db: Db, account: string): Promise<void> {
   await db.query("DELETE FROM codes WHERE email IN (SELECT subject FROM identities WHERE account_id=$1 AND provider='email')", [account]);
   await db.query("DELETE FROM accounts WHERE id=$1", [account]);
 }
+
+export async function sessionAccount(pool:pg.Pool,token: unknown): Promise<string | undefined> {
+    if (!isToken(token)) return;
+    const { rows: [row] } = await pool.query<{ account_id: string; stale: boolean }>(
+      "SELECT account_id, seen_at<now()-interval '1 day' AS stale FROM sessions WHERE digest=$1 AND expires_at>now()", [digest(token)]);
+    if (row?.stale) await pool.query("UPDATE sessions SET seen_at=now(), expires_at=now()+make_interval(days=>$2) WHERE digest=$1", [digest(token), DAYS]);
+    return row?.account_id;
+  }

@@ -31,6 +31,6 @@ globalThis.__dirname = __path.dirname(globalThis.__filename);` },
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const outdir = path.join(service, "dist");
   await rm(outdir, { recursive: true, force: true });
-  await bundle({ entryPoints: { server: path.join(service, "src/server.ts") }, outdir });
+  await bundle({ entryPoints: { server: path.join(service, "src/server.ts"), vault: path.join(service, "src/vault-node.ts") }, outdir });
   await writeFile(path.join(outdir, "licenses.txt"), inventory());
 }

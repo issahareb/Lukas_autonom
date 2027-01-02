@@ -1,0 +1,22 @@
+# Only the trusted same-origin ingress can access the two private workers.
+# Pass the remaining routes directly to the existing public cloud origin.
+{$PUBLIC_HOST} {
+  @block {
+    method GET PUT
+    path_regexp ^/api/cloud/vault/[A-Fa-f0-9-]{36}/[0-9]{1,4}$
+    header Authorization Bearer*
+  }
+  handle @block {
+    reverse_proxy https://{$VAULT_A} https://{$VAULT_B} {
+      lb_policy least_conn
+      health_uri /healthz
+      health_interval 15s
+      header_up Host {upstream_hostport}
+    }
+  }
+  handle {
+    reverse_proxy https://{$CLOUD_ORIGIN} {
+      header_up Host {upstream_hostport}
+    }
+  }
+}

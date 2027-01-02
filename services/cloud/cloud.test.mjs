@@ -169,7 +169,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "machines", "vault", "vault-storage", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "machines", "vault", "vault-storage", "vault-cost", "vault-backup", "vault-maintenance", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";
 export { nimbleResearch } from "../../artifacts/api-server/src/lib/nimble-research";
 export { reserveNimble } from "@workspace/lukas-core/research/nimble-grant";
@@ -5657,4 +5657,62 @@ test("Only a clean and verified regional base can become a new personal computer
   isolated=true;domains=[{}];await assert.rejects(machines.start());
   assert.equal(removed.length,5);
   assert.equal(checks.length,3,"starting or restoring never installs packages");
+});
+
+test("EU vault: restricted endpoint, authenticated backup format, isolated path", async()=>{
+  const env={LUKAS_FILES_PROFILE:"ovh-eu",LUKAS_FILES_REGION:"eu-west-par",LUKAS_FILES_KEY:"fixture",
+    LUKAS_FILES_SECRET:"dummy",LUKAS_FILES_URL:"https://s3.eu-west-par.io.cloud.ovh.net/fixture"};
+  assert.ok(m.objectStore(env));
+  for (const suffix of ["?key=secret","#test","/extra","/../oops"]) {
+    assert.throws(()=>m.objectStore({...env,LUKAS_FILES_URL:env.LUKAS_FILES_URL+suffix}));
+  }
+  assert.throws(()=>m.objectStore({...env,LUKAS_FILES_REGION:"us-east-1"}));
+  assert.throws(()=>m.objectStore({...env,LUKAS_FILES_TIERING:"on"}));
+  assert.throws(()=>m.backupConfig(env));
+  const key=Buffer.alloc(32,23), path="blocks/"+randomUUID(), data=Buffer.from("synthetic");
+  const sealed=m.sealVault(key,path,data);
+  assert.deepEqual(m.openVaultCopy(key,path,sealed),data);
+  assert.throws(()=>m.openVaultCopy(key,path+"2",sealed));
+  assert.throws(()=>m.openVaultCopy(Buffer.alloc(32),path,sealed));
+  sealed[12]^=1;
+  assert.throws(()=>m.openVaultCopy(key,path,sealed));
+});
+
+test("Vault: one pooled estimate across duplicate PUTs, deletion and UTC rollover",async()=>{
+  const previous=process.env.LUKAS_FILES_PROFILE;
+  const db=await pool.connect();
+  try {
+    process.env.LUKAS_FILES_PROFILE="ovh-eu";
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(726513912)");
+    await m.initializeVaultCost(db);
+    const key=randomUUID();
+    await m.recordPut(db,key,1000000,false);
+    await m.recordPut(db,key,1000000,false);
+    await m.recordRead(db,key,1000000,2000000,true);
+    await m.syncVaultCost(db,1,true);
+    const first=(await m.vaultReport(db)).meter;
+    assert.equal(Number(first.puts),1);
+    assert.equal(Number(first.railway),1000000);
+    assert.equal(Number(first.edge),2000000);
+    assert.equal(first.estimated,true);
+    await m.syncVaultCost(db,1,true);
+    assert.equal((await m.vaultReport(db)).meter.chargeId,first.chargeId);
+    const {rows:[bill]}=await db.query("SELECT account_id,model,paid,held FROM charges WHERE id=$1",[first.chargeId]);
+    assert.deepEqual(bill,{account_id:null,model:"storage",paid:true,held:false});
+    await db.query("UPDATE vault_inventory SET cold_at=now() WHERE object_id=$1",[key]);
+    await db.query("DELETE FROM vault_inventory WHERE object_id=$1",[key]);
+    await m.syncVaultCost(db,1,true);
+    assert.ok((await m.vaultReport(db)).meter.projection.lines.activeArchive>0);
+    // Synthetic close across more than one UTC month, without touching the application clock.
+    await db.query("UPDATE vault_stock SET since=(date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 second'");
+    await m.syncVaultCost(db,1,true);
+    const prior=await db.query("SELECT FROM vault_month WHERE closed AND month<date_trunc('month',now() AT TIME ZONE 'UTC')::date");
+    assert.ok(prior.rowCount);
+  } finally {
+    await db.query("ROLLBACK");
+    db.release();
+    if(previous===undefined) delete process.env.LUKAS_FILES_PROFILE;
+    else process.env.LUKAS_FILES_PROFILE=previous;
+  }
 });

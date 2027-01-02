@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { syncVaultCost } from "./vault-cost";
 import type { Db } from "./db";
 
 // One currency throughout the ledger (micro USD). Require an explicit, conservative
@@ -50,6 +51,7 @@ export async function portfolio(db: Db, account:string, lockedReservation=false,
     await db.query(`SELECT pool_refresh($1::timestamptz,least(p.rate,$2::numeric,p.actual_rate))
       FROM pool_periods p WHERE month=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`,
       [timestamp,config.rate]);
+    await syncVaultCost(db,config.rate);
   }
   // Reports never write. Warm admission reads the materialized balances
   // and active claimants without scanning a month of journal entries.
