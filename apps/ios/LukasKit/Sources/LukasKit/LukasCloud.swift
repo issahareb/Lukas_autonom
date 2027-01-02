@@ -504,6 +504,25 @@ public final class LukasCloud: Sendable {
     }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
+    /// One instruction, bound to this Cloud login. The chat server never receives the session token.
+    public func computerTicket(link: UUID, turn: UUID, conversation: Int, expected: UUID) async throws -> String {
+        struct Ticket: Decodable { let ticket: String }
+        guard address.isEncrypted, conversation > 0 else { throw LukasError.notLukas }
+        let current = try await account()
+        guard current.id == expected, current.guest == nil, !current.isLoose else { throw LukasError.unauthorized }
+        try Task.checkCancellation()
+        let data = try await line.call("POST", "/cloud/computer/delegate", body: [
+            "link": link.uuidString.lowercased(), "turn": turn.uuidString.lowercased(), "conversation": conversation
+        ])
+        let result = try ServerLine.decoded(Ticket.self, data)
+        guard result.ticket.wholeMatch(of: /[A-Za-z0-9_-]{43}/) != nil else { throw LukasError.notLukas }
+        return result.ticket
+    }
+
+    public func revokeComputer(link: UUID) async throws {
+        _ = try await line.call("POST", "/cloud/computer/revoke", body: ["link": link.uuidString.lowercased()])
+    }
+
     /// Read-only, including before the account's first run.
     public func computerStatus() async throws -> String {
         struct Reply: Decodable, Sendable { let state: String }

@@ -28,6 +28,7 @@ import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
 import { runInWorkspace, WorkspaceError } from "./workbench";
+import { authorizeComputer, delegate, revoke, DelegationDenied } from "./computer-delegation";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
@@ -162,12 +163,6 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   shopPages(app,pool,limit(90,MINUTE,"skill-shop"));
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
   app.get("/api/plugins/google/callback", limit(60, MINUTE, "gmail-callback"), gmailReturn);
-  app.use("/api", async (req, _res, next) => {
-    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
-    if (!token || !account) throw new Declined(401, say(req).signIn);
-    Object.assign(req, { account, token });
-    next();
-  });
   const who = (req: Request) => (req as Signed).account;
   // Signed computer requests share an account budget across devices, not a
   // household NAT address. The global IP guard still runs before authentication.
@@ -175,6 +170,51 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     windowMs: MINUTE, limit: count, standardHeaders: false, legacyHeaders: false,
     keyGenerator: req => who(req),
     handler: (req, _res, next) => next(new WorkspaceError(429, "frequency", say(req).tooFast)),
+  });
+
+  const runLimit = computerLimit(12);
+  const checkComputer = async (account: string) => {
+    if (!config.ide || !computers || !(await planOf(pool, account, config.grants)).plan.computer)
+      throw new WorkspaceError(403, "unavailable", "Computer unavailable");
+    if (!await allowed(pool, config, account)) throw new WorkspaceError(403, "access", "Check AI consent");
+    return computers;
+  };
+
+  // A distinct scheme and a single terminal route. Never turn a lease into a signed-in session.
+  app.post("/api/cloud/computer/bridge", async (req, res, next) => {
+    const key = /^Computer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
+    const grant = await authorizeComputer(pool, key, req.body);
+    if (req.body.action === "close") { res.status(204).end(); return; }
+    const machine = await checkComputer(grant.account);
+    if (grant.lease) { res.json({ lease: grant.lease, target: grant.target }); return; }
+    if (!grant.active) throw missing(req);
+    if (req.body.action === "status") { res.json({ state: await machine.status(grant.account) }); return; }
+    Object.assign(req, { account: grant.account });
+    res.locals.computerActive = grant.active;
+    next();
+  }, runLimit, async (req, res) => {
+    const cancel = new AbortController();
+    res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
+    const active: () => Promise<boolean> = res.locals.computerActive;
+    res.json(await runInWorkspace(pool, config, computers, who(req), req.body.operation, cancel,
+      async () => await active() && await allowed(pool, config, who(req))));
+  });
+
+  app.use("/api", async (req, _res, next) => {
+    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
+    if (!token || !account) throw new Declined(401, say(req).signIn);
+    Object.assign(req, { account, token });
+    next();
+  });
+  app.post("/api/cloud/computer/delegate", computerLimit(60), async (req, res) => {
+    if (!bearer(req)) throw missing(req);
+    await checkComputer(who(req));
+    res.json(await delegate(pool, (req as Signed).token, who(req), req.body));
+  });
+  app.post("/api/cloud/computer/revoke", computerLimit(60), async (req, res) => {
+    if (!bearer(req)) throw missing(req);
+    await revoke(pool, (req as Signed).token, req.body?.link);
+    res.status(204).end();
   });
 
   mailboxRoutes(app, pool, config.secret, who, bearer, limit(30, MINUTE, "mailbox"), limit(8, 10 * MINUTE, "mail-connect"));
@@ -417,7 +457,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!row) throw missing(req);
     res.json({ phase: row.executing ? "running" : "preparing" });
   });
-  app.post("/api/cloud/computer/run", computerLimit(12), async (req, res) => {
+  app.post("/api/cloud/computer/run", runLimit, async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
@@ -654,6 +694,10 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   app.use((req, _res, next) => next(missing(req)));
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof DelegationDenied) {
+      res.status(403).json({ error: "Computer authorization unavailable", reason: "access" });
+      return;
+    }
     const status = error instanceof Declined || error instanceof Refused ? error.status : error instanceof NotFromApple ? 400 : error instanceof AlreadyUsed ? 409 : Number((error as { status?: unknown })?.status) || 500;
     const text = error instanceof Declined ? error.message : error instanceof Refused ? refusal(error, language(req)) : error instanceof NotFromApple ? say(req).purchase
       : error instanceof AlreadyUsed ? say(req).purchaseTaken : status < 500 ? say(req).empty : say(req).broken;

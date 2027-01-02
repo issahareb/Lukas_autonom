@@ -64,6 +64,9 @@ public final class ChatModel {
 
     @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
     /// Asked right before a message goes out. false: it stays in the field.
+    public typealias ComputerGrant = @MainActor (Int, UUID) async throws -> String
+    /// Snapshot selection before creating a conversation or doing any network work.
+    @ObservationIgnored public var computerGrant: (() -> ComputerGrant?)?
     @ObservationIgnored public var mayAsk: () -> Bool = { true }
     @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
@@ -303,12 +306,13 @@ public final class ChatModel {
         let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
         replySuggestion = nil
         turnKey = message.turn
+        let grant = computerGrant?()
         work = Task { [weak self] in
-            await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
+            await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil, grant: grant)
         }
     }
 
-    private func run(_ message: OutgoingMessage, files: [ChatFile], notice: Notice?, restore: String?) async {
+    private func run(_ message: OutgoingMessage, files: [ChatFile], notice: Notice?, restore: String?, grant: ComputerGrant?) async {
         func giveBack() {
             guard let restore else { return }
             if draft.isEmpty { draft = restore }
@@ -325,7 +329,28 @@ public final class ChatModel {
                 finishTurn()
                 return
             }
-            for try await event in service.send(message, to: id) { apply(event) }
+            let stream: AsyncThrowingStream<ChatEvent, any Error>
+            if let grant {
+                do {
+                    guard let http = service as? HTTPLukas, http.address.isEncrypted else { throw LukasError.notLukas }
+                    let ticket = try await grant(id, message.turn)
+                    guard turnKey == message.turn else { return }
+                    if stopRequested || Task.isCancelled { giveBack(); finishTurn(); return }
+                    stream = http.send(message, to: id, computerTicket: ticket)
+                } catch {
+                    guard turnKey == message.turn else { return }
+                    giveBack()
+                    finishTurn()
+                    if !Task.isCancelled {
+                        onFlow?(.failed)
+                        problem = .notSent(.server(status: 403, message: language == "de"
+                            ? "Cloud-Rechner nicht freigegeben. Prüfe den Arbeitsplatz oder deaktiviere die Steuerung."
+                            : "Computer authorization unavailable. Check your workspace or turn off computer control."))
+                    }
+                    return
+                }
+            } else { stream = service.send(message, to: id) }
+            for try await event in stream { apply(event) }
         } catch is CancellationError {
         } catch { broken = Self.reason(error) }
         // resume() or close() took over. This turn must not report anything any more.

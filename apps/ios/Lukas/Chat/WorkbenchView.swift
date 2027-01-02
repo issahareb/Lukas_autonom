@@ -21,6 +21,7 @@ struct WorkbenchView: View {
 
 private struct WorkspaceEditor: View {
     @State private var choosing = false
+    @State private var confirmControl = false
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Bindable var book: Workbench
@@ -111,6 +112,20 @@ private struct WorkspaceEditor: View {
                 Label(app.runtimeLabel, systemImage: app.isDemo ? "iphone" : "server.rack")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("workspace-lukas-server")
+                if !app.isHosted, case .linked = app.workspaces.target {
+                    if app.address?.isEncrypted != true {
+                        Text(t("Computer control requires an HTTPS connection to your Lukas server.",
+                               "Für die Steuerung muss dein Lukas-Server über HTTPS verbunden sein.")).font(.footnote)
+                    } else if ready || app.workspaces.controlLink != nil {
+                        Toggle(t("Let Lukas control this computer", "Lukas darf diesen Rechner steuern"), isOn: Binding(
+                            get: { app.workspaces.controlLink != nil },
+                            set: { enabled in
+                                if enabled { confirmControl = true }
+                                else { app.workspaces.setControl(false) }
+                            }
+                        )).font(.footnote.weight(.medium)).accessibilityIdentifier("workspace-control")
+                    }
+                }
                 HStack {
                     Label(status, systemImage: ready ? "desktopcomputer" : "iphone").font(.footnote)
                         .accessibilityIdentifier("workspace-status")
@@ -174,6 +189,18 @@ private struct WorkspaceEditor: View {
             }
         }
         .sheet(isPresented: $choosing) { WorkspaceChooser(directory: app.workspaces) }
+        .alert(t("Allow computer control?", "Rechnersteuerung erlauben?"), isPresented: $confirmControl) {
+            Button(t("Allow", "Erlauben")) {
+                if ready && !app.isHosted && app.address?.isEncrypted == true && app.workspaces.book(app.workbench) === book {
+                    app.workspaces.setControl(true)
+                }
+            }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: {
+            Text(app.runtimeLabel + "\n" + app.workspaceTitle + "\n\n" +
+                t("For future chat requests this server can read and modify files and run code using this account's quota. Results can reach the server and its AI providers. Switching workspaces turns control off.",
+                  "Bei neuen Chat-Aufträgen darf dieser Server Dateien lesen und ändern und Code mit dem Kontingent dieses Kontos ausführen. Ergebnisse können an den Server und seine KI-Anbieter gehen. Beim Arbeitsplatzwechsel endet die Freigabe."))
+        }
         .task(id: attempt) {
             if attempt == 0 && !fromTools { typing = true }
             guard app.computerCloud != nil else { checking = false; return }
@@ -441,7 +468,7 @@ private struct WorkspaceChooser: View {
     private func choose(_ title: String, _ target: ComputerWorkspaces.Target) -> some View {
         Button {
             guard directory === app.workspaces, !app.isLocked, !app.isSignedOut else { return }
-            directory.select(target)
+            if directory.target != target { directory.select(target) }
             dismiss()
         } label: {
             HStack {

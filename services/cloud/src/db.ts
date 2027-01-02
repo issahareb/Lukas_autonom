@@ -44,6 +44,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   digest text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+-- No chat text, programs, account tokens or results. A session ending also ends its leases.
+CREATE TABLE IF NOT EXISTS computer_delegations (
+  turn_id uuid PRIMARY KEY,
+  conversation_id integer NOT NULL CHECK (conversation_id > 0),
+  link_id uuid NOT NULL,
+  session_digest text NOT NULL REFERENCES sessions(digest) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  proof text UNIQUE NOT NULL, claimed boolean NOT NULL DEFAULT false,
+  expires_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS computer_delegations_session ON computer_delegations(session_digest, link_id);
 -- Keys of AI providers that people brought along, encrypted with LUKAS_CLOUD_SECRET (keys.ts).
 CREATE TABLE IF NOT EXISTS home_mailboxes (
   account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -302,7 +312,7 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
-  for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
+  for (const table of ["nonces", "codes", "tickets", "computer_delegations", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.
   await db.query("DELETE FROM devices WHERE seen_at<now()-interval '90 days'");
   await db.query("UPDATE devices SET follow_id=NULL WHERE follow_since<now()-interval '1 hour'");

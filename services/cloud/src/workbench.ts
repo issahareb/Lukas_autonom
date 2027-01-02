@@ -33,7 +33,8 @@ export class WorkspaceError extends Declined {
 /** Same account disk, isolated environment and budget as computer_run. No model,
  * account selector, command line, URL, directory or caller-supplied environment. */
 export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Computers | undefined,
-  account: string, body: Record<string, unknown> | undefined, cancel: AbortController) {
+  account: string, body: Record<string, unknown> | undefined, cancel: AbortController,
+  stillAuthorized?: () => Promise<boolean>) {
   if (!config.ide || !machines) throw new WorkspaceError(403, "unavailable", "Cloud computer unavailable");
   const { kind, requestID } = body ?? {};
   const file = kind === "read" || kind === "save";
@@ -73,10 +74,11 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
   const watch = setInterval(async () => {
     try {
       const row = await pool.query("SELECT 1 FROM ide_runs WHERE account_id=$1 AND request_id=$2 AND NOT cancelled AND until_at>now()", [account, requestID]);
-      if (!row.rowCount) cancel.abort();
+      if (!row.rowCount || (stillAuthorized && !await stillAuthorized())) cancel.abort();
     } catch { cancel.abort(); }
   }, 1000);
   try {
+    if (stillAuthorized && !await stillAuthorized()) throw new Halted("Access ended");
     reservation = await hold(pool, account, config.grants, config.freeDailyUsd, {
       onComputerLimit: reason => { limit = reason; },
       attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
@@ -100,7 +102,7 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
         `UPDATE ide_runs r SET executing=true FROM accounts a
           WHERE r.account_id=$1 AND r.request_id=$2 AND a.id=r.account_id AND a.stopped_at IS NULL
           AND a.guest_left IS NULL AND NOT r.cancelled AND NOT r.executing AND r.until_at>now()`, [account,requestID]);
-      if (!started.rowCount) throw new Halted("Stopped");
+      if (!started.rowCount || (stillAuthorized && !await stillAuthorized())) throw new Halted("Stopped");
       signal.throwIfAborted();
       dispatched = true;
     });

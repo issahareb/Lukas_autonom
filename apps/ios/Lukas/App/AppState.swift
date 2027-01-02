@@ -419,6 +419,7 @@ final class AppState {
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         AnswerReader.shared.stop()
         if self.service != nil { homeWeather.setVisible(false); homeWeather.setEnabled(false) }
+        workspaces.setControl(false)
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
@@ -452,6 +453,24 @@ final class AppState {
     private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
         if choosesModel { model.choice = choice }
+        if !isHosted && !service.isDemo {
+            model.computerGrant = { [weak self, weak service] in
+                guard let self, let link = self.workspaces.controlLink else { return nil }
+                return { [weak self, weak service] conversation, turn in
+                    guard let self, let service, self.service === service, !self.isLocked, !self.isSignedOut,
+                          !self.isHosted, self.address?.isEncrypted == true,
+                          case .linked(let id) = self.workspaces.target, self.workspaces.controlLink == link,
+                          let client = self.workspaces.connection else { throw LukasError.unauthorized }
+                    let ticket = try await client.computerTicket(link: link, turn: turn, conversation: conversation, expected: id)
+                    guard self.service === service, self.workspaces.connection === client,
+                          self.workspaces.controlLink == link, !self.isLocked, !self.isSignedOut else {
+                        try? await client.revokeComputer(link: link)
+                        throw LukasError.unauthorized
+                    }
+                    return ticket
+                }
+            }
+        }
         if !service.isDemo {
             model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
         }
@@ -475,6 +494,7 @@ final class AppState {
         chat?.close()
         diagnostics.enable(false)
         reviewCadence.resetSession()
+        workspaces.setControl(false)
         workbench = Workbench()
         workspaces = ComputerWorkspaces()
         _ = Keychain.clearComputers()
@@ -771,6 +791,18 @@ final class ComputerWorkspaces {
     enum Target: Hashable { case primary, local(UUID), linked(UUID) }
     private(set) var target: Target = .primary
     private(set) var connection: LukasCloud?
+    private(set) var controlLink: UUID?
+
+    func setControl(_ enabled: Bool) {
+        if enabled {
+            guard case .linked(let id) = target, connection != nil, verified?.id == id,
+                  controlLink == nil else { return }
+            controlLink = UUID()
+        } else if let link = controlLink {
+            controlLink = nil
+            if let client = connection { Task { try? await client.revokeComputer(link: link) } }
+        }
+    }
     var verified: LukasCloud.Account?
     struct Local: Identifiable {
         let id = UUID()
@@ -800,6 +832,7 @@ final class ComputerWorkspaces {
                   item.host == host.url.absoluteString else { return }
             client = LukasCloud(address: host, token: item.token, language: AppLanguage.code)
         }
+        setControl(false)
         if next != .primary, drafts[next] == nil { drafts[next] = Workbench() }
         verified = nil
         connection = client

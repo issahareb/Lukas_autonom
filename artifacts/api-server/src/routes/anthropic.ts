@@ -23,7 +23,8 @@ import { BrowserProgress, ModelSteps } from "../../../../lib/lukas-core/src/mode
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
-import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, SHARED_TOOLS, compactLoadedMatch } from "../lib/tool-selection";
+import { isAnswerDraft } from "../lib/task-requirements";
+import { isToolFreeTask, inputOnlyDraft, accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools, SHARED_TOOLS, compactLoadedMatch } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
 import { Router } from "express";
 import type OpenAI from "openai";
@@ -31,7 +32,9 @@ import { db } from "@workspace/db";
 import { conversations, messages, attachments as attachmentsTable } from "@workspace/db";
 import { eq, asc, and, isNull, inArray } from "drizzle-orm";
 import { ResearchSources, researchMode, researchGuidance } from "../lib/research-sources";
-import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
+import { allLukasTools, executeLukasTool, withPolicyHint } from "../lib/lukas-tools";
+import { connectComputer, computerTool, localComputerTools, type PersonalComputer } from "../lib/cloud-computer";
+import { autoStartBlocked as computerHalted } from "../lib/emergency-stop-state";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { takeImages, invalidateOldImages } from "../lib/image-storage";
 import { withImageOmission, onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
@@ -232,7 +235,7 @@ async function buildAttachmentParts(
 // The old /anthropic path remains composed of compatibility grounds. Internally, it is
 // provider-dependent. Special model outputs are NOT streamed directly to the UI; only the uniform
 // Lukas output layer is visible.
-router.post("/anthropic/conversations/:id/messages", async (req, res) => withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
+router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/:id/computer-messages"], async (req, res) => withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
   const activity = new ModelActivity();
   return activity.run(async () => {
   const turnStartedAt = Date.now();
@@ -247,6 +250,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let releaseTurn: (() => void) | undefined;
+  let computer: PersonalComputer | undefined;
   let closeAdditions: (() => void) | undefined;
   let runningId: number | null = null;
   let releaseReview: (() => void) | null = null;
@@ -377,6 +381,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         return void res.status(429).json({error:"Video analysis is disabled by the request limit."});
       }
     }
+    // A dedicated endpoint prevents an older server from silently using a different machine.
+    const wantsComputer = /\/computer-messages\/?$/i.test(req.path);
+    if (wantsComputer || req.headers["x-lukas-computer"] !== undefined) {
+      if (!wantsComputer || !turnKey || !process.env.LUKAS_API_TOKEN?.trim() || process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ||
+          req.body.fallstudie || !withPolicyHint([computerTool]).length || computerHalted())
+        return void res.status(403).json({error:"Cloud computer unavailable"});
+      try {
+        computer = await connectComputer(req.headers["x-lukas-computer"], turnKey, convId);
+      } catch {
+        return void res.status(403).json({error:"Cloud computer authorization failed"});
+      } finally { delete req.headers["x-lukas-computer"]; }
+    }
     let mediaInterrupted = false;
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
@@ -471,10 +487,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     const sources = privateTurn ? new ResearchSources() : null;
     const preview = new ReplyPreview(privateTurn && req.headers["x-lukas-reply-preview"] === "1");
     let proposedReply: string | undefined;
+    const offerComputer = !!computer && !guided && !inputOnlyDraft(routingTask) && !isToolFreeTask(routingTask)
+      && !isAnswerDraft(routingTask) && !parseSmsStatusQuestion(routingTask);
     const basePrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
       routingTask, conversationId: convId, figures: req.body.grafiken === true,
     }) + workProgressContext()
-      + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "");
+      + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "")
+      + (offerComputer ? "\nThe user selected a cloud workspace for this turn. Only cloud_computer targets it. Use status for availability without starting Linux. Never substitute host, other sandbox or agent execution. Verify results. Do not retry unknown outcomes." : "");
 
     // Only the chat model proposes a follow-up. The voice pass must never generate metadata.
     const systemPrompt = basePrompt + (preview.enabled ? replyPreviewInstruction : "");
@@ -685,7 +704,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     const failedAttempts = new FailedAttempts();
     let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided, interactive: true });
     // Allowed on the card in this chat: run exactly that action first, then let the model go on.
-    const approved = await approvedCall(req.body.freigabe, convId);
+    let approved = await approvedCall(req.body.freigabe, convId);
+    if (approved?.tool === "cloud_computer") {
+      const { destination, ...input } = approved.input;
+      approved = computer && destination === computer.target ? { ...approved, input } : null;
+    }
+    if (computer) {
+      for (const name of localComputerTools) blockedTools.add(name);
+      offeredTools = [...offeredTools.filter(t => t.type !== "function" || !localComputerTools.has(t.function.name)),
+        ...(offerComputer ? withPolicyHint([computerTool]) : [])];
+    }
     if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);
     /** The task sets the profile. A model chosen by hand replaces only the model. */
     const routeInput = (iteration: number, stuck = false): RouteInput => ({
@@ -947,6 +975,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
           const film = observedName === "motion_video";
           const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
+            computer, computerCall: toolCall.id,
+            computerCurrent: async () => !stopTools() && !correctionPending(convId) &&
+              await latestInput(convId,current.id,current.text) && !computerHalted() && !stopTools() && !correctionPending(convId),
             signal,
             motionVideo: (order, stop) => motionVideoTool(order, {
               conversationId: convId, language, signal: stop,
@@ -967,7 +998,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
             ownerCallGrant: current.added ? undefined : ownerCallGrant,
             phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
-          const staged = film || (isolated && toolCall.name === "mcp_call")
+          const staged = film || toolCall.name === "cloud_computer" || (isolated && toolCall.name === "mcp_call")
             ? await withChatCancellation(convId,run,loop.remainingMs())
             : await run();
           if (film) send({ videoProgress: "" });
@@ -980,13 +1011,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Remember output — see lib/learning.ts. No model call, no interpretation, just what
           // happened.
-          if(staged===toolResult) void recordExperience({
+          if(staged===toolResult && toolCall.name !== "cloud_computer") void recordExperience({
             werkzeug: toolCall.name,
             eingabe: input,
             ergebnis: toolResult,
             conversationId: convId,
           });
-          void feelTool({
+          if (toolCall.name !== "cloud_computer") void feelTool({
             werkzeug: toolCall.name,
             eingabe: input,
             gelungen: !isFailure(toolResult),
@@ -1301,6 +1332,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.
+    if (computer) void computer.close();
     releaseTurn?.();
     closeAdditions?.();
     if (runningId !== null) runningTurns.delete(runningId);
