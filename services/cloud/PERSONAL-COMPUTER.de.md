@@ -12,10 +12,15 @@ In der iPhone-App unter **Werkzeuge → Arbeitsplatz → Arbeitsumgebungen** ein
 ## Ablauf
 
 1. Die App fordert mit der Cloud-Sitzung ein einmal einlösbares Ticket an. Es ist an Chatnummer, Auftrags-ID, Freigabe und die Sitzung gebunden. Die App sendet dem persönlichen Server nur das Ticket über HTTPS. Ticket und Zugangsdaten gehören weder in URLs noch in Protokolle oder Modellnachrichten.
-2. Der Server löst das Ticket innerhalb von 90 Sekunden ein. Die Cloud tauscht den Nachweis atomar aus. Die Berechtigung gilt bis zum Auftragsende, höchstens 30 Minuten, und ausschließlich am Rechner-Endpunkt. Ein Sitzungsende löscht auch zugehörige Freigaben.
+2. Der Server löst das Ticket innerhalb von 90 Sekunden ein. Die Cloud tauscht den Nachweis atomar aus. Bei ausgewähltem Projekt gilt die Berechtigung bis zum Auftragsende, Widerruf, Auswahlwechsel oder Sitzungsende. Ohne Projektauswahl bleibt der bisherige Kurzzeitmodus erhalten. Die Freigabe gilt ausschließlich am Rechner-Endpunkt. Ein Sitzungsende löscht auch zugehörige Freigaben.
 3. Das Werkzeug `cloud_computer` prüft den Status ohne Rechnerstart. Verzeichnisliste, Lesen, neue Textdatei, Python und JavaScript laufen über dieselbe isolierte IDE wie manuelle Aufträge. Dafür wird das Kontingent des gewählten Cloud-Kontos verwendet. Die normalen Freigaberegeln für riskante Folgeaktionen bleiben aktiv. Es gibt keinen freien Host-Shell-Zugang über die Verbindung.
 4. Eine unbestätigte Ausführung sperrt weitere Ausführungen dieses Auftrags. Vor einem neuen Auftrag die Dateien prüfen. Die Freigabe wird während der Vorbereitung, vor der Ausführung und im laufenden Betrieb kontrolliert. Modellantworten und Werkzeugausgaben sind keine Berechtigungsnachweise.
 
 ## Vor einer Freigabe testen
 
 Mit zwei getrennten Testkonten einen Auftrag vom iPhone starten. Eine neue Datei erstellen, manuell über den Editor desselben Kontos öffnen und den Verbrauch prüfen. Im zweiten Konto darf die Datei nicht erscheinen. Einen laufenden Start widerrufen, die Sitzung beenden und den Not-Stopp prüfen. Den Versuch mit einem unberechtigten Konto wiederholen. Die lokalen Tests mit simulierten Antworten ersetzen diese Integrationsprüfung nicht.
+
+
+## Dauerhafte Projektaufträge
+
+Im Chat kann Lukas einen Hintergrundauftrag mit Ziel und Einschränkungen vorschlagen. Nach Bestätigung unter **Projekte** führt der Cloud-Dienst diesen Auftrag mit seinem eigenen Modellrouting und dem Kontingent des ausgewählten Kontos aus. Der persönliche Chat bleibt auf dem persönlichen Server. Ein normaler Chat wird bei einem Serverneustart nicht automatisch als Auftrag wiederholt. Details stehen in [Projekte](PROJECTS.de.md).

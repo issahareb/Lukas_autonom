@@ -79,11 +79,45 @@ CREATE TABLE IF NOT EXISTS project_runs (
   kind text NOT NULL, phase text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
   output text NOT NULL DEFAULT '', input text NOT NULL DEFAULT '', code int, proposal jsonb, turn_id uuid, truncated boolean NOT NULL DEFAULT false,
   PRIMARY KEY(account_id,id));
+ALTER TABLE project_runs ADD COLUMN IF NOT EXISTS heartbeat timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS selection uuid, ADD COLUMN IF NOT EXISTS owner_session text,
+  ADD COLUMN IF NOT EXISTS task uuid, ADD COLUMN IF NOT EXISTS holder uuid,
+  ADD COLUMN IF NOT EXISTS machine text, ADD COLUMN IF NOT EXISTS shell text,
+  ADD COLUMN IF NOT EXISTS work_lease uuid, ADD COLUMN IF NOT EXISTS bill bigint,
+  ADD COLUMN IF NOT EXISTS exhausted boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS units bigint NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS lane text;
+CREATE INDEX IF NOT EXISTS project_recover ON project_runs(heartbeat) WHERE phase='active';
+CREATE TABLE IF NOT EXISTS project_tasks (
+  id uuid PRIMARY KEY,account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  project text NOT NULL,lane text NOT NULL, instruction text NOT NULL,
+  session_digest text REFERENCES sessions(digest) ON DELETE SET NULL,
+  selection uuid NOT NULL, state text NOT NULL DEFAULT 'queued', checkpoint text NOT NULL DEFAULT '',
+  result text NOT NULL DEFAULT '', pending jsonb, last_id uuid, step integer NOT NULL DEFAULT 0,
+  worker uuid, claim_until timestamptz, next_at timestamptz NOT NULL DEFAULT now(),
+  created timestamptz NOT NULL DEFAULT now(), changed timestamptz NOT NULL DEFAULT now(),
+  computer_units bigint NOT NULL DEFAULT 0,model_units bigint NOT NULL DEFAULT 0, last_model text,
+  UNIQUE(account_id,id));
+CREATE INDEX IF NOT EXISTS project_tasks_due ON project_tasks(next_at,state);
+CREATE TABLE IF NOT EXISTS project_events (
+  account_id uuid NOT NULL,task uuid NOT NULL,step int NOT NULL, fingerprint text NOT NULL, detail text NOT NULL,
+  created timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(task,step),
+  FOREIGN KEY(account_id,task) REFERENCES project_tasks(account_id,id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS project_settings (
+  account_id uuid NOT NULL, project text NOT NULL, hosts text[] NOT NULL DEFAULT '{}',
+  setup text NOT NULL DEFAULT '', PRIMARY KEY(account_id,project),
+  FOREIGN KEY(account_id,project) REFERENCES computer_projects(account_id,name) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS project_github (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+  sealed text,pending text,code text,until_at timestamptz,poll_after timestamptz);
+CREATE TABLE IF NOT EXISTS project_backups (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, id uuid PRIMARY KEY,
+  name text NOT NULL, origin jsonb, created timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS project_history ON project_runs(account_id,created DESC);
 CREATE TABLE IF NOT EXISTS ide_runs (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
   until_at timestamptz NOT NULL DEFAULT now()+interval '3 minutes', cancelled boolean NOT NULL DEFAULT false,
   PRIMARY KEY(account_id,request_id));
+ALTER TABLE ide_runs ADD COLUMN IF NOT EXISTS lane text;
 ALTER TABLE ide_runs ADD COLUMN IF NOT EXISTS executing boolean NOT NULL DEFAULT false;
 -- Phones that want notifications (push.ts). follow_id: the conversation whose answer somebody waits for with a closed app.
 CREATE TABLE IF NOT EXISTS devices (
@@ -322,7 +356,7 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
-  await db.query("DELETE FROM project_runs WHERE created<now()-interval '24 hours'");
+  await db.query("DELETE FROM project_runs r WHERE heartbeat<now()-interval '30 days' AND phase IN ('failed','done','unknown') AND NOT EXISTS (SELECT FROM project_tasks t WHERE t.last_id=r.id AND t.state NOT IN ('done','stopped'))");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "computer_delegations", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.

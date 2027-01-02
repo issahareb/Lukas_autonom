@@ -35,6 +35,46 @@ def read(p):
     if not p.is_file() or p.stat().st_size>262144: sys.exit('Expected a regular file up to 256 KiB')
     return p.read_bytes()
 def sha(b): return hashlib.sha256(b).hexdigest()
+if action=='worktree':
+    src=projects/sys.argv[4]
+    if src.is_symlink() or not src.is_dir() or folder.exists() or folder.is_symlink(): sys.exit('Unsafe workspace')
+    # A standalone working copy also survives removal of the source project.
+    # Overlay the current working tree via a disposable index, never stashing the user's edits.
+    with tempfile.TemporaryDirectory() as temp:
+        env=dict(os.environ,GIT_INDEX_FILE=str(Path(temp)/'index'))
+        git('-C',str(src),'read-tree','HEAD',env=env)
+        git('-C',str(src),'add','-A','--','.',':(exclude)node_modules',env=env)
+        patch=git('-C',str(src),'diff','--cached','--binary','--no-ext-diff','--no-textconv','HEAD',env=env)
+        git('clone','-q','--no-hardlinks','--no-checkout','--',str(src),str(folder))
+        os.chdir(folder)
+        git('remote','remove','origin')
+        git('checkout','-qb','lukas/'+project,'HEAD')
+        if patch: git('apply','--binary','-',input=patch)
+    print(project)
+    sys.exit(0)
+if action=='unarchive':
+    import tarfile,io
+    if folder.exists() or folder.is_symlink(): sys.exit('Choose another name')
+    tmp=Path(tempfile.mkdtemp(dir=projects))
+    try:
+        with tarfile.open(fileobj=sys.stdin.buffer,mode='r|gz') as archive:
+            size=0
+            for member in archive:
+                size+=member.size
+                if size>256*1024*1024 or not member.isfile() or Path(member.name).is_absolute() or any(x in ('.git','..') for x in Path(member.name).parts): sys.exit('Unsafe archive')
+                dest=tmp/member.name
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                with open(dest,'xb') as f: shutil.copyfileobj(archive.extractfile(member),f)
+                dest.chmod(0o755 if member.mode&0o111 else 0o644)
+        os.chdir(tmp)
+        git('init','-q')
+        git('add','-A')
+        git('-c','user.name=Lukas','-c','user.email=workspace@localhost','commit','--allow-empty','-qm','Recovered project')
+        tmp.rename(folder)
+    finally:
+        if tmp.exists(): shutil.rmtree(tmp)
+    print(project)
+    sys.exit(0)
 if action=='checkout':
     if folder.exists() or folder.is_symlink(): sys.exit('Choose a new project for checkout')
     tmp=Path(tempfile.mkdtemp(dir=projects))
@@ -69,9 +109,53 @@ if action=='create':
 if folder.is_symlink() or not folder.is_dir(): sys.exit('Create or import the project first')
 os.chdir(folder)
 prefix='/opt/lukas/project-'+project
+if action=='terminal' or action=='interactive':
+    for tool,file in [('node','.nvmrc'),('python','.python-version')]:
+        if Path(file).is_file():
+            version=read(relative(file)).decode().strip().lstrip('v')
+            if version and all(n.isdigit() for n in version.split('.')):
+                binpath=Path('/opt/lukas/runtimes')/tool/version/'bin'
+                if binpath.is_dir(): os.environ['PATH']=str(binpath)+':'+os.environ['PATH']
 for key,entry in [('PATH',prefix+'/node_modules/.bin:'+prefix+'/py/bin'),('NODE_PATH',prefix+'/node_modules'),('PYTHONPATH',prefix+'/py')]:
     os.environ[key]=entry+':'+os.environ.get(key,'')
-if action=='snapshots':
+if action=='archive':
+    import tarfile,io
+    data=io.BytesIO()
+    size=0
+    with tarfile.open(fileobj=data,mode='w:gz') as archive:
+        for path in sorted(folder.rglob('*')):
+            rel=path.relative_to(folder)
+            if '.git' in rel.parts or 'node_modules' in rel.parts: continue
+            if path.is_symlink(): sys.exit('Symlink outside dependencies. Back up manually')
+            if path.is_dir(): continue
+            size+=path.stat().st_size
+            if size>256*1024*1024 or not path.is_file(): sys.exit('Unsupported archive')
+            archive.add(path,arcname=str(rel),recursive=False)
+    if len(data.getvalue())>16*1024*1024: sys.exit('Archive exceeds 16 MiB')
+    print(base64.b64encode(data.getvalue()).decode())
+elif action=='preview':
+    import http.server,threading,urllib.parse
+    name=sys.argv[4]
+    if not relative(name).is_file() or not name.lower().endswith(('.html','.htm')): sys.exit('Choose local HTML')
+    chrome=shutil.which('chromium') or shutil.which('chromium-browser')
+    if not chrome: sys.exit('Install chromium first')
+    class Static(http.server.SimpleHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def list_directory(self,path): self.send_error(403)
+        def translate_path(self,path):
+            item=Path(super().translate_path(path)).resolve()
+            if folder not in item.parents or '.git' in item.parts: return '/dev/null'
+            return str(item)
+    with http.server.ThreadingHTTPServer(('127.0.0.1',0),Static) as server,tempfile.TemporaryDirectory() as temp:
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        png=Path(temp)/'render.png'
+        address='http://127.0.0.1:'+str(server.server_port)+'/'+urllib.parse.quote(name)
+        opts=[chrome,'--headless','--disable-background-networking','--disable-dev-shm-usage','--user-data-dir='+temp,'--window-size=1280,900']
+        res=sp.run(opts+['--screenshot='+str(png),address],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+        if res.returncode or not png.is_file(): sys.exit('Browser unavailable. Check sandbox support')
+        dom=sp.check_output(opts+['--dump-dom',address],stderr=sp.DEVNULL).decode(errors='replace')[:8000]
+        print(json.dumps(dict(dom=dom,png=base64.b64encode(png.read_bytes()).decode())))
+elif action=='snapshots':
     print('\n'.join(p.name for p in sorted(history.iterdir(),key=lambda f:f.lstat().st_ctime_ns,reverse=True) if len(p.name)==36))
 elif action=='snapshot':
     backup()

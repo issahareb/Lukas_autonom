@@ -35,6 +35,15 @@ export function unpack(bytes:Buffer, commit:string) {
 }
 
 export type Origin = { repo:string; base:string; commit:string };
+export function selectedFiles(raw:string,selection:string){
+  if(!selection)return raw;
+  const paths=JSON.parse(selection),files=JSON.parse(raw);
+  if(!Array.isArray(paths)||!Array.isArray(files)||!paths.length||paths.length>100||paths.some(p=>typeof p!=="string")||new Set(paths).size!==paths.length)throw Error("Check file selection");
+  const matches=files.filter(f=>paths.includes(f.path));
+  if(matches.length!==paths.length)throw Error("Changes no longer match");
+  return JSON.stringify(matches);
+}
+
 export function review(origin:Origin, branch:string, raw:string) {
   if (!validRepo(origin.repo) || !validRef(origin.base) || !oid(origin.commit) ||
       !validRef(branch) || !branch.startsWith("lukas/") || branch===origin.base) throw Error("Invalid destination");

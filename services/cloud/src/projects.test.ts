@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { projectName, projectProgram } from "./project-program";
-import { github, review, shallowRequest, unpack, validRef, validRepo } from "./project-git";
+import { decision, signature, stalled, projectPrompt } from "./project-agent";
+import { github, selectedFiles, review, shallowRequest, unpack, validRef, validRepo } from "./project-git";
 
 function fixture(t:import("node:test").TestContext) {
   const cwd=mkdtempSync(join(tmpdir(),"lukas-project-"));
@@ -125,4 +126,46 @@ test("interactive Bash receives input and returns output via a local pseudo-term
   const {ok}=fixture(t);
   ok("create");
   assert.match(ok("interactive","echo $((10 + 32))\nexit\n"),/42/);
+});
+
+test("parallel working copies include local changes and never alter the source index",t=>{
+  const {ok,run}=fixture(t);
+  ok("create");
+  ok("terminal","echo hello > tracked; git add tracked; git commit -qm base; echo changed > tracked; echo 'new' > new.txt");
+  for(const name of ["task-a","task-b"])ok("worktree","",["demo"],name);
+  assert.equal(ok("terminal","cat tracked new.txt; echo edited > tracked",[],"task-a"),"changed\nnew");
+  assert.equal(ok("terminal","cat tracked",[],"task-b"),"changed");
+  assert.equal(ok("terminal","cat tracked; git diff --cached --name-only"),"changed");
+  assert.notEqual(run("worktree","",["demo"],"task-a").status,0);
+});
+test("independent archive restores project sources into a fresh Git repo without overwrites",t=>{
+  const {ok,run}=fixture(t);
+  ok("create");
+  ok("terminal","mkdir -p src node_modules; echo hello > src/one; echo module > node_modules/pkg");
+  const data=Buffer.from(ok("archive"),"base64");
+  assert.notEqual(run("unarchive",data).status,0);
+  ok("unarchive",data,[],"recovered");
+  assert.equal(ok("terminal","cat src/one; test ! -f node_modules/pkg; git status --short",[],"recovered"),"hello");
+  assert.notEqual(run("unarchive",Buffer.from("invalid"),[],"bad").status,0);
+  assert.notEqual(run("preview","",["../other.html"]).status,0);
+});
+test("publish confirmation binds the selected files, including removals",()=>{
+  const raw=JSON.stringify([{path:"x",mode:"100644",content:"hello"},{path:"y",remove:true}]);
+  const origin={repo:"a/b",base:"main",commit:"b".repeat(40)};
+  const subset=selectedFiles(raw,'["y"]');
+  assert.equal(review(origin,"lukas/fix",subset).tree.length,1);
+  assert.notEqual(review(origin,"lukas/fix",subset).hash,review(origin,"lukas/fix",raw).hash);
+  for(const paths of ['["z"]','["x","x"]','[]'])assert.throws(()=>selectedFiles(raw,paths));
+});
+test("autonomy accepts only project actions, keeps bounded evidence and stops repeated commands",()=>{
+  const op=decision('{"kind":"terminal","source":"npm test","checkpoint":"test"}');
+  const hash=signature(op);
+  assert.ok(stalled([hash,"other",hash],hash));
+  assert.ok(!stalled([hash],hash));
+  assert.equal(signature({...op,checkpoint:"new"}),hash);
+  for(const invalid of [{...op,kind:"publish"},{...op,kind:"worktree"},{...op,approved:true},{...op,source:""}])
+    assert.throws(()=>decision(JSON.stringify(invalid)));
+  const context=projectPrompt("goal","state",Array(500).fill("evidence"),Array(600).fill("note"));
+  assert.equal(JSON.parse(context[1]!.content).recent.length,6);
+  assert.equal(JSON.parse(context[1]!.content).previousProjectNotes.length,3);
 });

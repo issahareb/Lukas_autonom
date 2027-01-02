@@ -913,8 +913,31 @@ extension LukasCloud {
             public let proposal: Approval?
             public var running: Bool { ["waiting", "authorized", "active", "stopping"].contains(phase) }
         }
+        public struct Work: Decodable, Sendable, Identifiable {
+            public let id: UUID
+            public let project, lane, state, instruction, result, checkpoint: String
+            public let step: Int
+            public let micros, modelMicros: Double
+            public let lastModel: String?
+        }
+        public struct Settings: Decodable, Sendable {
+            public let project, setup: String
+            public let hosts: [String]
+        }
+        public struct Backup: Decodable, Sendable, Identifiable {
+            public let id: UUID
+            public let name: String
+        }
+        public struct Git: Decodable, Sendable {
+            public let linked: Bool
+            public let code: String?
+        }
+        public let git: Git?
         public let projects: [Project]
         public let runs: [Run]
+        public let tasks: [Work]?
+        public let backups: [Backup]?
+        public let settings: [Settings]?
     }
 
     private var projectsPath: String { "/cloud/computer/projects" }
@@ -932,6 +955,7 @@ extension LukasCloud {
     public func projectControl(_ action: String, id: UUID? = nil, value: String = "") async throws {
         guard address.isEncrypted else { throw LukasError.notLukas }
         var body = ["action": action, "value": value]
+        if action == "task" { body["requestID"] = UUID().uuidString.lowercased() }
         if let id { body["id"] = id.uuidString.lowercased() }
         _ = try await line.call("POST", projectsPath + "/control", body: body)
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct WorkbenchView: View {
@@ -599,6 +600,11 @@ private struct ProjectConsole: View {
     @State private var focused: UUID?
     @State private var output = ""
     @State private var message = ""
+    @State private var objective = ""
+    @State private var replies: [UUID: String] = [:]
+    @State private var hosts = ""
+    @State private var startup = ""
+    @State private var omitted = Set<String>()
     @State private var reviewBranch = ""
     @State private var loaded: UUID?
     @State private var downloadPath = ""
@@ -620,7 +626,7 @@ private struct ProjectConsole: View {
     }
     private var busy: Bool { submitting != nil || board?.runs.contains(where: { $0.running }) == true }
     private func request(_ kind: String, name: String = "", source: String = "", sha: String = "") {
-        let project = ["checkout", "create"].contains(kind) ? projectName : (active?.name ?? "")
+        let project = ["checkout", "create", "unarchive"].contains(kind) ? projectName : (active?.name ?? "")
         guard valid, !busy, !project.isEmpty else { return }
         pending = Submission(kind: kind, project: project, name: name, source: source, sha: sha, selection: active?.selection)
     }
@@ -632,7 +638,7 @@ private struct ProjectConsole: View {
         message = ""
         output = ""
         let key = ["checkout", "publish"].contains(job.kind) ? token : ""
-        if job.kind == "review" { reviewBranch = job.name }
+        if job.kind == "review" { reviewBranch = job.name; omitted.removeAll() }
         if !key.isEmpty { token = "" }
         Task {
             do {
@@ -670,6 +676,11 @@ private struct ProjectConsole: View {
                 filename = ""
                 command = ""
                 reviewBranch = ""
+                objective = ""
+                replies = [:]
+                let prefs = state.settings?.first { $0.project == next?.name }
+                startup = prefs?.setup ?? ""
+                hosts = prefs?.hosts.joined(separator: ", ") ?? ""
                 token = ""
                 focused = nil
             }
@@ -723,6 +734,7 @@ private struct ProjectConsole: View {
                            "Die Auswahl gilt für dieses Konto. Projekte teilen sich die Festplatte. Ein Wechsel beendet laufende Chatfreigaben."))
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                assignments
                 if active != nil {
                     terminal
                     files
@@ -756,8 +768,91 @@ private struct ProjectConsole: View {
         }
     }
 
+    private var assignments: some View {
+        Section(t("Autonomous tasks", "Autonome Aufträge")) {
+            if let id = active?.selection {
+                TextField(t("Goal and restrictions", "Ziel und Einschränkungen"), text: $objective, axis: .vertical)
+                    .lineLimit(2...8)
+                Text(t("Runs on your cloud computer while the app is closed and uses your allowance. Offline commands can change any project on this account.",
+                       "Läuft bei geschlossener App auf deinem Cloud-Rechner und verbraucht Kontingent. Offline-Befehle können alle Projekte dieses Kontos ändern."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(t("Start in working copy", "In Arbeitskopie starten")) {
+                    control("task", id, value: objective)
+                    objective = ""
+                }.disabled(objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                DisclosureGroup(t("Project environment", "Projektumgebung")) {
+                    TextField(t("Allowed download hosts, comma-separated", "Erlaubte Download-Domains, mit Komma trennen"), text: $hosts)
+                    Text(t("Empty allows any approved public HTTPS download. Each download requires confirmation.",
+                           "Leer erlaubt jeden bestätigten öffentlichen HTTPS-Download. Jeder Download erfordert eine Freigabe.")).font(.caption)
+                    TextField(t("Offline setup for new working copies", "Offline-Setup für neue Arbeitskopien"), text: $startup, axis: .vertical)
+                        .font(.body.monospaced())
+                    Button(t("Save environment", "Umgebung speichern")) { control("settings", id, value: hosts + "\n" + startup) }
+                }
+            }
+            ForEach(board?.tasks ?? []) { work in
+                DisclosureGroup {
+                    taskDetails(work)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: work.instruction).lineLimit(2)
+                        Text(verbatim: work.project + " · " + work.state).font(.caption)
+                    }
+                }
+            }
+        }
+    }
+
+    private func answer(_ id: UUID) -> Binding<String> {
+        Binding(get: { replies[id] ?? "" }, set: { replies[id] = $0 })
+    }
+
+    @ViewBuilder private func taskDetails(_ work: Board.Work) -> some View {
+        Text(verbatim: work.checkpoint)
+        Text(verbatim: work.result).textSelection(.enabled)
+        Text(t("Computer usage", "Rechnerverbrauch") + String(format: " · $%.6f", work.micros / 1_000_000)).font(.caption)
+        Text(t("Model usage", "Modellverbrauch") + String(format: " · $%.6f", work.modelMicros / 1_000_000)).font(.caption)
+        if let model = work.lastModel { Text(verbatim: model).font(.caption.monospaced()) }
+        if work.project == active?.name {
+            if work.state == "approval" {
+                Text(t("Approval uses this cloud account. A task may edit files and spend your allowance.", "Freigabe für dieses Cloud-Konto. Ein Auftrag kann Dateien ändern und Kontingent verbrauchen.")).font(.caption)
+                Button(t("Allow once", "Einmal erlauben")) { control("acceptTask", work.id, value: work.result) }
+            }
+            if ["queued", "executing"].contains(work.state) {
+                TextField(t("Instructions for the next step", "Hinweis für den nächsten Schritt"), text: answer(work.id), axis: .vertical)
+                Button(t("Send update", "Hinweis senden")) {
+                    control("steerTask", work.id, value: replies[work.id] ?? "")
+                    replies[work.id] = ""
+                }.disabled((replies[work.id] ?? "").isEmpty)
+            }
+            if ["blocked", "budget"].contains(work.state) {
+                TextField(t("Additional instructions", "Ergänzende Hinweise"), text: answer(work.id), axis: .vertical)
+                Button(t("Resume after checking", "Nach Prüfung fortsetzen")) {
+                    control("resumeTask", work.id, value: replies[work.id] ?? "")
+                    replies[work.id] = ""
+                }
+            }
+        }
+        if ["done", "stopped", "blocked"].contains(work.state),
+           board?.projects.contains(where: { $0.name == work.lane }) == true {
+            Button(t("Open working copy", "Arbeitskopie öffnen")) { control("select", value: work.lane) }.disabled(busy)
+        }
+        if !["done", "stopped"].contains(work.state) {
+            Button(t("Stop task", "Auftrag stoppen"), role: .destructive) { control("haltTask", work.id) }
+        }
+    }
+
+    private struct Render: Decodable { let png, dom: String }
     private var terminal: some View {
         Section("Terminal") {
+            Button(t("Render local HTML", "Lokale HTML-Vorschau")) {
+                request("preview", name: filename.isEmpty ? "index.html" : filename)
+            }.disabled(busy)
+            if run?.kind == "preview", run?.phase == "done",
+               let render = try? JSONDecoder().decode(Render.self, from: Data(output.utf8)),
+               let bytes = Data(base64Encoded: render.png), let image = UIImage(data: bytes) {
+                Image(uiImage: image).resizable().scaledToFit()
+                DisclosureGroup("DOM") { Text(verbatim: render.dom).font(.caption.monospaced()) }
+            }
             TextField(t("Bash command or setup script", "Bash-Befehl oder Setup-Skript"), text: $command, axis: .vertical)
                 .font(.body.monospaced()).lineLimit(1...8)
             Button(t("Run", "Ausführen")) { request("terminal", source: command) }.disabled(busy || command.isEmpty)
@@ -776,7 +871,7 @@ private struct ProjectConsole: View {
                 Text(verbatim: item.kind + " · " + item.project + " · " + item.phase + (item.code.map { " · Exit \($0)" } ?? ""))
                     .font(.caption)
             }
-            if !output.isEmpty {
+            if !output.isEmpty && !(run?.kind == "preview" && run?.phase == "done") {
                 ScrollView([.horizontal, .vertical]) {
                     Text(verbatim: output).font(.caption.monospaced()).textSelection(.enabled)
                 }.frame(minHeight: 140, maxHeight: 340)
@@ -837,6 +932,8 @@ private struct ProjectConsole: View {
     private var backups: some View {
         Section {
             DisclosureGroup(t("Snapshots", "Sicherungen")) {
+                Button(t("Back up sources to cloud storage", "Quellstand im Cloud-Speicher sichern")) { request("archive") }
+                Text(t("Includes local configuration. Excludes Git history and node_modules.", "Enthält lokale Konfiguration. Git-Verlauf und node_modules sind ausgenommen.")).font(.caption)
                 Button(t("Save snapshot", "Stand sichern")) { request("snapshot") }
                 Button(t("List snapshots", "Sicherungen anzeigen")) { request("snapshots") }
                 TextField("Snapshot-ID", text: $snapshot)
@@ -848,11 +945,52 @@ private struct ProjectConsole: View {
         }
     }
 
+    private struct Review: Decodable {
+        struct Entry: Decodable { let path: String }
+        let tree: [Entry]
+    }
+    @ViewBuilder private func reviewOptions(_ hash: String) -> some View {
+        if let model = try? JSONDecoder().decode(Review.self, from: Data(output.dropFirst(65).utf8)) {
+            let paths = model.tree.map(\.path)
+            let selected = paths.filter { !omitted.contains($0) }
+            let json = String(decoding: (try? JSONEncoder().encode(selected)) ?? Data(), as: UTF8.self)
+            ForEach(paths, id: \.self) { path in
+                Toggle(isOn: Binding(get: { !omitted.contains(path) }, set: { chosen in
+                    if chosen { omitted.remove(path) } else { omitted.insert(path) }
+                })) { Text(verbatim: path) }
+            }
+            if selected.count != paths.count {
+                Button(t("Review selected files", "Auswahl erneut prüfen")) {
+                    request("review", name: branch, source: json)
+                }.disabled(selected.isEmpty)
+            } else {
+                Button(t("Publish draft PR", "Entwurfs-PR veröffentlichen")) {
+                    request("publish", name: branch, source: json, sha: hash)
+                }.disabled(token.isEmpty && board?.git?.linked != true)
+            }
+        }
+    }
+
     private var github: some View {
         Section {
             DisclosureGroup(t("New project and GitHub", "Neues Projekt und GitHub")) {
                 TextField(t("New project name", "Neuer Projektname"), text: $projectName)
                 Button(t("Create empty project", "Leeres Projekt erstellen")) { request("create") }.disabled(projectName.isEmpty)
+                ForEach(board?.backups ?? []) { backup in
+                    Button(t("Restore copy", "Kopie wiederherstellen") + " · " + backup.name + " · " + String(backup.id.uuidString.prefix(8))) {
+                        request("unarchive", source: backup.id.uuidString.lowercased())
+                    }.disabled(projectName.isEmpty)
+                }
+                if let code = board?.git?.code {
+                    Text(verbatim: code).textSelection(.enabled)
+                    Link(t("Authorize on GitHub", "Auf GitHub bestätigen"), destination: URL(string: "https://github.com/login/device")!)
+                    Button(t("Finish linking", "Verbindung abschließen")) { control("finish") }
+                }
+                if board?.git?.linked == true || board?.git?.code != nil {
+                    Button(t("Disconnect GitHub", "GitHub trennen")) { control("disconnect") }
+                } else {
+                    Button(t("Connect GitHub App", "GitHub App verbinden")) { control("connect") }
+                }
                 TextField("owner/repo", text: $repo)
                 TextField("Base branch", text: $base)
                 SecureField(t("GitHub token for this action", "GitHub-Token für diese Aktion"), text: $token)
@@ -863,9 +1001,7 @@ private struct ProjectConsole: View {
                     Button(t("Review files for GitHub", "Dateien für GitHub prüfen")) { request("review", name: branch) }
                     if let item = run, item.kind == "review", item.phase == "done", item.project == active?.name,
                        reviewBranch == branch, let hash = output.split(separator: "\n").first, hash.count == 64 {
-                        Button(t("Publish draft PR", "Entwurfs-PR veröffentlichen")) {
-                            request("publish", name: branch, sha: String(hash))
-                        }.disabled(token.isEmpty)
+                        reviewOptions(String(hash))
                     }
                 }
             }.disabled(busy)
@@ -876,7 +1012,7 @@ private struct ProjectConsole: View {
     }
 
     private var activity: some View {
-        Section(t("Activity · 24 h", "Verlauf · 24 Std.")) {
+        Section(t("Recent activity · 30 days", "Letzte Aktivitäten · 30 Tage")) {
             ForEach(board?.runs ?? []) { item in
                 Button { focused = item.id; loaded = nil; output = ""; Task { await refresh() } } label: {
                     Text(verbatim: item.project + " · " + item.kind + " · " + item.phase)

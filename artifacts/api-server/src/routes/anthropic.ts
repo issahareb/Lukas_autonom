@@ -398,7 +398,8 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
     // From here he works – regardless of whether the line holds.
     runningId = convId;
     releaseTurn = beginDashboardTurn(convId, turnKey);
-    const loop = new AgentLoop();
+    const meteredProject=!!computer?.offlineGrant("terminal");
+    const loop = new AgentLoop("de",meteredProject);
     runningTurns.set(convId, Date.now());
 
     /*
@@ -771,7 +772,12 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       }
     };
     const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
+    let repeatedProjectStep="", stalledProjectSteps=0;
     while (loop.canContinue() && !stoppedValue()) {
+      if(meteredProject && (!await computer?.active() || stalledProjectSteps>=3)) {
+        interrupted=stalledProjectSteps>=3?"Kein Fortschritt. Bitte den Projektstand prüfen.":"Projekt pausiert. Bitte Zugang und Kontingent prüfen.";
+        break;
+      }
       if (req.body.freigabe != null && !approved) {
         lastRound = language === "en" ? "Approval unavailable. Check the action history before retrying."
           : "Freigabe nicht mehr verfügbar. Prüfe vor einem neuen Versuch den Aktionsverlauf.";
@@ -1081,6 +1087,11 @@ router.post(["/anthropic/conversations/:id/messages", "/anthropic/conversations/
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
       traceTurn("batch",{calls:result.toolCalls,results:toolMessages});
+      if(meteredProject) {
+        const step=JSON.stringify([result.toolCalls.map(c=>[c.name,c.arguments]),toolMessages.map(t=>t.content)]).slice(0,64000);
+        stalledProjectSteps=step===repeatedProjectStep ? stalledProjectSteps+1 : 0;
+        repeatedProjectStep=step;
+      }
       convo.push(...toolMessages);
       if (verification.session) {
         lastRound=language==="en" ? "The site requires verification. I stopped. I cannot confirm completion."

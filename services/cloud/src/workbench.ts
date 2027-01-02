@@ -68,7 +68,7 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
 // by offline() or the strict package installer, never raw model text.
 export async function runPrepared(pool:pg.Pool, config:Config, machines:Computers,
   account:string, requestID:string, cancel:AbortController,
-  job:{command:string; seconds:number; max:number; stdin?:Buffer; file?:boolean;
+  job:{continuous?:import("./machines").Continuous; lane?:string; command:string; seconds:number; max:number; stdin?:Buffer; file?:boolean;
     load?: (signal:AbortSignal)=>Promise<Buffer>; terminal?:import("./machines").TerminalIO},
   stillAuthorized?:()=>Promise<boolean>) {
   const {seconds,max,file}=job;
@@ -77,9 +77,9 @@ export async function runPrepared(pool:pg.Pool, config:Config, machines:Computer
   await inTransaction(pool, async client => {
     const allowed = await client.query("SELECT id FROM accounts WHERE id=$1 AND guest_left IS NULL AND stopped_at IS NULL FOR UPDATE", [account]);
     if (!allowed.rowCount) throw new WorkspaceError(403, "access", "Check plan or emergency stop");
-    const active = await client.query("SELECT 1 FROM ide_runs WHERE account_id=$1 AND until_at>now()", [account]);
+    const active = await client.query("SELECT 1 FROM ide_runs WHERE account_id=$1 AND until_at>now() AND ($2::text IS NULL OR lane IS NULL OR lane=$2)", [account,job.lane??null]);
     if (active.rowCount) throw new WorkspaceError(409, "busy", "Another computer request is active");
-    const fresh = await client.query("INSERT INTO ide_runs(account_id,request_id,until_at) VALUES($1,$2,now()+make_interval(secs=>$3)) ON CONFLICT DO NOTHING", [account, requestID, seconds+390]);
+    const fresh = await client.query("INSERT INTO ide_runs(account_id,request_id,until_at,lane) VALUES($1,$2,now()+make_interval(secs=>$3),$4) ON CONFLICT DO NOTHING", [account, requestID, seconds+390,job.lane??null]);
     if (!fresh.rowCount) throw new WorkspaceError(409, "duplicate", "Already submitted");
   });
   let reservation: Hold | undefined;
@@ -97,17 +97,17 @@ export async function runPrepared(pool:pg.Pool, config:Config, machines:Computer
     if (stillAuthorized && !await stillAuthorized()) throw new Halted("Access ended");
     reservation = await hold(pool, account, config.grants, config.freeDailyUsd, {
       onComputerLimit: reason => { limit = reason; },
-      attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
+      background:job.continuous?.background, attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
     });
     if (!reservation) {
       if (limit === "shared") throw new WorkspaceError(429, "shared", "Shared computer budget is temporarily unavailable");
       throw new WorkspaceError(429, "monthly", "Not enough remaining plan credit for this computer operation");
     }
-    const signal = AbortSignal.any([cancel.signal, boot.signal, AbortSignal.timeout((seconds+340)*1000)]);
+    const signal = AbortSignal.any([cancel.signal, boot.signal, ...(job.continuous?[]:[AbortSignal.timeout((seconds+340)*1000)])]);
     const stdin=job.load ? await job.load(signal) : job.stdin;
     signal.throwIfAborted();
     const ran = await machines.run(account, job.command, {
-      seconds, signal, terminal:job.terminal, most:max+1, ...(stdin?.length ? {stdin} : {}),
+      seconds, signal, continuous:job.continuous,terminal:job.terminal, most:max+1, ...(stdin?.length ? {stdin} : {}),
     },reservation.id, async () => {
       clearTimeout(startupTimer);
       signal.throwIfAborted();

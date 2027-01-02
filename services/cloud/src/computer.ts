@@ -32,7 +32,7 @@ export function offline(command: string, seconds: number): string {
   // with the command and is never part of a saved account disk.
   const scratch = process.env.LUKAS_COMPUTER_TMPFS === "on"
     ? "mount -t tmpfs -o size=256m,mode=1777,nosuid,nodev tmpfs /tmp && " : "";
-  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
+  return `${seconds>0?"timeout -k 5 "+seconds+" ":""}unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
 }
 
 const PACKAGE = {
@@ -151,6 +151,11 @@ export class Computers {
       }
       await beforeRun?.();
       order.signal?.throwIfAborted();
+      if (order.continuous && reservation) {
+        const {follow}=await import("./project-session");
+        const ran=await follow(this.pool,this.grants,account,machine,order,order.continuous,reservation,lease,command,METER);
+        return {...ran,lost:this.broken.delete(account)};
+      }
       const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
       // A timeout may truncate stderr. Read the cumulative counters without repeating the command.
       const reading = meter(ran.err) ? ran.err : await machine.run(METER, { seconds: 10 }).then(r => r.err, () => "");
@@ -165,6 +170,13 @@ export class Computers {
   }
   // A cancelled cold boot can still create an idle VM. Release the command
   // part and keep at most one idle hold until the collector takes a reading.
+  async reattach(account:string, machineId:string, lease:string, reservation:string, order:Order) {
+    const machine=await this.existing(account);
+    if (!machine || machine.id!==machineId || !order.continuous?.attach) throw Error("Session no longer available");
+    const {follow}=await import("./project-session");
+    return follow(this.pool,this.grants,account,machine,order,order.continuous,reservation,lease,"",METER);
+  }
+
   async cancelBeforeDispatch(account: string, hold: Hold) {
     if (!hold.operatorComputer || !hold.id) return hold.settle(0);
     const id = hold.id;

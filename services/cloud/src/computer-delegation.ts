@@ -54,7 +54,7 @@ export async function authorizeComputer(pool: pg.Pool, token: unknown, body: Rec
   if (claim || body.action === "close") {
     const changed = await pool.query<{account_id:string;link_id:string;selection:string|null}>(
       `UPDATE computer_delegations d SET ${claim
-        ? "claimed=true, proof=$4, expires_at=now()+interval '30 minutes'"
+        ? "claimed=true, proof=$4, expires_at=CASE WHEN d.selection IS NULL THEN now()+interval '30 minutes' ELSE s.expires_at END"
         : "expires_at=now()"}
        FROM sessions s, accounts a WHERE ${valid} AND ${claim ? "NOT" : ""} d.claimed RETURNING d.account_id,d.link_id,d.selection`,
       lease ? [...values,digest(lease)] : values);

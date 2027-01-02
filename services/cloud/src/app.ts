@@ -27,6 +27,7 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
+import { githubLink } from "./project-github";
 import { projectRun, projectState, projectActions, selection, control } from "./projects";
 import { runInWorkspace, WorkspaceError } from "./workbench";
 import { authorizeComputer, delegate, revoke, DelegationDenied } from "./computer-delegation";
@@ -189,7 +190,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const machine = await checkComputer(grant.account);
     if (grant.lease) { res.json({ lease: grant.lease, target: grant.target, autonomous:grant.autonomous, project: (await selection(pool,grant.account))?.name }); return; }
     if (!grant.active) throw missing(req);
-    if (req.body.action === "status") { res.json({ state: await machine.status(grant.account) }); return; }
+    if (req.body.action === "status") { const {standing}=await import("./plans");
+      const state=await standing(pool,grant.account,config.grants);
+      res.json({ state: await machine.status(grant.account), funded:!state.saving && state.left.strong>0 }); return; }
     if (req.body.action==="progress") {
       const row=(await pool.query("SELECT phase,code,output,truncated FROM project_runs WHERE account_id=$1 AND turn_id=$2 AND id=$3",
         [grant.account,req.body.turn,req.body.operation])).rows[0];
@@ -208,10 +211,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (computers && projectActions.includes(req.body.operation?.kind)) {
       let accepted=false;
       try {
-        await projectRun({pool,config,machines:computers,web,account:who(req)},req.body.operation,cancel,{
+        const receipt=await projectRun({pool,config,machines:computers,web,account:who(req)},req.body.operation,cancel,{
           direct:false,live:active,turn:req.body.turn,
           accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({pending:true}); }
         });
+      if(!accepted && !res.destroyed)res.json(receipt);
       } catch(error) { if(!accepted) throw error; }
       return;
     }
@@ -463,13 +467,19 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get(projectPath+"/:id",computerLimit(120),async(req,res)=>{
     if(!bearer(req)||!validId(String(req.params.id).toLowerCase())) throw missing(req);
-    const {rows:[result]}=await pool.query("SELECT output FROM project_runs WHERE account_id=$1 AND id=$2 AND created>now()-interval '24 hours'",[who(req),req.params.id]);
+    const {rows:[result]}=await pool.query("SELECT output FROM project_runs WHERE account_id=$1 AND id=$2 AND (heartbeat>now()-interval '30 days' OR phase IN ('active','waiting','authorized'))",[who(req),req.params.id]);
     if(!result) throw missing(req);
     res.json(result);
   });
   app.post(projectPath+"/control",computerLimit(90),async(req,res)=>{
     if(!bearer(req)) throw missing(req);
-    if(req.body?.action!=="stop") await checkComputer(who(req));
+    const action=req.body?.action;
+    if(!["stop","haltTask","disconnect"].includes(action)) await checkComputer(who(req));
+    if(action==="connect"||action==="finish"||action==="disconnect"){
+      try{await githubLink(pool,who(req),config.secret)(action);}
+      catch{throw new WorkspaceError(409,"github","Check GitHub App configuration or authorization");}
+      res.json({ok:true});return;
+    }
     await control(pool,who(req),req.body??{},(req as Signed).token);
     res.json({ok:true});
   });
@@ -480,11 +490,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const {githubToken="",...operation}=req.body??{};
     if(req.body) delete req.body.githubToken;
     if(typeof githubToken!=="string" || (githubToken && !["checkout","publish"].includes(operation.kind))) throw missing(req);
+    const token=githubToken || (["checkout","publish"].includes(operation.kind)
+      ? await githubLink(pool,account,config.secret)("token") : "");
     // A closed phone doesn't revoke an accepted command. An explicit stop,
     // a changed project, the emergency stop and a lost session do.
     let accepted=false;
     const running=projectRun({pool,config,machines,web,account},operation,new AbortController(),{
-      direct:true,token:githubToken,live:async()=>await identity.account(session)===account,
+      direct:true,session,token,live:async()=>await identity.account(session)===account,
       accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({ok:true}); }
     });
     try { await running; }

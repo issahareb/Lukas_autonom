@@ -22,6 +22,7 @@ import { railwayMachines } from "./machines";
 import { codeMail, letterMail } from "./mail";
 import { startIndexing } from "./memory-encoder";
 import { News } from "./news";
+import {ProjectWorker} from "./project-worker";
 import { applePush, Push } from "./push";
 import { nimbleResearch } from "../../../artifacts/api-server/src/lib/nimble-research";
 import { outside } from "./tools";
@@ -52,7 +53,8 @@ const servers = hostServers();
 setFastServers(servers);
 if (servers.length) await refreshServers(servers);
 const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: String(error) }, "Background work failed")), ms);
-const timers = [every(60_000, () => maintainVault(pool)), every(300_000, () => maintainWorkspace(pool, (a,p,e) => chats.aside(a,p,e))), every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(enabled("push") && config.apple ? [every(4_000, () => push.tick()), every(600_000, () => push.probe())] : []), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(news.enabled ? [every(10_000, () => news.tick())] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
+const projects=computers && config.ide ? new ProjectWorker({pool,web,config,machines:computers},chats,push) : undefined;
+const timers = [...(projects?[every(3000,()=>projects.tick())]:[]),every(60_000, () => maintainVault(pool)), every(300_000, () => maintainWorkspace(pool, (a,p,e) => chats.aside(a,p,e))), every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(enabled("push") && config.apple ? [every(4_000, () => push.tick()), every(600_000, () => push.probe())] : []), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(news.enabled ? [every(10_000, () => news.tick())] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
 
 const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, x: !!config.x, ownKeys: keys.enabled, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 if (config.apple) void push.probe().then((ready) => logger.info({ ready }, "Notifications"));

@@ -13,7 +13,8 @@ import type { Config } from "./config";
 
 export type Ran = { code: number | null; out: Buffer; err: string; late: boolean };
 export type TerminalIO = { output:(data:string)=>void; input?:()=>Promise<string> };
-export type Order = { terminal?:TerminalIO; existingOnly?: boolean; seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
+export type Continuous = { id:string; holder:string; freeDailyUsd:number; background:boolean; attach?:string; onSession?:(id:string)=>Promise<void> };
+export type Order = { continuous?:Continuous; terminal?:TerminalIO; existingOnly?: boolean; seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
 export interface Machine {
   readonly id: string;
   readonly state?: "running" | "sleeping" | "unknown";
@@ -74,13 +75,18 @@ export function railwayMachines({ token, environment, region }: NonNullable<Conf
   const wrap = (box: Sandbox): Machine => ({
     id: box.id,
     state: box.status === "RUNNING" ? "running" : box.status === "SLEEPING" ? "sleeping" : "unknown",
-    async run(command, { seconds, stdin, terminal, most = 1_000_000, signal }) {
+    async run(command, { seconds, stdin, terminal, continuous, most = 1_000_000, signal }) {
       // What is printed can be bytes, for example a picture. Therefore it travels as text.
       const live = !!terminal;
       const script = live ? command : `set -o pipefail; { ${command}\n} | head -c ${most} | base64 -w0`;
-      const handle = box.exec(script, { timeoutSec:seconds+20, maxOutputBytes:live?most:most*2,
-        ephemeral:true, ...(signal?{signal}:{}), ...(stdin||terminal?.input?{stdin:true}:{}),
-        ...(terminal?{onStdout:(chunk:string|Uint8Array)=>terminal.output(typeof chunk==="string"?chunk:Buffer.from(chunk).toString())}:{}) });
+      const options = { ...(!continuous?{timeoutSec:seconds+20,ephemeral:true}:{}), maxOutputBytes:live?most:most*2,
+        ...(signal?{signal}:{}), ...(!continuous?.attach && (stdin||terminal?.input)?{stdin:true}:{}),
+        ...(terminal?{onStdout:(chunk:string|Uint8Array)=>terminal.output(typeof chunk==="string"?chunk:Buffer.from(chunk).toString())}:{}) };
+      const handle = continuous?.attach ? box.exec({sessionName:continuous.attach},options) : box.exec(script,options);
+      if (continuous && !continuous.attach) {
+        try { await continuous.onSession!(await handle.sessionName); }
+        catch(error) { await handle.kill(); await Promise.resolve(handle).catch(()=>{}); throw error; }
+      }
       if (stdin) void (async()=>{
         for(let i=0;i<stdin.length;i+=65536) await handle.stdin.write(stdin.subarray(i,i+65536));
         await handle.stdin.end();
