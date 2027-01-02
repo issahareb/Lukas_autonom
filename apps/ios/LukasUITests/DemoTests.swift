@@ -167,7 +167,14 @@ final class DemoTests: XCTestCase {
 
     func testGreetingOpensPendingApprovals() {
         enterDemo()
-        _ = find(app.buttons["bento-decisions"])
+        let jobs = find(app.buttons["bento-jobs"])
+        let approvals = find(app.buttons["bento-decisions"])
+        XCTAssertTrue(jobs.isHittableAtRest && approvals.isHittableAtRest)
+        XCTAssertEqual(jobs.frame.width, approvals.frame.width, accuracy: 1)
+        XCTAssertTrue(jobs.frame.maxX <= approvals.frame.minX || jobs.frame.maxY <= approvals.frame.minY)
+        XCTAssertFalse(app.buttons["bento-inbox"].exists)
+        XCTAssertFalse(app.buttons["bento-next"].exists)
+        XCTAssertTrue(app.buttons["bento-stack"].exists)
         let hint = find(app.buttons["bento-hint"])
         XCTAssertTrue(hint.label.contains(t("3 approvals pending", "3 Freigaben warten")))
         XCTAssertTrue(hint.isHittableAtRest)

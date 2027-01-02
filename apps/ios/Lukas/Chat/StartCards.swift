@@ -6,7 +6,7 @@ import SwiftUI
 /// One thing Lukas offers to do on the start page: an icon, what it is about, and one button.
 struct StartCard: Identifiable, Equatable {
     enum Step: Hashable {
-        case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job), goals
+        case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job), goals, draft(String)
 
         // Jobs carry mutable display data. Equality still checks the full value.
         func hash(into hasher: inout Hasher) {
@@ -16,6 +16,7 @@ struct StartCard: Identifiable, Equatable {
             case .inbox: hasher.combine(2)
             case .job(let job): hasher.combine(3); hasher.combine(job.id)
             case .goals: hasher.combine(4)
+            case .draft(let prompt): hasher.combine(5); hasher.combine(prompt)
             }
         }
     }
@@ -36,6 +37,11 @@ struct StartCard: Identifiable, Equatable {
         case globe = "globe"
         case wand = "wand.and.stars"
         case post = "megaphone"
+        case game = "gamecontroller"
+        case meal = "fork.knife"
+        case write = "pencil.line"
+        case news = "newspaper"
+        case compare = "scalemass"
     }
     let icon: Icon
     let title: String
@@ -51,9 +57,11 @@ struct StartCardView: View {
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var type
 
-    private var sendsPrompt: Bool {
-        if case .ask = card.step { return true }
-        return false
+    private var isPrompt: Bool {
+        switch card.step {
+        case .ask, .draft: true
+        default: false
+        }
     }
 
     var body: some View {
@@ -69,13 +77,13 @@ struct StartCardView: View {
                         Text(card.text).font(.subheadline).foregroundStyle(.muted)
                             .lineLimit(type.isAccessibilitySize ? nil : 2)
                     }
-                    if featured || sendsPrompt || type.isAccessibilitySize {
+                    if featured || isPrompt || type.isAccessibilitySize {
                         Text(card.button).font(.footnote.weight(.semibold)).foregroundStyle(.glowText)
                             .padding(.top, 4)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: sendsPrompt ? "arrow.up.right" : "chevron.forward").font(.footnote.weight(.medium))
+                Image(systemName: isPrompt ? "arrow.up.right" : "chevron.forward").font(.footnote.weight(.medium))
                     .foregroundStyle(.muted).padding(.top, 4).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).foregroundStyle(.ink)
@@ -107,8 +115,76 @@ extension AppState {
         }
     }
 
-    /// Reuse only this session's loaded work. An empty account has no feed.
-    var startCards: [StartCard] {
+    /// Local examples only. Tapping one fills the current draft and never submits it.
+    static var firstOrders: [StartCard] {
+        [StartCard(icon: .tasks, title: t("Plan my day", "Tag planen"),
+                   text: t("Sort my tasks by urgency.", "Aufgaben nach Dringlichkeit ordnen."),
+                   button: t("Use draft", "Entwurf übernehmen"),
+                   step: .draft(t("Help me plan my day. First ask me what I have to do and when.",
+                                  "Hilf mir, meinen Tag zu planen. Frag mich zuerst, was ansteht und welche Termine feststehen."))),
+         StartCard(icon: .write, title: t("Write a message", "Nachricht schreiben"),
+                   text: t("Turn notes into a message.", "Aus Stichpunkten eine Nachricht formulieren."),
+                   button: t("Use draft", "Entwurf übernehmen"),
+                   step: .draft(t("Help me draft a message. Ask me who it is for and what I want to say. Do not send it.",
+                                  "Hilf mir, eine Nachricht zu formulieren. Frag mich nach Empfänger und Inhalt. Sende nichts.")))]
+    }
+
+    /// Keep these out of the personal ranking and never treat them as pending work.
+    var dailyIdeas: [StartCard] {
+        guard isHosted, service != nil, !isSignedOut, !isLocked, let account,
+              StartIdeas.offersPremiumIdeas(plan: account.plan, signedIn: !account.isLoose,
+                  guest: account.guest != nil, invited: account.invited == true,
+                  aiAllowed: account.aiAllowed, until: account.until) else { return [] }
+        func idea(_ icon: StartCard.Icon, _ title: String, _ detail: String, _ prompt: String) -> StartCard {
+            StartCard(icon: icon, title: title, text: detail, button: t("Use draft", "Entwurf übernehmen"), step: .draft(prompt))
+        }
+        let ideas = [
+            idea(.game, t("Build a phone game", "Ein Handyspiel bauen"),
+                 t("Explore ideas for a first level.", "Ideen für das erste Level sammeln."),
+                 t("Suggest three original mobile games. Wait for my choice before building a prototype.",
+                   "Schlag mir drei eigene Ideen für ein Handyspiel vor. Warte vor dem Bau des Prototyps auf meine Wahl.")),
+            idea(.meal, t("Plan quick dinners", "Abendessen planen"),
+                 t("A weekly menu and a shopping list.", "Wochenplan mit Einkaufsliste."),
+                 t("Plan a week of quick dinners with a shopping list. First ask what I don't eat.",
+                   "Plane eine Woche schnelle Abendessen mit Einkaufsliste. Frag zuerst, was ich nicht esse.")),
+            idea(.news, t("Today's news", "Das Wichtigste von heute"),
+                 t("A short briefing with sources.", "Die wichtigsten Meldungen mit Quellen."),
+                 t("Summarize today's top news with sources.", "Fasse die wichtigsten Nachrichten von heute mit Quellen zusammen.")),
+            idea(.compare, t("Compare products", "Kaufentscheidung vorbereiten"),
+                 t("Compare prices and reviews.", "Preise und Bewertungen vergleichen."),
+                 t("Help me compare products. Ask me about my budget and what matters to me.",
+                   "Hilf mir beim Produktvergleich. Frag mich nach meinem Budget und was mir wichtig ist."))
+        ]
+        return StartIdeas.pick(2, of: ideas)
+    }
+
+    /// Once the inbox has its own tile, keep a concrete follow-up for open work.
+    /// Use the same priority order as Goals, including requests for a decision.
+    var workSuggestion: StartCard? {
+        guard !isHosted, !isDemo, !isLocked, !isSignedOut, let goals, goals.isLoaded else { return nil }
+        let open = goals.open
+        guard let first = open.first else { return nil }
+        let count = open.count
+        let title: String, prompt: String
+        if first.hasQuestion || first.needsDecision {
+            title = t("What needs my decision?", "Wo brauchst du meine Entscheidung?")
+            prompt = t("What is still open for “\(first.title)” (#\(first.id))? Explain my options and wait for my decision.",
+                       "Was ist bei „\(first.title)“ (Nr. \(first.id)) noch offen? Erkläre mir meine Optionen und warte auf meine Entscheidung.")
+        } else if count > 1 {
+            title = t("Prioritize \(count) tasks", "\(count) Aufträge priorisieren")
+            prompt = t("Which of my open tasks should come first, and why? Include “\(first.title)”. Do not change anything.",
+                       "Welcher meiner offenen Aufträge hat Vorrang und warum? Beziehe „\(first.title)“ ein. Ändere nichts.")
+        } else {
+            title = t("Plan the next step", "Nächsten Schritt planen")
+            prompt = t("What has been done for “\(first.title)” (#\(first.id)) and what should happen next?",
+                       "Was ist für „\(first.title)“ (Nr. \(first.id)) erledigt und was steht als Nächstes an?")
+        }
+        return StartCard(icon: .tasks, title: title, text: first.title,
+                         button: t("Use draft", "Entwurf übernehmen"), step: .draft(prompt))
+    }
+
+    /// Reuse only this session's loaded work. An empty account has no personal feed.
+    func startCards(showUnreadCount: Bool) -> [StartCard] {
         guard service != nil, !isSignedOut, !isLocked else { return [] }
         if isDemo { return Self.demoCards }
         if isHosted && (account?.isLoose != false || account?.guest != nil) { return [] }
@@ -141,6 +217,8 @@ extension AppState {
         // Preserve the server's ranking for interrupted work, connected tools
         // and active goals. A chat already covered by a result appears once.
         for hint in hints {
+            // A live count supersedes the older count, not the actions for other connections.
+            if !showUnreadCount, hint.kind == "mail", hint.count != nil { continue }
             guard let suggestion = Self.card(hint) else { continue }
             if let id = hint.conversationId, !shown.insert(id).inserted { continue }
             cards.append(suggestion)

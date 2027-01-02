@@ -2,15 +2,19 @@
 
 ## Gestaltung
 
-Die große Kachel übernimmt die Augenfarbe. Die SceneKit-Ansicht darf über den abgerundeten Rand hinausragen. Gehäuse, Rahmen, Ohren, Punkte und Antenne haben auf der Startseite eigene deckende Materialien. Die Akzentfarbe ändert weiterhin Augen, Mund und Lichtreflexe im Visier.
+Die große Kachel übernimmt die Augenfarbe. Der bewegliche Kopf darf über den abgerundeten Rand hinausragen. Gehäuse, Rahmen, Ohren, Punkte und Antenne haben auf der Startseite eigene deckende Materialien. Die Akzentfarbe ändert weiterhin Augen, Mund und Lichtreflexe im Visier.
+
+Beim Vorladen auf dem Gerät prüft die App in einer kleinen Frontalansicht die hellen Gehäuseflächen und das dunkle Visier. Fehlen sie, versucht sie eine zweite 3D-Darstellung mit eigener Beleuchtung. Schlagen beide Bildproben fehl, bleibt auf der Startseite die vollständige Kopfgrafik sichtbar. In diesem Fall bewegt sich der Kopf nicht. Die Prüfung läuft einmal pro Modell außerhalb des Hauptthreads.
 
 Beim Loslassen hält Lukas auf der sichtbaren Startseite den Blick 1,6 Sekunden am letzten Berührungspunkt. Ein neuer Tipp lenkt ihn sofort um. Bei der Rückkehr bewegen sich die Augen zuerst und der Kopf folgt nach 90 Millisekunden. Ein Seitenwechsel, eine abgebrochene Geste oder die Einstellung „Bewegung reduzieren“ beendet das Nachschauen.
 
 Unter der Begrüßung steht ein Hinweis aus den bereits geladenen Daten des aktiven Kontos. Freigaben oder Ergebnisse haben Vorrang. Danach folgen neue Einträge im Lukas-Posteingang, ungelesene Antworten und offene Ziele oder geplante Aufträge. Ein Tipp öffnet den passenden Bereich oder das Gespräch. Liegt kein Hinweis vor, bleibt die bisherige Frage oder der Arbeitsstatus stehen. Beim Schreiben bleibt die Kachel kompakt. Die Anzeige löst keine zusätzliche Abfrage aus.
 
-Personal zeigt offene Ziele und Freigaben. Cloud zählt geplante, nicht pausierte Aufträge und ungelesene Ergebnisse. Ein einzelner positiver Zähler nutzt die volle Breite. Ohne positive Zähler bietet die Startseite einen nächsten Schritt aus den verfügbaren Hinweisen, Gesprächen oder Tagesideen an. Der Vorschlag für ein Handyspiel setzt ein angemeldetes Pro- oder Max-Konto ohne Gast- oder Einladungsstatus voraus. Ein Tipp auf eine neue Idee in der großen Kachel füllt den Entwurf. Die Anzeige selbst startet keinen Modellaufruf.
+Personal zeigt offene Ziele und Freigaben. Cloud zählt geplante, nicht pausierte Aufträge und ungelesene Ergebnisse. Die Auftragskachel nennt auch den vorrangigen oder als Nächstes geplanten Auftrag. Bei sichtbarer, aktiver Startseite aktualisiert die App diese Daten etwa einmal pro Minute. Beim Schreiben, in der Demo und im Hintergrund pausiert die regelmäßige Abfrage.
 
-Freie Plätze nach den Zählern gehen zuerst an ungelesene E-Mails, dann an das Wetter. Bleibt die Zeile leer, erscheint der nächste Schritt. Bei zwei belegten Plätzen ruht die zusätzliche Aktualisierung.
+Die Reihe umfasst höchstens zwei Kacheln. Freie Plätze gehen zuerst an ungelesene E-Mails, dann an das Wetter, den Lukas-Posteingang und schließlich den nächsten Schritt aus einem Gespräch oder Hinweis. Offene Freigaben zählen bereits zum Posteingang. Solange sie sichtbar sind, entfällt deshalb die zweite Gesamtsumme. Eine einzelne Kachel nutzt die ganze Breite. Die App zeigt keine Nullstände. Ohne Arbeit oder verwertbaren Kontext bietet sie zwei antippbare Beispiele für einen Auftrag an.
+
+Eine zur Kachel gewordene Empfehlung entfällt im Stapel. Wenn dort wenig Inhalt übrig bleibt, kann Personal einen Entwurf zum vorrangigen Ziel oder zum Ordnen offener Aufträge anbieten. Sind die persönlichen Vorschläge ausgeschöpft, gibt es für angemeldete Pro- und Max-Konten zwei wechselnde Tagesideen. Dazu gehört der Entwurf für ein Handyspiel. Gastzugänge, Einladungen und abgelaufene Tarife sind ausgeschlossen. Beispiele und Tagesideen füllen nur den Entwurf. Die Anzeige startet keinen Modellaufruf.
 
 ### Live-Daten
 
@@ -32,6 +36,8 @@ Freie Plätze nach den Zählern gehen zuerst an ungelesene E-Mails, dann an das 
 
 ## Für die spätere Geräteabnahme
 
+- In Personal acht offene Aufträge und drei offene Eingänge ohne Freigabe, Postfach oder Wetter anzeigen. Beide Kacheln müssen nebeneinander stehen und direkt zu den richtigen Daten führen. Danach eine Freigabe hinzufügen, die Eingänge erledigen und die Änderungen bei geöffneter Startseite beobachten. Eine passende Gesprächskachel soll den freien Platz nutzen.
+- Ohne bisherige Aufträge die Beispiele antippen und den ungesendeten Entwurf kontrollieren. Bei Ablauf und Wechsel des Kontos die Tagesideen sowie die Trennung von privaten und verbundenen Postfächern prüfen.
 - Ohne Zähler, mit nur einem Zähler und mit beiden Zählern prüfen. Bei 1, 2 und 17 lokalen Vorschlägen die Kartenkanten, das Scrollen, Auf- und Einklappen und den unveränderten Entwurf beobachten. Der Wechsel von mehreren Karten zu einer oder keiner Karte muss ohne leeren Stapel auskommen.
 - Den Hinweis vor und nach einer Aktualisierung, beim Sperren und beim Kontowechsel prüfen. Eine veraltete Karte darf kein fremdes Gespräch öffnen. Bei einem Entwurf, Anhang oder laufenden Upload darf der Hinweis die Eingabe nicht ersetzen.
 - Bei Limette, weißem Akzent und im Dunkelmodus den Wechsel vom Startbild zum bewegten 3D-Kopf prüfen. Das Gehäuse soll bei jeder Drehung sichtbar bleiben. Mit langen Namen die Abstände zu Antenne, Datum und Tasten prüfen.

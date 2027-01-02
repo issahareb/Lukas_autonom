@@ -104,8 +104,10 @@ struct HeadView: View {
             probe.mark(.load)
             let loaded = await HeadModel.shared.value
             guard !Task.isCancelled else { return }
-            probe.mark(loaded == nil ? .unavailable : .loaded)
-            model = loaded
+            // Only the home portrait keeps its complete picture if both 3D finishes failed.
+            let portrait = bento != nil && loaded?.canShowBento == false ? nil : loaded
+            probe.mark(portrait == nil ? .unavailable : .loaded)
+            model = portrait
         }
         .accessibilityHidden(true)
     }
@@ -301,14 +303,67 @@ final class HeadModel: @unchecked Sendable {
         }
     }
 
-    /// Draws him once where nobody sees it. The first real drawing then finds everything ready and does not stop the page.
+    // Chosen once by the detached loader, before any view can consume the model.
+    private enum HousingFinish: Sendable { case studio, blinn, picture }
+    private var bentoFinish = HousingFinish.studio
+    fileprivate var canShowBento: Bool { bentoFinish != .picture }
+
+    /// Validate the tile on the existing warm-up render, before the head moves or the camera widens.
     private func warm() {
         #if !targetEnvironment(simulator)
-        let made = makeRig(), renderer = SCNRenderer(device: nil, options: nil)
-        renderer.scene = made.scene
-        renderer.pointOfView = made.camera
-        _ = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+        let renderer = SCNRenderer(device: nil, options: nil)
+        func preview(_ finish: HousingFinish) -> Bool? {
+            let made = makeRig()
+            Self.opaqueHousing(in: made.body, finish: finish)
+            // The USDZ contains all expressions at once. Keep the centre of the visor clear.
+            for part in made.body.childNode(withName: "Face", recursively: true)?.childNodes ?? [] {
+                part.isHidden = !["EyeLeft", "EyeRight", "Mouth_happy"].contains(part.name ?? "")
+            }
+            renderer.scene = made.scene
+            renderer.pointOfView = made.camera
+            let image = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+            return Self.hasHousingAndVisor(image)
+        }
+        // An unavailable readback alone is no reason to disable live animation.
+        if preview(.studio) == false {
+            bentoFinish = preview(.blinn) == false ? .picture : .blinn
+        }
         #endif
+    }
+
+    /// Sample the front-facing model on transparent pixels, independently of the user's tile colour.
+    /// The side bands sit outside the visor. The bridge above it excludes a pair of detached ears.
+    private static func hasHousingAndVisor(_ image: UIImage) -> Bool? {
+        guard let source = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let side = 96
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        return pixels.withUnsafeMutableBytes { memory -> Bool? in
+            guard let canvas = CGContext(data: memory.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                         bytesPerRow: side * 4, space: space,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return nil }
+            canvas.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+            let rgba = memory.bindMemory(to: UInt8.self)
+            func covers(_ columns: Range<Int>, _ rows: Range<Int>, dark: Bool = false) -> Bool {
+                var matching = 0
+                for y in rows {
+                    for x in columns {
+                        let i = (y * side + x) * 4
+                        guard rgba[i + 3] >= 220 else { continue }
+                        let low = min(rgba[i], rgba[i + 1], rgba[i + 2])
+                        let high = max(rgba[i], rgba[i + 1], rgba[i + 2])
+                        let matches = dark ? high < 135 : (low >= 115 && high - low <= 58)
+                        if matches { matching += 1 }
+                    }
+                }
+                // Allow shaded edges and specular highlights, but not a single glint.
+                return matching * 4 >= columns.count * rows.count
+            }
+            // Accept either vertical orientation of the snapshot.
+            return covers(12..<16, 40..<56) && covers(80..<84, 40..<56)
+                && (covers(40..<56, 25..<29) || covers(40..<56, 67..<71))
+                && covers(44..<52, 40..<56, dark: true)
+        }
     }
 
     typealias Rig = (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode)
@@ -319,26 +374,36 @@ final class HeadModel: @unchecked Sendable {
     @MainActor func scene(bento: Bool = false) -> Rig {
         let rig = firstRig ?? makeRig()
         firstRig = nil
-        if bento { Self.opaqueHousing(in: rig.body) }
+        if bento { Self.opaqueHousing(in: rig.body, finish: bentoFinish) }
         return rig
     }
 
     /// Only the space around the model should reveal the tile. The cloned nodes
     /// share geometry with other portraits, so replace it locally before assigning
     /// solid materials. Leave the visor texture and accent-driven face attached.
-    private static func opaqueHousing(in body: SCNNode) {
+    private static func opaqueHousing(in body: SCNNode, finish: HousingFinish) {
         let details: [(String, @Sendable (SCNMaterial) -> Void)] = [
             ("Dot0", { surface($0, 0x8D8C80, roughness: 0.7) }),
             ("Dot1", { surface($0, 0x8D8C80, roughness: 0.7) }),
             ("Dot2", { surface($0, 0x8D8C80, roughness: 0.7) }),
         ]
-        for (name, finish) in housing + details {
+        for (name, applySurface) in housing + details {
             guard let part = body.childNode(withName: name, recursively: true) else { continue }
             part.enumerateHierarchy { node, _ in
                 node.opacity = 1
                 guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
                 let material = SCNMaterial()
-                finish(material)
+                applySurface(material)
+                if finish == .blinn {
+                    // This finish needs no environment map. Keep the original ivory and
+                    // orange even in shadow, with modelling from the rig's directional light.
+                    material.lightingModel = .blinn
+                    material.emission.contents = material.diffuse.contents
+                    material.emission.intensity = 0.48
+                    material.diffuse.intensity = 0.52
+                    material.specular.contents = UIColor(white: 0.24, alpha: 1)
+                    material.shininess = 0.4
+                }
                 material.transparent.contents = UIColor.white
                 material.transparencyMode = .aOne
                 material.transparency = 1
