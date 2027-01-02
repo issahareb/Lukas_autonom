@@ -1,6 +1,6 @@
 # L.U.K.A.S.
 
-English · [Deutsch](README.de.md)
+English · [Deutsch](README.de.md) · [Official website](https://hareb.digital/en/lukas/)
 
 **Lukas handles customer enquiries and recurring work.** He can take calls, compare documents and draft replies. You decide which actions need approval and can review the outcome in the dashboard.
 

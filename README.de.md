@@ -1,6 +1,6 @@
 # L.U.K.A.S.
 
-[English](README.md) · Deutsch
+[English](README.md) · Deutsch · [Offizielle Website](https://hareb.digital/lukas/)
 
 **Lukas bearbeitet Kundenanfragen und wiederkehrende Aufgaben.** Er nimmt Anrufe an, vergleicht Dokumente und entwirft Antworten. Du legst fest, wann er deine Freigabe braucht, und prüfst das Ergebnis im Dashboard.
 
