@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS chat_actions (
   created_at timestamptz NOT NULL DEFAULT now(), changed_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY(conversation_id,account_id) REFERENCES conversations(id,account_id) ON DELETE CASCADE
 );
+ALTER TABLE chat_actions ADD COLUMN IF NOT EXISTS question_id integer;
+CREATE INDEX IF NOT EXISTS chat_effects ON chat_actions(account_id,question_id,fingerprint) WHERE question_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS chat_action_hold ON chat_actions(account_id,fingerprint)
   WHERE state IN ('waiting','running','uncertain');
 CREATE INDEX IF NOT EXISTS chat_action_thread ON chat_actions(account_id,conversation_id,id DESC);
@@ -61,19 +63,21 @@ export type Dispatch = () => Promise<void>;
 export class ActionBook {
   private refused = new Set<string>();
   constructor(private db: Db, private account: string, private conversation: number,
-    private allowed: () => Promise<boolean>) {}
+    private allowed: () => Promise<boolean>,private question?:number,private resumed=false,private holder?:string) {}
 
   async perform(tool: string, args: unknown, work: (dispatch: Dispatch) => Promise<ToolResult>): Promise<ToolResult> {
     const { db, account, conversation } = this;
     const key = createHash("sha256").update(canonical([account, tool, args])).digest("hex");
     const blocked = (text: string): ToolResult => ({ok:false, text: text + " Do not retry or take another path."});
     if (this.refused.has(key)) return blocked("Already declined or unresolved in this turn.");
+    if(this.resumed && this.question && (await db.query("SELECT 1 FROM chat_actions WHERE account_id=$1 AND conversation_id=$2 AND question_id=$3 AND fingerprint=$4 AND state IN ('done','reviewed','uncertain','running')",[account,conversation,this.question,key])).rowCount)
+      return blocked("This action was already dispatched before recovery. Verify its existing receipt.");
     await recover(db, account, null, key);
     const revision = randomUUID();
-    const row = (await db.query<{id:number}>(`INSERT INTO chat_actions(account_id,conversation_id,tool,fingerprint,revision,state)
-      SELECT c.account_id,c.id,$3,$4,$5,'waiting' FROM conversations c JOIN accounts a ON a.id=c.account_id
+    const row = (await db.query<{id:number}>(`INSERT INTO chat_actions(account_id,conversation_id,tool,fingerprint,revision,state,question_id)
+      SELECT c.account_id,c.id,$3,$4,$5,'waiting',$6 FROM conversations c JOIN accounts a ON a.id=c.account_id
       WHERE c.account_id=$1 AND c.id=$2 AND c.lock_hash IS NULL AND a.stopped_at IS NULL
-      ON CONFLICT DO NOTHING RETURNING id`,[account,conversation,tool,key,revision])).rows[0];
+      ON CONFLICT DO NOTHING RETURNING id`,[account,conversation,tool,key,revision,this.question??null])).rows[0];
     if (!row) {
       const current = (await db.query<{id:number}>(`SELECT id FROM chat_actions WHERE account_id=$1
         AND conversation_id=$2 AND fingerprint=$3 AND state='uncertain'`,[account,conversation,key])).rows[0];
@@ -84,6 +88,9 @@ export class ActionBook {
     let running = false;
     const dispatch = async () => {
       if (running || !await this.allowed()) throw Error("Action unavailable");
+      if(this.holder && !(await db.query(`UPDATE active_chats SET effect_id=$4
+        WHERE account_id=$1 AND conversation_id=$2 AND holder=$3 AND NOT cancelled AND pending IS NOT NULL`,
+        [account,conversation,this.holder,row.id])).rowCount)throw Error("Chat lease lost");
       const claimed = await db.query(`UPDATE chat_actions x SET state='running',changed_at=now()
         FROM conversations c JOIN accounts a ON a.id=c.account_id
         WHERE x.account_id=$1 AND x.conversation_id=$2 AND x.id=$3 AND x.revision=$4 AND x.state='waiting'

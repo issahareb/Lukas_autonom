@@ -9,13 +9,17 @@ public enum ToolLabels {
     public enum Form: Sendable { case done, running, request }
 
     /// Only the hosted Lukas has it. In the dashboard, a person removes a memory on its page.
-    private static let hosted = ["plan_job": Entry(icon: "clock", de: .init(done: "Auftrag geplant", running: "Plant einen Auftrag", request: "Auftrag planen"), en: .init(done: "Planned a job", running: "Planning a job", request: "Plan a job")),
+    private static let hosted = ["cloud_computer": Entry(icon: "desktopcomputer",
+                                     de: .init(done: "Cloud-Rechner", running: "Arbeitet am Cloud-Rechner", request: "Cloud-Rechner verwenden"),
+                                     en: .init(done: "Cloud computer", running: "Using the cloud computer", request: "Use the cloud computer")),
+                                 "plan_job": Entry(icon: "clock", de: .init(done: "Auftrag geplant", running: "Plant einen Auftrag", request: "Auftrag planen"), en: .init(done: "Planned a job", running: "Planning a job", request: "Plan a job")),
                                  "list_jobs": Entry(icon: "clock", de: .init(done: "Aufträge angesehen", running: "Sieht die Aufträge an", request: "Aufträge ansehen"), en: .init(done: "Looked at the jobs", running: "Looking at the jobs", request: "Look at the jobs")),
                                  "delete_job": Entry(icon: "clock", de: .init(done: "Auftrag gelöscht", running: "Löscht einen Auftrag", request: "Auftrag löschen"), en: .init(done: "Deleted a job", running: "Deleting a job", request: "Delete a job")),
                                  "skill_mcp_connect": Entry(icon: "globe", de: .init(done: "MCP-Verbindung geprüft", running: "Prüft die MCP-Verbindung", request: "MCP-Verbindung einrichten"), en: .init(done: "Checked MCP connection", running: "Checking MCP connection", request: "Set up MCP connection")),
                                  "skill_mcp_call": Entry(icon: "globe", de: .init(done: "Werkzeuganfrage bearbeitet", running: "Fragt das Skill-Werkzeug ab", request: "Skill-Werkzeug verwenden"), en: .init(done: "Processed tool request", running: "Querying skill tool", request: "Use skill tool")),
                                  "computer_dependencies": Entry(icon: "terminal", de: .init(done: "Pakete abgefragt", running: "Prüft installierte Pakete", request: "Pakete prüfen"), en: .init(done: "Queried packages", running: "Checking installed packages", request: "Check packages")),
                                  "skill_dependencies": Entry(icon: "terminal", de: .init(done: "Skill-Voraussetzungen abgefragt", running: "Prüft die Voraussetzungen des Skills", request: "Voraussetzungen prüfen"), en: .init(done: "Queried skill requirements", running: "Checking skill requirements", request: "Check requirements")),
+                                 "computer_project": Entry(icon: "terminal", de: .init(done: "Projekt bearbeitet", running: "Arbeitet am Projekt", request: "Projekt öffnen"), en: .init(done: "Worked on project", running: "Working on project", request: "Open project")),
                                  "computer_run": Entry(icon: "terminal", de: .init(done: "Am Computer gearbeitet", running: "Arbeitet am Computer", request: "Am Computer arbeiten"), en: .init(done: "Worked on his computer", running: "Working on his computer", request: "Work on his computer")),
                                  "computer_write": Entry(icon: "file", de: .init(done: "Datei geschrieben", running: "Schreibt eine Datei", request: "Datei schreiben"), en: .init(done: "Wrote a file", running: "Writing a file", request: "Write a file")),
                                  "computer_download": Entry(icon: "globe", de: .init(done: "Datei heruntergeladen", running: "Lädt eine Datei herunter", request: "Datei herunterladen"), en: .init(done: "Downloaded a file", running: "Downloading a file", request: "Download a file")),
@@ -61,6 +65,7 @@ public enum ToolLabels {
         case "users": "person.2"
         case "globe": "globe"
         case "search": "magnifyingglass"
+        case "desktopcomputer": "desktopcomputer"
         case "brain": "brain"
         case "mail": "envelope"
         case "image": "photo"

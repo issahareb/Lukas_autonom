@@ -172,7 +172,7 @@ export type Outside = {
   providerMicros?: number;
   /** `micros`: what it did cost. Nothing when a free service answered or the paid one refused. */
   search(query: string, signal: AbortSignal, wishes?: Wishes): Promise<{ ok: boolean; text: string; micros: number }>;
-  open(url: string, signal: AbortSignal): Promise<Response>;
+  open(url: string, signal: AbortSignal, singleHost?:boolean): Promise<Response>;
 };
 /** Up to three searches in one call and the pages it reads, and another one if that did not help. Taken before, the real price replaces it. */
 const PROVIDER_MICROS = 60_000;
@@ -201,7 +201,7 @@ export function outside(braveKey?: string, nimble?: NimbleResearch): Outside {
       }
     },
     // Only public addresses, checked again after every redirect.
-    open: (url, signal) => safeFetch(url, { publicOnly: true, signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; LukasAgent/1.0)", Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9" } }),
+    open: (url, signal, singleHost) => safeFetch(url, { publicOnly: true, signal, ...(singleHost?{redirect:"manual" as const}:{}), headers: { "User-Agent": "Mozilla/5.0 (compatible; LukasAgent/1.0)", Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9" } }),
   };
 }
 

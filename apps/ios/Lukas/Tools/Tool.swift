@@ -152,7 +152,7 @@ struct ToolMenu: View {
 
     private var detents: Set<PresentationDetent> {
         if typeSize.isAccessibilitySize { return [.large] }
-        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 308 : 364) : 680
+        let height: CGFloat = app.isHosted ? (app.account?.isLoose == false ? 340 : 396) : 712
         return [.height(height), .large]
     }
 
@@ -174,7 +174,7 @@ struct ToolMenu: View {
                 // The hosted and Personal tool sets intentionally have different routes.
                 let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 let matches = personalGroups.flatMap { $0 }.filter { $0.title.localizedCaseInsensitiveContains(term) }
-                let foundWorkplace = [t("Workspace", "Arbeitsplatz"), workplaceDetail, "IDE", "Computer"]
+                let foundWorkplace = [t("Workspace", "Arbeitsplatz"), workplaceDetail, app.runtimeLabel, "Server", "IDE", "Computer"]
                     .contains { $0.localizedCaseInsensitiveContains(term) }
                 if foundWorkplace { workplace }
                 if matches.isEmpty && !foundWorkplace { ContentUnavailableView.search(text: query) }
@@ -198,6 +198,11 @@ struct ToolMenu: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(app.isHosted ? t("My computer", "Mein Rechner") : t("Workspace", "Arbeitsplatz"))
                         .font(.headline).foregroundStyle(.ink)
+                    Text(verbatim: app.runtimeLabel).font(.footnote).foregroundStyle(.ink)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tool-lukas-server")
+                    if app.workspaces.target != .primary {
+                        Text(verbatim: app.workspaceTitle).font(.footnote.weight(.medium))
+                    }
                     Text(workplaceDetail).font(.footnote).foregroundStyle(.muted)
                 }
                 Spacer(minLength: 0)
@@ -213,10 +218,16 @@ struct ToolMenu: View {
     }
 
     private var workplaceDetail: String {
-        guard app.isHosted else { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
-        guard let account = app.account else { return t("Check access", "Zugang prüfen") }
+        guard app.computerCloud != nil else { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
+        guard let account = app.computerAccount else { return t("Check access", "Zugang prüfen") }
         if account.guest != nil || account.isFree { return t("Local editor · Linux with Pro or Max", "Lokaler Editor · Linux mit Pro oder Max") }
-        return t("Linux · Files, editor and console", "Linux · Dateien, Editor und Konsole")
+        guard let plan = app.offer?.plans.first(where: { $0.name == account.plan }) else {
+            return t("Check computer access", "Rechnerzugang prüfen")
+        }
+        guard plan.computer == true && plan.ide == true else {
+            return t("Cloud IDE unavailable", "Cloud-IDE nicht verfügbar")
+        }
+        return t("Cloud computer · Linux", "Cloud-Rechner · Linux")
     }
 
     private func group(_ tools: [Tool], title: String? = nil, singleColumn: Bool = false) -> some View {

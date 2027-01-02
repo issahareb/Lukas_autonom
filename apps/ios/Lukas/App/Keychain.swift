@@ -66,5 +66,46 @@ enum Keychain {
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
+    // Separate cloud logins used by the editor. Do not send these
+    // credentials to the personal chat server or store them in preferences.
+    private static var workplaceQuery: [String: Any] {
+        var item = query
+        item[kSecAttrAccount as String] = "computer-sessions"
+        return item
+    }
+
+    struct ComputerSession: Codable, Identifiable {
+        let id: UUID
+        let host: String
+        let label: String
+        let token: String
+    }
+
+    static func computers() -> [ComputerSession]? {
+        var item = workplaceQuery
+        item[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode([ComputerSession].self, from: data)
+    }
+
+    static func saveComputers(_ sessions: [ComputerSession]) -> Bool {
+        guard let data = try? JSONEncoder().encode(sessions) else { return false }
+        let values = [kSecValueData as String: data]
+        let status = SecItemUpdate(workplaceQuery as CFDictionary, values as CFDictionary)
+        if status != errSecItemNotFound { return status == errSecSuccess }
+        var item = workplaceQuery
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func clearComputers() -> Bool {
+        let status = SecItemDelete(workplaceQuery as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
     static func clearSetup() { SecItemDelete(setupQuery as CFDictionary) }
 }

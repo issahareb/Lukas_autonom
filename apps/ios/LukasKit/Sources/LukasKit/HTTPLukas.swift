@@ -265,6 +265,13 @@ public final class HTTPLukas: LukasService {
     }
 
     public func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error> {
+        send(message, to: conversation, computerTicket: nil)
+    }
+
+    func send(_ message: OutgoingMessage, to conversation: Int, computerTicket: String?) -> AsyncThrowingStream<ChatEvent, any Error> {
+        if computerTicket != nil && !address.isEncrypted {
+            return AsyncThrowingStream { $0.finish(throwing: LukasError.notLukas) }
+        }
         var body: [String: Any] = [
             "content": message.text, "attachmentIds": message.approval == nil ? message.attachments : [Int](),
             "sprache": message.language, "frontier": true, "grafiken": true,
@@ -274,7 +281,9 @@ public final class HTTPLukas: LukasService {
         if message.hasWaited { body["gewartet"] = true }
         if let model = message.choice.model { body["modell"] = model }
         if let depth = message.choice.depth { body["denktiefe"] = depth.rawValue }
-        var request = request("POST", "/anthropic/conversations/\(conversation)/messages")
+        let endpoint = computerTicket == nil ? "messages" : "computer-messages"
+        var request = request("POST", "/anthropic/conversations/\(conversation)/\(endpoint)")
+        if let computerTicket { request.setValue(computerTicket, forHTTPHeaderField: "X-Lukas-Computer") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(message.turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn")

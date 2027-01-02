@@ -179,6 +179,34 @@ final class DemoTests: XCTestCase {
     }
 
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
+    func testAdvancedModelsAreOptIn() {
+        enterDemo()
+        find(app.buttons["model"]).tap()
+        let toggle = app.switches["advanced-model-selection"].firstMatch
+        let option = app.buttons["model-option-demo:large"]
+        let depth = app.buttons["depth-high"]
+        _ = find(toggle)
+        if toggle.value as? String == "1" { toggle.tap() }
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(option.exists)
+        find(depth).tap()
+        if !toggle.isHittable { app.swipeUp() }
+        toggle.tap()
+        if !option.isHittable { app.swipeUp() }
+        find(option).tap()
+        if !toggle.isHittable { app.swipeDown() }
+        toggle.tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(find(depth).isSelected)
+        XCTAssertTrue(find(app.buttons["model-auto"]).isSelected)
+        find(app.buttons["close-models"]).tap()
+        find(app.buttons["model"]).tap()
+        XCTAssertEqual(find(toggle).value as? String, "0")
+        XCTAssertFalse(option.exists)
+        XCTAssertTrue(find(depth).isSelected)
+        find(app.buttons["model-auto"]).tap()
+    }
+
     func testFirstStart() {
         snap("40-hello")
         tapWelcomeButton("connect")
@@ -217,6 +245,28 @@ final class DemoTests: XCTestCase {
         _ = find(app.descendants(matching: .any)["workspace-editor"].firstMatch)
         find(app.buttons["close-workspace"]).tap()
         XCTAssertEqual(find(app.descendants(matching: .any)["message"].firstMatch).value as? String, "Ha")
+    }
+
+    func testWorkspaceSwitchKeepsDraftsSeparate() {
+        enterDemo()
+        find(app.buttons["add"]).tap()
+        find(app.buttons["workspace"]).tap()
+        let editor = app.descendants(matching: .any)["workspace-editor"].firstMatch
+        find(editor).enter("original")
+        let picker = app.buttons["workspace-switch"]
+        find(picker).tap()
+        find(app.buttons["workspace-add-local"]).tap()
+        find(app.alerts.textFields.firstMatch).enter("Studio")
+        find(app.alerts.buttons[t("Add", "Hinzufügen")]).tap()
+        XCTAssertTrue(find(picker).label.contains("Studio"))
+        XCTAssertNotEqual(find(editor).value as? String, "original")
+        editor.enter("separate")
+        find(picker).tap()
+        find(app.buttons["workspace-primary"]).tap()
+        XCTAssertEqual(find(editor).value as? String, "original")
+        find(picker).tap()
+        find(app.buttons["iPhone · Studio"]).tap()
+        XCTAssertEqual(find(editor).value as? String, "separate")
     }
 
     func testLocalEditor() {

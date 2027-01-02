@@ -82,7 +82,9 @@ export async function reconcile(pool:pg.Pool,event:string,item:Adjustment,
         [item.category,item.serviceAt,item.actual,item.category==="background-service"])).rows[0].id;
     }else{
       id=item.charge;
-      const updated=await db.query(`UPDATE charges SET micros=$3,estimated=false,settled_at=clock_timestamp()
+      const updated=await db.query(`UPDATE charges SET micros=$3,estimated=false,settled_at=clock_timestamp(),
+          account_id=coalesce(interrupted_owner,account_id),quota_id=coalesce(interrupted_quota,quota_id),
+          interrupted_owner=NULL,interrupted_quota=NULL,chat_holder=NULL
         WHERE id=$1 AND micros=$2 AND paid AND NOT held RETURNING id`,[id,item.previous,item.actual]);
       if(!updated.rowCount) throw Error("Reconcile against the current booked or estimated amount");
       delta-=item.previous;

@@ -9,7 +9,7 @@
  * database is not reachable during the matching, the last known state remains, and an active
  * emergency stop is thus never cancelled by a database error.
  */
-import { db, emergencyStopTable } from "@workspace/db";
+import { activeChats,db, emergencyStopTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
 import { setEmergencyStopState, emergencyStopActive, emergencyStopReason } from "./emergency-stop-state";
@@ -31,6 +31,7 @@ export async function setEmergencyStop(active: boolean, reason = ""): Promise<Em
   setEmergencyStopState(active, text);
   // All other instances immediately, not just the next 15-second match.
   void sendEvent({ art: "notstopp" });
+  if(active)await db.update(activeChats).set({cancelled:true});
   logger.warn({ aktiv: active }, active ? "NOT-STOPP gesetzt" : "Not-Stopp aufgehoben");
   return { aktiv: active, grund: text, geaendertAt: now.toISOString() };
 }

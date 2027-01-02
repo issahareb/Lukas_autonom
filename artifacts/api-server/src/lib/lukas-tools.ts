@@ -7,6 +7,7 @@ import { scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, observationTool } from "./workspace-evidence";
 import { workspaceSchema, workspaceSchemas } from "./workspace-tools";
+import { localComputerTools, operation, type PersonalComputer } from "./cloud-computer";
 import { isCheckFollowup } from "@workspace/lukas-core/agent/follow-up";
 import { inspectWithoutSetup } from "@workspace/lukas-core/agent/skill-mcp";
 import { commandAvailable, inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
@@ -76,6 +77,9 @@ async function readDiagnose(hours: number): Promise<string> {
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
 export type ToolContext = {
+  computer?: PersonalComputer;
+  computerCall?: string;
+  computerCurrent?: () => Promise<boolean>;
   onFormQuestion?: (visible: boolean) => void;
   onAmbiguousTarget?: () => void;
   onHumanCheck?: (session:string) => void;
@@ -89,6 +93,16 @@ export async function executeLukasTool(
   // Reserve built-in names even when their module is disabled. Other names
   // still need a registered, permitted connector and its own policy decision.
   const target = name === "mcp_call" && !input.server && typeof input.tool === "string" ? input.tool.trim() : "";
+  if (ctx.computer && (localComputerTools.has(name) || localComputerTools.has(target)))
+    throw Error("This turn uses the selected cloud computer only");
+  if (name === "cloud_computer") {
+    if (!ctx.computer || !ctx.computerCall || !ctx.ownerDashboard || !ctx.conversationId || !ctx.signal)
+      throw Error("No selected computer authorization");
+    // Include a server-supplied destination in the policy fingerprint, never a credential.
+    input = { ...operation(input), destination: ctx.computer.target };
+    if (input.kind !== "status" && isCheckFollowup(ctx.rawUserMessage ?? ""))
+      throw Error("Verification only. Check the computer status.");
+  }
   if (!toolEnabled(name) || (moduleFor(target) && !toolEnabled(target)))
     throw Error("Tool disabled by installation");
   // Only the authenticated dashboard route can set this flag. Discovery and
@@ -167,7 +181,7 @@ export async function executeLukasTool(
   // if the caller cancelled while we were loading the connector.
   ctx.signal?.throwIfAborted();
   const phoneApprovalId = ctx.ownerDashboard && name === "ruf_an" ? ctx.phoneApprovalId : undefined;
-  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector, phoneApprovalId, ctx.voice);
+  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector, phoneApprovalId, ctx.voice, ctx.computer);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) {
@@ -197,7 +211,8 @@ export async function executeLukasTool(
   };
   // From here, foreign text is in context — tools with a great impact need approval (see policy.ts,
   // FREMDINTENT).
-  await markExternalContent(ctx.conversationId, name, ctx.progressKey);
+  if (name !== "cloud_computer" || !["status","save"].includes(String(input.kind)))
+    await markExternalContent(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
   await ctx.lease?.check();
   if (name==="skill_lesen" && ctx.ownerDashboard && ctx.conversationId && ctx.conversationId>0) {

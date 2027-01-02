@@ -13,9 +13,19 @@ struct MessageView: View {
     let open: (ChatFile) -> Void
     let report: () -> Void
     @State private var copied = false
+    @State private var showModels = false
+
+    private var uses: [Message.ModelUse] {
+        if let live = chat.turn, message.id == live.savedMessageId || chat.joined.contains(where: { $0.id == message.id }) {
+            return live.modelUses
+        }
+        return message.modell?.uses ?? []
+    }
 
     var body: some View {
-        content.sheet(item: $branch) { item in
+        content.sheet(isPresented: $showModels) {
+            ModelHistorySheet(uses: uses, recorded: message.modell, live: chat.turn?.savedMessageId == message.id)
+        }.sheet(item: $branch) { item in
             if let cloud = app.cloud { DeskActionPage(cloud: cloud, action: item).environment(app) }
         }
     }
@@ -25,21 +35,27 @@ struct MessageView: View {
             QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open, helpers: chat.helpers, menu: AnyView(menu))
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
+                let steps = message.steps ?? []
+                if !steps.isEmpty || !uses.isEmpty {
+                    StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }, uses: uses)
+                }
                 if let tip = message.tip { TipCard(text: tip) }
                 if !message.content.isEmpty { MarkdownView(text: message.content).lineSpacing(3).textSelection(.enabled) }
                 FilesView(files: chat.files(of: message), service: chat.service, open: open)
                 actions
             }
+            .contentShape(.rect)
+            .contextMenu { menu }
         }
     }
 
-    /// A long press on the own message: who answered it, and who else could.
+    /// Keep model history available even when manual selection is hidden.
     @ViewBuilder private var menu: some View {
         Section(answeredBy) {
+            Button(t("Model history", "Modellverlauf"), systemImage: "list.bullet.rectangle") { showModels = true }
             if canBranch { Button(t("Branch here", "Ab hier verzweigen"), systemImage: "arrow.triangle.branch", action: split) }
             Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
-            if !chat.helpers.isEmpty {
+            if message.role == .user && !chat.helpers.isEmpty {
                 Menu(t("Send to …", "Senden an …"), systemImage: "paperplane") {
                     ForEach(chat.helpers) { helper in
                         Button { chat.pass(message, to: helper) } label: { Text(helper.name); Text(helper.purpose) }
@@ -51,6 +67,12 @@ struct MessageView: View {
     }
 
     private var answeredBy: String {
+        if !uses.isEmpty {
+            let names = uses.reduce(into: [String]()) { result, use in
+                if !result.contains(use.modell) { result.append(use.modell) }
+            }
+            return names.map(ModelChoice.shortName).joined(separator: " · ")
+        }
         guard let used = message.modell else { return t("The model of this message was not recorded", "Zu dieser Nachricht ist kein Modell gespeichert") }
         let name = ModelChoice.shortName(used.modell), place: String? = used.eigenerServer == true ? t("on your own server", "auf deinem eigenen Server") : nil
         let parts: [String?] = [used.auto ? t("Auto chose ", "Auto hat gewählt: ") + name : t("You chose ", "Von dir gewählt: ") + name, used.depth.map { t("Thinking: ", "Denktiefe: ") + $0.name }, place]
@@ -98,6 +120,110 @@ struct MessageView: View {
     }
 }
 
+private struct ModelHistorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let uses: [Message.ModelUse]
+    let recorded: Message.Model?
+    let live: Bool
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ModelHistory(uses: uses, recorded: recorded, live: live)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+            .navigationTitle(t("Model history", "Modellverlauf"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(t("Done", "Fertig")) { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Show only dispatch metadata. A tool request is separate from the host's execution below.
+private struct ModelHistory: View {
+    let uses: [Message.ModelUse]
+    let recorded: Message.Model?
+    let live: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let recorded {
+                Text(recorded.auto ? t("Automatic routing", "Automatische Modellwahl") : t("Manual selection", "Manuelle Modellwahl"))
+                    .font(.caption.weight(.medium)).foregroundStyle(.muted)
+            }
+            if uses.isEmpty {
+                if let recorded {
+                    Text(verbatim: recorded.modell).font(.subheadline.bold())
+                    if let depth = recorded.depth { Text(depth.name) }
+                    Text(t("Individual calls were not recorded.", "Einzelne Aufrufe wurden nicht aufgezeichnet."))
+                } else {
+                    Text(live ? t("No model reported yet.", "Noch kein Modell gemeldet.") :
+                        t("No model history recorded.", "Kein Modellverlauf gespeichert."))
+                }
+            }
+            ForEach(uses) { use in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "\(use.index) · \(use.modell)")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.ink)
+                    Text(purpose(use)).foregroundStyle(.ink)
+                    if let tools = use.tools, !tools.isEmpty {
+                        Text(t("Requested tools", "Angeforderte Werkzeuge")).font(.caption.weight(.medium))
+                        ForEach(tools, id: \.self) { tool in
+                            Label(ToolLabels.label(tool, .request, language: AppLanguage.code), systemImage: ToolLabels.symbol(tool))
+                        }
+                    }
+                    Text(details(use)).font(.caption)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("model-use-\(use.index)")
+            }
+        }
+        .font(.footnote).foregroundStyle(.muted)
+    }
+
+    private func purpose(_ use: Message.ModelUse) -> String {
+        switch use.purpose {
+        case "helper": t("Subtask", "Teilaufgabe")
+        case "results": t("Process tool results", "Werkzeugergebnisse auswerten")
+        case "translate": t("Translate progress", "Fortschritt übersetzen")
+        case "check": t("Check the answer", "Antwort prüfen")
+        case "final": t("Compose final answer", "Abschlussantwort formulieren")
+        case "polish": t("Edit wording", "Formulierung überarbeiten")
+        case "video": t("Review video", "Video auswerten")
+        case "search": t("Web search", "Websuche")
+        case "chat": use.tools?.isEmpty == false ? t("Choose tools", "Werkzeuge auswählen") : t("Work on reply", "Antwort bearbeiten")
+        default: t("Additional model call", "Weiterer Modellaufruf")
+        }
+    }
+
+    private func details(_ use: Message.ModelUse) -> String {
+        var labels = [String]()
+        if use.eigenerServer { labels.append(t("Custom model server", "Eigener Modellserver")) }
+        if let depth = use.denktiefe.flatMap(ThinkingDepth.init(rawValue:)) {
+            labels.append(t("Thinking depth ", "Denktiefe ") + depth.name)
+        }
+        switch use.reason {
+        case "fallback": labels.append(t("Fallback", "Ausweichmodell"))
+        case "retry": labels.append(t("Retry", "Neuer Versuch"))
+        case "raised": labels.append(t("Higher difficulty", "Höherer Schwierigkeitsgrad"))
+        case "budget": labels.append(t("Budget adjustment", "Wechsel wegen Kontingent"))
+        case "premium": labels.append(t("Premium selection", "Premium-Auswahl"))
+        default: break
+        }
+        let status = switch use.status {
+        case "running": t("Running", "Läuft")
+        case "failed": t("Failed", "Fehlgeschlagen")
+        case "returned": t("Result received", "Ergebnis erhalten")
+        case "empty": t("Empty reply", "Leere Antwort")
+        case "partial": t("Incomplete", "Unvollständig")
+        case "refused": t("Declined", "Abgelehnt")
+        default: t("Outcome unknown", "Ausgang unbekannt")
+        }
+        return (labels + [status]).joined(separator: " · ")
+    }
+}
+
 struct QuestionBubble: View {
     let text: String
     let files: [ChatFile]
@@ -114,6 +240,7 @@ struct QuestionBubble: View {
         VStack(alignment: .trailing, spacing: 8) {
             if let notice { NoticeQuote(subject: notice) }
             FilesView(files: files, service: service, open: open, alignment: .trailing)
+                .contextMenu { if text.isEmpty, let menu { menu } }
             if !text.isEmpty {
                 if let call {
                     Label(t("To ", "An ") + (helpers.first { $0.id == call.agent }?.name ?? call.agent.capitalized), systemImage: "paperplane.fill")
@@ -216,7 +343,9 @@ struct FileTile: View {
 /// What Lukas did for an answer. Closed by default, every step can be read.
 struct StepsView: View {
     let entries: [ChatTurn.Entry]
-    var isLive = false
+    var uses: [Message.ModelUse] = []
+    var live: ChatTurn?
+    var status: String?
     @State private var isOpen = false
 
     private var count: Int { entries.reduce(0) { if case .step = $1 { $0 + 1 } else { $0 } } }
@@ -225,7 +354,12 @@ struct StepsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { withAnimation(.snappy) { isOpen.toggle() } } label: {
                 HStack(spacing: 7) {
-                    Text(title).font(.subheadline)
+                    if let live, status != nil {
+                        HeadView(expression: live.phase == .working ? .neutral : .curious, thinks: true, follows: false)
+                            .environment(\.chatReaction, live.phase == .starting || live.phase == .thinking ? live.reaction : nil)
+                            .frame(width: 44, height: 44)
+                    }
+                    Text(status ?? title).font(.subheadline).contentTransition(.opacity)
                     Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
                 }
                 .foregroundStyle(.muted).frame(minHeight: 32).contentShape(.rect)
@@ -233,6 +367,9 @@ struct StepsView: View {
             .buttonStyle(.plain).accessibilityHint(isOpen ? t("Closes the steps", "Schließt die Schritte") : t("Shows the steps", "Zeigt die Schritte"))
             if isOpen {
                 VStack(alignment: .leading, spacing: 13) {
+                    if !uses.isEmpty || live != nil {
+                        ModelHistory(uses: uses, recorded: nil, live: live != nil)
+                    }
                     ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in EntryView(entry: entry) }
                 }
                 .padding(.leading, 14)
@@ -242,6 +379,7 @@ struct StepsView: View {
     }
 
     private var title: String {
+        if count == 0 && !uses.isEmpty { return t("Model history", "Modellverlauf") }
         guard count > 0 else { return t("Thoughts", "Gedanken") }
         return count == 1 ? t("1 step", "1 Schritt") : t("\(count) steps", "\(count) Schritte")
     }
@@ -270,31 +408,35 @@ private struct EntryView: View {
 struct TurnView: View {
     let chat: ChatModel
     let turn: ChatTurn
+    @State private var showModels = false
+    private func liveMenu(_ text: String) -> some View {
+        Group {
+            Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            Button(t("Model history", "Modellverlauf"), systemImage: "list.bullet.rectangle") { showModels = true }
+        }
+    }
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         // As soon as the saved question is in the list, it must not appear twice.
         if !chat.messages.contains(where: { $0.id == turn.savedMessageId }) {
-            QuestionBubble(text: turn.question, files: chat.sent.files, notice: chat.sent.notice.map { .some($0.betreff) }, service: chat.service, open: open)
+            QuestionBubble(text: turn.question, files: chat.sent.files, notice: chat.sent.notice.map { .some($0.betreff) }, service: chat.service, open: open, menu: AnyView(liveMenu(turn.question)))
         }
-        ForEach(chat.joined.filter { row in !chat.messages.contains { $0.id == row.id } }, id: \.id) { QuestionBubble(text: $0.text, files: [], notice: nil, service: chat.service, open: open) }
+        ForEach(chat.joined.filter { row in !chat.messages.contains { $0.id == row.id } }, id: \.id) { QuestionBubble(text: $0.text, files: [], notice: nil, service: chat.service, open: open, menu: AnyView(liveMenu($0.text))) }
         VStack(alignment: .leading, spacing: 12) {
-            if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
-                HStack(spacing: 12) {
-                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true, follows: false).frame(width: 44, height: 44)
-                    Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
-                }
-                .accessibilityElement(children: .combine)
-                .environment(\.chatReaction, turn.phase == .starting || turn.phase == .thinking ? turn.reaction : nil)
-                .animation(.smooth, value: now)
+            let busy = turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking
+            let hasSteps = turn.entries.contains { if case .step = $0 { true } else { false } }
+            if busy || hasSteps || !turn.modelUses.isEmpty {
+                StepsView(entries: hasSteps ? turn.entries : [], uses: turn.modelUses, live: turn, status: busy ? now : nil)
+                    .animation(.smooth, value: now)
             }
-            if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
             if let card = turn.frontier, card.isOpen { FrontierCardView(chat: chat, card: card) }
             if let tip = turn.tip { TipCard(text: tip) }
-            if !turn.reply.isEmpty { WritingView(writing: chat.writing) }
+            if !turn.reply.isEmpty { WritingView(writing: chat.writing).contextMenu { liveMenu(turn.reply) } }
         }
         .animation(still ? nil : .smooth(duration: 0.35), value: shape)
+        .sheet(isPresented: $showModels) { ModelHistorySheet(uses: turn.modelUses, recorded: nil, live: true) }
     }
 
     /// What stands there, without the words themselves. They flow on their own.

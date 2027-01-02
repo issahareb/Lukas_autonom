@@ -27,7 +27,10 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
+import { githubLink } from "./project-github";
+import { projectRun, projectState, projectActions, selection, control } from "./projects";
 import { runInWorkspace, WorkspaceError } from "./workbench";
+import { authorizeComputer, delegate, revoke, DelegationDenied } from "./computer-delegation";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
@@ -162,12 +165,6 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   shopPages(app,pool,limit(90,MINUTE,"skill-shop"));
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
   app.get("/api/plugins/google/callback", limit(60, MINUTE, "gmail-callback"), gmailReturn);
-  app.use("/api", async (req, _res, next) => {
-    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
-    if (!token || !account) throw new Declined(401, say(req).signIn);
-    Object.assign(req, { account, token });
-    next();
-  });
   const who = (req: Request) => (req as Signed).account;
   // Signed computer requests share an account budget across devices, not a
   // household NAT address. The global IP guard still runs before authentication.
@@ -175,6 +172,73 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     windowMs: MINUTE, limit: count, standardHeaders: false, legacyHeaders: false,
     keyGenerator: req => who(req),
     handler: (req, _res, next) => next(new WorkspaceError(429, "frequency", say(req).tooFast)),
+  });
+
+  const runLimit = computerLimit(12);
+  const checkComputer = async (account: string) => {
+    if (!config.ide || !computers || !(await planOf(pool, account, config.grants)).plan.computer)
+      throw new WorkspaceError(403, "unavailable", "Computer unavailable");
+    if (!await allowed(pool, config, account)) throw new WorkspaceError(403, "access", "Check AI consent");
+    return computers;
+  };
+
+  // A distinct scheme and a single terminal route. Never turn a lease into a signed-in session.
+  app.post("/api/cloud/computer/bridge", async (req, res, next) => {
+    const key = /^Computer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
+    const grant = await authorizeComputer(pool, key, req.body);
+    if (req.body.action === "close") { res.status(204).end(); return; }
+    const machine = await checkComputer(grant.account);
+    if (grant.lease) { res.json({ lease: grant.lease, target: grant.target, autonomous:grant.autonomous, project: (await selection(pool,grant.account))?.name }); return; }
+    if (!grant.active) throw missing(req);
+    if (req.body.action === "status") { const {standing}=await import("./plans");
+      const state=await standing(pool,grant.account,config.grants);
+      res.json({ state: await machine.status(grant.account), funded:!state.saving && state.left.strong>0 }); return; }
+    if (req.body.action==="progress") {
+      const row=(await pool.query("SELECT phase,code,output,truncated FROM project_runs WHERE account_id=$1 AND turn_id=$2 AND id=$3",
+        [grant.account,req.body.turn,req.body.operation])).rows[0];
+      if(!row) throw missing(req);
+      if(["waiting","authorized","active","stopping"].includes(row.phase)) res.status(202).json({pending:true});
+      else res.json({output:row.output,code:row.phase==="done"?0:row.phase==="unknown"?null:row.code||1,
+        truncated:row.truncated,timedOut:row.code===124,lost:row.phase==="unknown"});
+      return;
+    }
+    Object.assign(req, { account: grant.account });
+    res.locals.computerActive = grant.active;
+    next();
+  }, runLimit, async (req, res) => {
+    const cancel = new AbortController();
+    const active: () => Promise<boolean> = res.locals.computerActive;
+    if (computers && projectActions.includes(req.body.operation?.kind)) {
+      let accepted=false;
+      try {
+        const receipt=await projectRun({pool,config,machines:computers,web,account:who(req)},req.body.operation,cancel,{
+          direct:false,live:active,turn:req.body.turn,
+          accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({pending:true}); }
+        });
+      if(!accepted && !res.destroyed)res.json(receipt);
+      } catch(error) { if(!accepted) throw error; }
+      return;
+    }
+    res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
+    res.json(await runInWorkspace(pool, config, computers, who(req), req.body.operation, cancel,
+      async () => await active() && await allowed(pool, config, who(req))));
+  });
+
+  app.use("/api", async (req, _res, next) => {
+    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
+    if (!token || !account) throw new Declined(401, say(req).signIn);
+    Object.assign(req, { account, token });
+    next();
+  });
+  app.post("/api/cloud/computer/delegate", computerLimit(60), async (req, res) => {
+    if (!bearer(req)) throw missing(req);
+    await checkComputer(who(req));
+    res.json(await delegate(pool, (req as Signed).token, who(req), req.body));
+  });
+  app.post("/api/cloud/computer/revoke", computerLimit(60), async (req, res) => {
+    if (!bearer(req)) throw missing(req);
+    await revoke(pool, (req as Signed).token, req.body?.link);
+    res.status(204).end();
   });
 
   mailboxRoutes(app, pool, config.secret, who, bearer, limit(30, MINUTE, "mailbox"), limit(8, 10 * MINUTE, "mail-connect"));
@@ -396,6 +460,48 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   // Account from the authenticated session only. Never allocate, wake or run
   // a machine just to show its state on a phone.
+  const projectPath="/api/cloud/computer/projects";
+  app.get(projectPath,computerLimit(120),async(req,res)=>{
+    if(!bearer(req)) throw missing(req);
+    res.json(await projectState(pool,who(req),(req as Signed).token,req.query.link));
+  });
+  app.get(projectPath+"/:id",computerLimit(120),async(req,res)=>{
+    if(!bearer(req)||!validId(String(req.params.id).toLowerCase())) throw missing(req);
+    const {rows:[result]}=await pool.query("SELECT output FROM project_runs WHERE account_id=$1 AND id=$2 AND (heartbeat>now()-interval '30 days' OR phase IN ('active','waiting','authorized'))",[who(req),req.params.id]);
+    if(!result) throw missing(req);
+    res.json(result);
+  });
+  app.post(projectPath+"/control",computerLimit(90),async(req,res)=>{
+    if(!bearer(req)) throw missing(req);
+    const action=req.body?.action;
+    if(!["stop","haltTask","disconnect"].includes(action)) await checkComputer(who(req));
+    if(action==="connect"||action==="finish"||action==="disconnect"){
+      try{await githubLink(pool,who(req),config.secret)(action);}
+      catch{throw new WorkspaceError(409,"github","Check GitHub App configuration or authorization");}
+      res.json({ok:true});return;
+    }
+    await control(pool,who(req),req.body??{},(req as Signed).token);
+    res.json({ok:true});
+  });
+  app.post(projectPath,runLimit,async(req,res)=>{
+    const session=bearer(req), account=who(req);
+    if(!session) throw missing(req);
+    const machines=await checkComputer(account);
+    const {githubToken="",...operation}=req.body??{};
+    if(req.body) delete req.body.githubToken;
+    if(typeof githubToken!=="string" || (githubToken && !["checkout","publish"].includes(operation.kind))) throw missing(req);
+    const token=githubToken || (["checkout","publish"].includes(operation.kind)
+      ? await githubLink(pool,account,config.secret)("token") : "");
+    // A closed phone doesn't revoke an accepted command. An explicit stop,
+    // a changed project, the emergency stop and a lost session do.
+    let accepted=false;
+    const running=projectRun({pool,config,machines,web,account},operation,new AbortController(),{
+      direct:true,session,token,live:async()=>await identity.account(session)===account,
+      accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({ok:true}); }
+    });
+    try { await running; }
+    catch(error) { if(accepted) return; if(error instanceof WorkspaceError) throw error; throw new WorkspaceError(503,"unknown","Check project history"); }
+  });
   app.get("/api/cloud/computer/status", computerLimit(30), async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!config.ide || !computers) throw missing(req);
@@ -417,13 +523,17 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!row) throw missing(req);
     res.json({ phase: row.executing ? "running" : "preparing" });
   });
-  app.post("/api/cloud/computer/run", computerLimit(12), async (req, res) => {
+  app.post("/api/cloud/computer/run", runLimit, async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
   });
   /** Lukas' computer with everything on it. The account says whether there is one. */
-  app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req)); res.status(204).end(); });
+  app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req));
+    await pool.query("DELETE FROM computer_projects WHERE account_id=$1",[who(req)]);
+    await pool.query("DELETE FROM project_runs WHERE account_id=$1",[who(req)]);
+    await pool.query("DELETE FROM computer_delegations WHERE account_id=$1",[who(req)]);
+    res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
@@ -526,11 +636,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json(receipt);
   });
   app.get(chat, async (req, res) => {
-    const { rows } = await pool.query<{ id: number; unread: boolean }>(
-      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
+    const { rows } = await pool.query<{ id: number; unread: boolean;active?:boolean }>(
+      `SELECT c.id, c.title, EXISTS(SELECT 1 FROM active_chats r WHERE r.account_id=c.account_id AND r.conversation_id=c.id AND NOT cancelled) AS active, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
        FROM conversations c LEFT JOIN LATERAL (SELECT id, role, created_at FROM messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) m ON true
        WHERE c.account_id=$1 AND NOT c.archived AND c.lock_hash IS NULL ORDER BY c.pinned DESC, 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
-    res.json(rows.map((row) => { const running = !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
+    res.json(rows.map(({active,...row}) => { const running = !!chats.turnOf(row.id)||!!active; return { ...row, running, unread: row.unread && !running }; }));
   });
   app.post(chat, async (req, res) => {
     const title = String(req.body?.title ?? "").replace(/\p{C}/gu, " ").trim().slice(0, 200) || "Chat";
@@ -538,11 +648,15 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get(chat + "/:id", async (req, res) => {
     const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
+    const stored=turn?undefined:(await pool.query("SELECT created,question_id,budget_note FROM active_chats WHERE account_id=$1 AND conversation_id=$2 AND NOT cancelled",[who(req),conversation.id])).rows[0];
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
     const waiting = !turn && !!await chats.card(conversation.id, who(req));
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || waiting, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+    // A transient status for existing clients. It never enters model history.
+    if(stored?.budget_note)messages.rows.push({id:-stored.question_id,conversationId:conversation.id,
+      role:"assistant",temporary:true,content:stored.budget_note,createdAt:stored.created});
+    res.json({ ...conversation, budgetPause:stored?.budget_note??null, messages: messages.rows, laeuft: !!turn || !!stored || waiting, ...(turn || stored ? { laeuftSeit: (turn?.startedAt??stored.created).toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
@@ -586,7 +700,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.post(chat + "/:id/stop", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
-    res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
+    res.json({ gestoppt: await chats.stopPersisted(who(req), id, turn || undefined) });
   });
   app.post(chat + "/:id/add", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), key = String(req.body?.key ?? ""), text = typeof req.body?.content === "string" ? req.body.content.trim() : "";
@@ -654,6 +768,10 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   app.use((req, _res, next) => next(missing(req)));
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (error instanceof DelegationDenied) {
+      res.status(403).json({ error: "Computer authorization unavailable", reason: "access" });
+      return;
+    }
     const status = error instanceof Declined || error instanceof Refused ? error.status : error instanceof NotFromApple ? 400 : error instanceof AlreadyUsed ? 409 : Number((error as { status?: unknown })?.status) || 500;
     const text = error instanceof Declined ? error.message : error instanceof Refused ? refusal(error, language(req)) : error instanceof NotFromApple ? say(req).purchase
       : error instanceof AlreadyUsed ? say(req).purchaseTaken : status < 500 ? say(req).empty : say(req).broken;

@@ -98,6 +98,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // will land directly on the droplet — then riskFor() will automatically upgrade to R3 at the
   // bottom.
   execute_command: "R1",
+  // Only for the offline account sandbox with a concurrent explicit computer grant.
+  cloud_computer: "R1",
   execute_on_host: "R3",
   reset_sandbox: "R1",
 
@@ -166,7 +168,7 @@ function classifiedTool(name: string, input: Record<string, unknown>, connector?
 
 const OUTBOUND_TOOLS = new Set([
   "email_send", "send_sms", "ruf_an", "plane_rueckruf", "browser_do", "browse_page", "motion_video",
-  "fetch_url", "web_search", "execute_command", "execute_on_host", "propose_code_change",
+  "cloud_computer", "fetch_url", "web_search", "execute_command", "execute_on_host", "propose_code_change",
   "github_read_path", "github_search_code", "email_search", "mcp_call",
 ]);
 
@@ -174,7 +176,7 @@ const OUTBOUND_TOOLS = new Set([
 export const DEFAULT_RISK: RiskTier = "R2";
 
 export const EXTERNAL_CONTENT_GOALS = new Set([
-  "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
+  "cloud_computer", "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
   "plane_dauerauftrag", "schedule_goal", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
 
@@ -208,6 +210,7 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string;
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  if (tool === "cloud_computer" && input.kind === "status") return "R0";
   if (tool === "skill_install") return "R3";
   // A direct package command cannot inherit a standing sandbox grant.
   if (tool === "execute_command" && typeof input.command==="string" &&
@@ -485,6 +488,7 @@ export async function checkPolicy(
   connector?: ConnectorReview,
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
+  computer?: import("./cloud-computer").PersonalComputer,
 ): Promise<PolicyDecision> {
   const isolatedWallet = sensitiveProfile === "broker" && needsWalletStamp(tool,input);
   if ((isolatedWallet && !moduleEnabled("wallet")) || !toolEnabled(tool) || profileBlocks(tool) || (!isolatedWallet && sensitiveProfile !== "legacy" && tool === "browser_do" &&
@@ -504,8 +508,12 @@ export async function checkPolicy(
   // select its destination on the strength of the normal reading exemption.
   const navigation = tool === "browser_do" && Array.isArray(input.schritte) &&
     input.schritte.some(step => step?.art === "oeffne");
+  // The account owner can opt into a sequence of offline steps for one
+  // selected project and session. External effects keep normal approvals.
+  const approvedOffline = tool==="cloud_computer" && !!computer && input.destination===computer.target &&
+    computer.offlineGrant(input.kind) && !connector && !voice;
   const afterSource = financial || navigation ? await hasRecentExternalSource(conversationId, progressKey)
-    : await requiresSourceApproval(tool, conversationId, progressKey);
+    : approvedOffline || (tool === "cloud_computer" && input.kind === "status") ? false : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && (!connector || !purchase.server))
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};

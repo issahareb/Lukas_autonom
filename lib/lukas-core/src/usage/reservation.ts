@@ -5,6 +5,8 @@ import { planCharge } from "./goal-budget.ts";
 import { debitDelegationHold } from "./delegation-budget.ts";
 import { holdReceipt, type CaptureHold } from "./hold-receipt.ts";
 
+export class AttemptBudgetDenied extends Error {}
+
 export type AttemptLimit = { account: string; maximumMicros: number };
 
 /**
@@ -42,6 +44,6 @@ export async function reserveModelAttempt(route: { provider: string; model: stri
      RETURNING id::text, reserved_microusd::text`,
     [account, route.provider, route.model, maxOutput, ...plan.params, ...(limit ? [limit.maximumMicros] : [])],
   );
-  if (result.rowCount !== 1) throw Error(localizedCopy.reserveModelAttemptModelCallBlockedWithoutSufficient);
+  if (result.rowCount !== 1) throw new AttemptBudgetDenied(localizedCopy.reserveModelAttemptModelCallBlockedWithoutSufficient);
   capture?.(holdReceipt(account, result.rows[0]));
 }

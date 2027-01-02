@@ -269,6 +269,7 @@ export class AttemptReplay extends Error {
   constructor(readonly reservation:string, readonly completed:boolean) { super("Attempt already admitted"); }
 }
 export type Wanted = {
+  chatHolder?:string;
   attemptKey?:string;
   videoId?: string;
   requiresComputer?: boolean;
@@ -318,6 +319,9 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     if (!item.free) await client.query("SELECT pg_advisory_xact_lock(726513912)");
     const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     if (!person || person.stopped) throw new Halted("Stopped");
+    if(item.chatHolder && !(await client.query(
+      "SELECT 1 FROM active_chats WHERE account_id=$1 AND holder=$2 AND NOT cancelled FOR UPDATE",
+      [account,item.chatHolder])).rowCount)throw new Halted("Chat lease lost");
     if(key) {
       const known=(await client.query(`SELECT a.reservation,a.fingerprint,
         EXISTS(SELECT FROM pool_receipts r WHERE r.reservation=a.reservation) completed
@@ -366,8 +370,8 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     }
     if (capped && (micros>maximum || micros<(item.least ?? 0))) return;
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
-    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at,operator_computer) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now(),$11) RETURNING id",
-      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null, operator]);
+    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at,operator_computer,chat_holder) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now(),$11,$12) RETURNING id",
+      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null, operator,item.chatHolder??null]);
     if(key) await client.query("INSERT INTO pool_attempts(token,fingerprint,reservation) VALUES($1,$2,$3)",[key,fingerprint,id]);
     return {
       attemptKey:item.attemptKey, micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,

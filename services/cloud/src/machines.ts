@@ -12,7 +12,9 @@ import { computerResources } from "./pool-policy";
 import type { Config } from "./config";
 
 export type Ran = { code: number | null; out: Buffer; err: string; late: boolean };
-export type Order = { existingOnly?: boolean; seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
+export type TerminalIO = { output:(data:string)=>void; input?:()=>Promise<string> };
+export type Continuous = { id:string; holder:string; freeDailyUsd:number; background:boolean; attach?:string; onSession?:(id:string)=>Promise<void> };
+export type Order = { continuous?:Continuous; terminal?:TerminalIO; existingOnly?: boolean; seconds: number; stdin?: Uint8Array; /** Bytes of the output to keep. */ most?: number; signal?: AbortSignal };
 export interface Machine {
   readonly id: string;
   readonly state?: "running" | "sleeping" | "unknown";
@@ -73,13 +75,36 @@ export function railwayMachines({ token, environment, region }: NonNullable<Conf
   const wrap = (box: Sandbox): Machine => ({
     id: box.id,
     state: box.status === "RUNNING" ? "running" : box.status === "SLEEPING" ? "sleeping" : "unknown",
-    async run(command, { seconds, stdin, most = 1_000_000, signal }) {
+    async run(command, { seconds, stdin, terminal, continuous, most = 1_000_000, signal }) {
       // What is printed can be bytes, for example a picture. Therefore it travels as text.
-      const handle = box.exec(`set -o pipefail; { ${command}\n} | head -c ${most} | base64 -w0`, { timeoutSec: seconds + 20, maxOutputBytes: most * 2, ephemeral: true, ...(signal ? { signal } : {}), ...(stdin ? { stdin: true } : {}) });
-      // Whether everything arrived is for the command to say.
-      if (stdin) void handle.stdin.write(stdin).then(() => handle.stdin.end()).catch(() => undefined);
-      const result = await handle;
-      return { code: result.exitCode, out: Buffer.from(result.stdout, "base64"), err: result.stderr, late: result.timedOut };
+      const live = !!terminal;
+      const script = live ? command : `set -o pipefail; { ${command}\n} | head -c ${most} | base64 -w0`;
+      const options = { ...(!continuous?{timeoutSec:seconds+20,ephemeral:true}:{}), maxOutputBytes:live?most:most*2,
+        ...(signal?{signal}:{}), ...(!continuous?.attach && (stdin||terminal?.input)?{stdin:true}:{}),
+        ...(terminal?{onStdout:(chunk:string|Uint8Array)=>terminal.output(typeof chunk==="string"?chunk:Buffer.from(chunk).toString())}:{}) };
+      const handle = continuous?.attach ? box.exec({sessionName:continuous.attach},options) : box.exec(script,options);
+      if (continuous && !continuous.attach) {
+        try { await continuous.onSession!(await handle.sessionName); }
+        catch(error) { await handle.kill(); await Promise.resolve(handle).catch(()=>{}); throw error; }
+      }
+      if (stdin) void (async()=>{
+        for(let i=0;i<stdin.length;i+=65536) await handle.stdin.write(stdin.subarray(i,i+65536));
+        await handle.stdin.end();
+      })().catch(()=>undefined);
+      let busy=false;
+      const poll=terminal?.input ? setInterval(async()=>{
+        if (busy || signal?.aborted) return;
+        busy=true;
+        try {
+          const line=await terminal.input!();
+          if(line) await handle.stdin.write(Buffer.from(line));
+        } catch { clearInterval(poll); await Promise.resolve(handle.stdin.end()).catch(()=>undefined); }
+        finally { busy=false; }
+      },400) : undefined;
+      try {
+        const result=await handle;
+        return {code:result.exitCode,out:Buffer.from(result.stdout,live?"utf8":"base64"),err:result.stderr,late:result.timedOut};
+      } finally { clearInterval(poll); }
     },
     save: async (name) => {
       if (name.startsWith("lukas-base-")) throw Error("System checkpoint is read-only");

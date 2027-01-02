@@ -504,6 +504,25 @@ public final class LukasCloud: Sendable {
     }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
+    /// One instruction, bound to this Cloud login. The chat server never receives the session token.
+    public func computerTicket(link: UUID, turn: UUID, conversation: Int, expected: UUID) async throws -> String {
+        struct Ticket: Decodable { let ticket: String }
+        guard address.isEncrypted, conversation > 0 else { throw LukasError.notLukas }
+        let current = try await account()
+        guard current.id == expected, current.guest == nil, !current.isLoose else { throw LukasError.unauthorized }
+        try Task.checkCancellation()
+        let data = try await line.call("POST", "/cloud/computer/delegate", body: [
+            "link": link.uuidString.lowercased(), "turn": turn.uuidString.lowercased(), "conversation": conversation
+        ])
+        let result = try ServerLine.decoded(Ticket.self, data)
+        guard result.ticket.wholeMatch(of: /[A-Za-z0-9_-]{43}/) != nil else { throw LukasError.notLukas }
+        return result.ticket
+    }
+
+    public func revokeComputer(link: UUID) async throws {
+        _ = try await line.call("POST", "/cloud/computer/revoke", body: ["link": link.uuidString.lowercased()])
+    }
+
     /// Read-only, including before the account's first run.
     public func computerStatus() async throws -> String {
         struct Reply: Decodable, Sendable { let state: String }
@@ -873,5 +892,85 @@ extension LukasCloud {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
+    }
+
+    public struct ProjectBoard: Decodable, Sendable {
+        public struct Project: Decodable, Sendable, Identifiable {
+            public struct Origin: Decodable, Sendable {
+                public let repo, base, commit: String
+            }
+            public let name: String
+            public let selection: UUID?
+            public let autonomous: Bool
+            public let origin: Origin?
+            public var id: String { name }
+        }
+        public struct Run: Decodable, Sendable, Identifiable {
+            public struct Approval: Decodable, Sendable { public let detail: String }
+            public let id: UUID
+            public let project, kind, phase: String
+            public let code: Int?
+            public let proposal: Approval?
+            public var running: Bool { ["waiting", "authorized", "active", "stopping"].contains(phase) }
+        }
+        public struct Work: Decodable, Sendable, Identifiable {
+            public let id: UUID
+            public let project, lane, state, instruction, result, checkpoint: String
+            public let step: Int
+            public let micros, modelMicros: Double
+            public let lastModel: String?
+        }
+        public struct Settings: Decodable, Sendable {
+            public let project, setup: String
+            public let hosts: [String]
+        }
+        public struct Backup: Decodable, Sendable, Identifiable {
+            public let id: UUID
+            public let name: String
+        }
+        public struct Git: Decodable, Sendable {
+            public let linked: Bool
+            public let code: String?
+        }
+        public let git: Git?
+        public let projects: [Project]
+        public let runs: [Run]
+        public let tasks: [Work]?
+        public let backups: [Backup]?
+        public let settings: [Settings]?
+    }
+
+    private var projectsPath: String { "/cloud/computer/projects" }
+
+    public func projects(link: UUID?) async throws -> ProjectBoard {
+        try await line.get(projectsPath, query: link.map { ["link": $0.uuidString.lowercased()] } ?? [:])
+    }
+
+    public func projectOutput(_ id: UUID) async throws -> String {
+        struct Reply: Decodable { let output: String }
+        let reply: Reply = try await line.get(projectsPath + "/" + id.uuidString.lowercased())
+        return reply.output
+    }
+
+    public func projectControl(_ action: String, id: UUID? = nil, value: String = "") async throws {
+        guard address.isEncrypted else { throw LukasError.notLukas }
+        var body = ["action": action, "value": value]
+        if action == "task" { body["requestID"] = UUID().uuidString.lowercased() }
+        if let id { body["id"] = id.uuidString.lowercased() }
+        _ = try await line.call("POST", projectsPath + "/control", body: body)
+    }
+
+    public func projectCommand(_ kind: String, id: UUID, project: String, name: String, source: String,
+                               sha: String, githubToken: String) async throws {
+        guard address.isEncrypted else { throw LukasError.notLukas }
+        var request = line.request("POST", projectsPath)
+        request.timeoutInterval = 1100
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "requestID": id.uuidString.lowercased(), "project": project, "kind": kind,
+            "name": name, "source": source, "sha": sha, "githubToken": githubToken
+        ])
+        let (head, data) = try await line.transport.load(request, limit: 32768)
+        try ServerLine.check(head, data)
     }
 }

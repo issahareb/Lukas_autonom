@@ -421,6 +421,20 @@
       "when": 1799100000000,
       "tag": "0059_memory_spaces",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1799150000000,
+      "tag": "0060_active_chats",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1799151000000,
+      "tag": "0061_chat_turn_receipts",
+      "breakpoints": true
     }
   ]
 }

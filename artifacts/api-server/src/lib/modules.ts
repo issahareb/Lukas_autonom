@@ -9,7 +9,7 @@ export const definitions = {
   media: ["motion_video"],
   browser: ["browser_do", "browser_uebergabe", "browse_page"],
   wallet: ["wallet"],
-  sandbox: ["execute_command", "execute_on_host", "reset_sandbox"],
+  sandbox: ["execute_command", "execute_on_host", "reset_sandbox", "cloud_computer"],
   github: ["github_list_repos", "github_search_code", "github_read_path", "read_code_proposal", "propose_code_change"],
   trading: ["get_trading_stats"],
   web: ["fetch_url", "web_search"],

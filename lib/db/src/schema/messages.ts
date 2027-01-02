@@ -24,7 +24,10 @@ export type ToolStep = {
 };
 
 /** The model behind the answer to a question. `auto`: Lukas chose it himself. */
-export type MessageModel = { modell: string; denktiefe: string | null; auto: boolean; eigenerServer?: boolean };
+export type MessageModel = { modell: string; denktiefe: string | null; auto: boolean; eigenerServer?: boolean;
+  uses?: Array<{ index: number; modell: string; eigenerServer: boolean; denktiefe: string | null;
+    purpose: string; status: string; reason?: string; tools?: string[] }>;
+};
 
 export const messages = pgTable("lukas_messages", {
   id: serial("id").primaryKey(),

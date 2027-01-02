@@ -11,6 +11,7 @@ export function profileBlocks(tool: string, profile = sensitiveProfile): boolean
   if (profile === "legacy") return false;
   switch (tool) {
     case "execute_on_host": return true;
+    case "cloud_computer":
     case "execute_command":
     case "reset_sandbox": return profile !== "sandbox";
     case "browser_do":

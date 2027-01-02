@@ -32,7 +32,7 @@ export function offline(command: string, seconds: number): string {
   // with the command and is never part of a saved account disk.
   const scratch = process.env.LUKAS_COMPUTER_TMPFS === "on"
     ? "mount -t tmpfs -o size=256m,mode=1777,nosuid,nodev tmpfs /tmp && " : "";
-  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
+  return `${seconds>0?"timeout -k 5 "+seconds+" ":""}unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
 }
 
 const PACKAGE = {
@@ -46,10 +46,19 @@ export const isSource = (value: string): value is Source => Object.hasOwn(PACKAG
  * Unpacks packages while the line is open. A user of its own does it, whose settings and programs the
  * other one cannot touch. The packages of the operating system come signed from Ubuntu.
  */
-export function install(from: Source, names: string[]): string | undefined {
+export function install(from: Source, names: string[], project?:string): string | undefined {
+  if (project!==undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(project)) return;
   if (!names.length || names.length > 15 || names.some((name) => name.length > 80 || !PACKAGE[from].test(name))) return;
   const list = names.map(quote).join(" "), setup = "cd / && setpriv --reuid setup --regid setup --init-groups --no-new-privs env -i HOME=/home/setup LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin";
   if (from === "apt") return `export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends -- ${list} 2>&1`;
+  if (project) {
+    // The setup user owns this directory. Never run package managers in the
+    // checkout, which may contain a hostile .npmrc, hooks or symlinks.
+    const dest=PACKAGES+"/project-"+project;
+    const prefix="install -d -o setup -g setup -m 755 "+dest+" && "+setup;
+    if (from==="npm") return prefix+" npm install --prefix "+dest+" --ignore-scripts --no-audit --no-fund --save --userconfig /dev/null -- "+list+" 2>&1";
+    return prefix+" /usr/bin/python3 -I -m pip install --isolated --no-input --disable-pip-version-check --only-binary :all: --upgrade --target "+dest+"/py --quiet -- "+list+" 2>&1";
+  }
   if (from === "npm") return `${setup} npm install --global --prefix ${PACKAGES}/node --ignore-scripts --no-audit --no-fund --userconfig /dev/null -- ${list} 2>&1`;
   return `${setup} /usr/bin/python3 -I -m pip install --isolated --no-input --disable-pip-version-check --only-binary :all: --upgrade --target ${PACKAGES}/py --quiet -- ${list} 2>&1`;
 }
@@ -142,6 +151,11 @@ export class Computers {
       }
       await beforeRun?.();
       order.signal?.throwIfAborted();
+      if (order.continuous && reservation) {
+        const {follow}=await import("./project-session");
+        const ran=await follow(this.pool,this.grants,account,machine,order,order.continuous,reservation,lease,command,METER);
+        return {...ran,lost:this.broken.delete(account)};
+      }
       const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
       // A timeout may truncate stderr. Read the cumulative counters without repeating the command.
       const reading = meter(ran.err) ? ran.err : await machine.run(METER, { seconds: 10 }).then(r => r.err, () => "");
@@ -156,6 +170,13 @@ export class Computers {
   }
   // A cancelled cold boot can still create an idle VM. Release the command
   // part and keep at most one idle hold until the collector takes a reading.
+  async reattach(account:string, machineId:string, lease:string, reservation:string, order:Order) {
+    const machine=await this.existing(account);
+    if (!machine || machine.id!==machineId || !order.continuous?.attach) throw Error("Session no longer available");
+    const {follow}=await import("./project-session");
+    return follow(this.pool,this.grants,account,machine,order,order.continuous,reservation,lease,"",METER);
+  }
+
   async cancelBeforeDispatch(account: string, hold: Hold) {
     if (!hold.operatorComputer || !hold.id) return hold.settle(0);
     const id = hold.id;

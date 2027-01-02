@@ -32,6 +32,9 @@ struct ModelSheet: View {
     @State private var providers: [ModelProvider]?
     @State private var problem: String?
     @State private var search = ""
+    @AppStorage("advancedModelSelection") private var advanced = false
+    @State private var reload = 0
+    @FocusState private var searching: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var lastTap: UUID?
     @Namespace private var space
@@ -48,21 +51,14 @@ struct ModelSheet: View {
                     depth
                     Text(t("Model", "Modell")).font(.headline).padding(.top, 14).accessibilityAddTraits(.isHeader)
                     row(nil, t("Auto", "Auto"), t("Lukas picks the best connected model for each task", "Lukas nimmt für jede Aufgabe das beste verbundene Modell"), "sparkles")
-                    if all.reduce(0, { $0 + $1.models.count }) > 8 { searchField }
-                    if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
-                    else if providers == nil { ProgressView().frame(maxWidth: .infinity).padding(24) }
-                    else if all.allSatisfy(\.models.isEmpty) {
-                        Text(t("Connect an AI provider in the dashboard to choose a model here.", "Verbinde im Dashboard einen KI-Anbieter, um hier ein Modell zu wählen.")).font(.subheadline).foregroundStyle(.muted)
-                    }
-                    ForEach(all.matching(search)) { provider in
-                        Text(provider.name).font(.footnote.weight(.semibold)).foregroundStyle(.muted).padding(.top, 8)
-                        ForEach(provider.models.prefix(Self.perProvider)) { model in
-                            row(model.id, model.name, model.depths.last.map { t("Thinking depth up to \($0.name)", "Denktiefe bis \($0.name)") } ?? t("No adjustable thinking depth", "Keine einstellbare Denktiefe"), "brain")
-                        }
-                        if provider.models.count > Self.perProvider {
-                            Text(t("\(provider.models.count - Self.perProvider) more. Search to find them.", "\(provider.models.count - Self.perProvider) weitere. Über die Suche findest du sie.")).font(.footnote).foregroundStyle(.muted)
-                        }
-                    }
+                        .accessibilityIdentifier("model-auto")
+                    Toggle(t("Enable advanced model selection", "Erweiterte Modellauswahl aktivieren"), isOn: toggle)
+                        .font(.subheadline.weight(.medium))
+                        .tint(Color.glow)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .cardSurface(20)
+                        .accessibilityIdentifier("advanced-model-selection")
+                    if advanced { catalog }
                 }
                 .padding(18)
             }
@@ -71,15 +67,55 @@ struct ModelSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Fertig")) { dismiss() }.accessibilityIdentifier("close-models") } }
         }
         .presentationDetents([.medium, .large]).presentationBackground(Color.paper).presentationCornerRadius(30)
-        .task { await load() }
+        .task(id: advanced ? reload : nil) {
+            guard advanced, providers == nil else { return }
+            await load()
+        }
         .sensoryFeedback(.selection, trigger: choice)
+    }
+
+    private var toggle: Binding<Bool> {
+        Binding(get: { advanced }, set: { enabled in
+            if !enabled {
+                searching = false
+                search = ""
+                problem = nil
+                providers = nil
+                if choice.model != nil { choose(ModelChoice(depth: choice.depth)) }
+            }
+            advanced = enabled
+        })
+    }
+
+    @ViewBuilder private var catalog: some View {
+        if all.reduce(0, { $0 + $1.models.count }) > 8 { searchField }
+        if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { reload += 1 })) }
+        else if providers == nil { ProgressView().frame(maxWidth: .infinity).padding(24) }
+        else if all.allSatisfy(\.models.isEmpty) {
+            Text(t("Connect an AI provider in the dashboard to choose a model here.", "Verbinde im Dashboard einen KI-Anbieter, um hier ein Modell zu wählen.")).font(.subheadline).foregroundStyle(.muted)
+        }
+        ForEach(all.matching(search)) { provider in
+            Text(provider.name).font(.footnote.weight(.semibold)).foregroundStyle(.muted).padding(.top, 8)
+            ForEach(provider.models.prefix(Self.perProvider)) { model in
+                row(model.id, model.name, model.depths.last.map { t("Thinking depth up to \($0.name)", "Denktiefe bis \($0.name)") } ?? t("No adjustable thinking depth", "Keine einstellbare Denktiefe"), "brain")
+                    .accessibilityIdentifier("model-option-\(model.id)")
+            }
+            if provider.models.count > Self.perProvider {
+                Text(t("\(provider.models.count - Self.perProvider) more. Search to find them.", "\(provider.models.count - Self.perProvider) weitere. Über die Suche findest du sie.")).font(.footnote).foregroundStyle(.muted)
+            }
+        }
     }
 
     private func load() async {
         problem = nil
-        do { let found = try await chat.service.models(); withAnimation(.smooth(duration: 0.3)) { providers = found } }
-        catch is CancellationError {}
-        catch { problem = t("The models could not be loaded.", "Die Modelle ließen sich nicht laden.") }
+        do {
+            let found = try await chat.service.models()
+            guard advanced, !Task.isCancelled else { return }
+            withAnimation(still ? nil : .smooth(duration: 0.3)) { providers = found }
+        } catch {
+            guard advanced, !Task.isCancelled else { return }
+            problem = t("The models could not be loaded.", "Die Modelle ließen sich nicht laden.")
+        }
     }
 
     private func choose(_ new: ModelChoice) {
@@ -104,7 +140,7 @@ struct ModelSheet: View {
                 Text(choice.depth?.hint ?? t("Lukas decides by task: brief for quick questions, deep for hard ones.", "Lukas entscheidet je Aufgabe: kurz bei schnellen Fragen, gründlich bei schweren."))
                     .font(.footnote).foregroundStyle(.muted).contentTransition(.opacity)
             }
-            if let used = chat.lastUsed {
+            if advanced, let used = chat.lastUsed {
                 let name = all.model(used.model)?.name ?? ModelChoice.shortName(used.model)
                 let place: String? = used.ownServer ? t("on your own server", "auf deinem eigenen Server") : nil
                 let parts: [String?] = [t("Last used: ", "Zuletzt benutzt: ") + name, used.depth?.name, place]
@@ -157,7 +193,7 @@ struct ModelSheet: View {
     private var searchField: some View {
         HStack(spacing: 9) {
             Image(systemName: "magnifyingglass").foregroundStyle(.muted)
-            TextField(t("Search models", "Modelle suchen"), text: $search).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField(t("Search models", "Modelle suchen"), text: $search).focused($searching).autocorrectionDisabled().textInputAutocapitalization(.never)
         }
         .padding(.horizontal, 15).frame(minHeight: 46).background(Color.sunken, in: .capsule)
     }

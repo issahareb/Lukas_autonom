@@ -47,6 +47,14 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !app.isHosted, app.workspaces.controlLink != nil {
+                Button { hasFocus = false; showsWorkbench = true } label: {
+                    Label(app.workspaceTitle, systemImage: "desktopcomputer")
+                        .font(.caption.weight(.medium)).foregroundStyle(.glowText).lineLimit(1)
+                }
+                .accessibilityLabel(t("Computer control enabled", "Rechnersteuerung aktiv") + " · " + app.workspaceTitle)
+                .accessibilityIdentifier("active-cloud-computer")
+            }
             if hasFocus, !commands.isEmpty { CommandList(commands: commands, choose: choose).transition(.opacity.combined(with: .offset(y: 8))) }
             let waiting = chat.waiting.filter { $0.state != .sending }
             if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }

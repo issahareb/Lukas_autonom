@@ -76,7 +76,20 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
     public var noticeSubject: String?
     /// What the app said about the plan above this answer.
     public var tip: String?
-    /// At a question: the model that answered it.
+    /// One dispatch within the answer. Indices are local to the turn.
+    public struct ModelUse: Codable, Equatable, Sendable, Identifiable {
+        public var index: Int
+        public var id: Int { index }
+        public var modell: String
+        public var eigenerServer: Bool
+        public var denktiefe: String?
+        public var purpose: String
+        public var status: String
+        public var reason: String?
+        public var tools: [String]?
+    }
+
+    /// Questions and answers share a model history when supported by the server.
     public var modell: Model?
 
     public struct Model: Codable, Equatable, Sendable {
@@ -86,6 +99,7 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
         /// Lukas chose it himself.
         public var auto: Bool
         public var eigenerServer: Bool?
+        public var uses: [ModelUse]?
         public var depth: ThinkingDepth? { denktiefe.flatMap(ThinkingDepth.init) }
     }
 }
