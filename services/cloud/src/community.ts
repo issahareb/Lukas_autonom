@@ -19,7 +19,7 @@ export const visible = `(s.scope='link' OR (s.scope='public' AND s.approved))
 
 // Derive outcomes from data already held. No device ID, events SDK, conversation
 // text, client purchase assertion or per-customer activity feed.
-async function outcomes(db:Db) {
+export async function outcomes(db:Db) {
   const {rows:[result]} = await db.query(`
     WITH cohort AS (
       SELECT a.id,a.created_at FROM accounts a

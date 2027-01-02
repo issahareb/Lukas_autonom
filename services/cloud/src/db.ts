@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { journeySchema } from "./journey";
 import { phoneSchema } from "./phone-requests";
 import { vaultSchema } from "./vault-storage";
 import pg from "pg";
@@ -296,6 +297,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       computerCap();
       await client.query(communitySchema);
       await client.query(workspaceSchema);
+      await client.query(journeySchema);
       await client.query(poolSchema);
       await client.query(fundingSchema);
     });
@@ -321,6 +323,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("DELETE FROM journey_sessions WHERE started<now()-interval '30 days'");
+  await db.query("DELETE FROM journey_turns WHERE at<now()-interval '90 days'");
   await db.query("DELETE FROM operator_activity WHERE day < (now() AT TIME ZONE 'UTC')::date - 89");
   await db.query("DELETE FROM operator_resets WHERE at<now()-interval '365 days'");
   await db.query("DELETE FROM operator_comparisons WHERE at<now()-interval '365 days'");

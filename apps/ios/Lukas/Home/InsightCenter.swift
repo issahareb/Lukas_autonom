@@ -1,0 +1,593 @@
+// SPDX-FileCopyrightText: 2027 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+import Charts
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+private typealias Report = LukasCloud.Insights
+private func fraction(_ count: Int, _ total: Int) -> String {
+    guard total > 0 else { return "–" }
+    return "\(count)/\(total) · " + (Double(count) / Double(total)).formatted(.percent.precision(.fractionLength(1)))
+}
+private func seconds(_ ms: Double?) -> String {
+    guard let ms else { return "–" }
+    return (ms/1000).formatted(.number.precision(.fractionLength(1))) + " s"
+}
+private func money(_ x: Double?, _ code: String = "EUR") -> String {
+    x?.formatted(.currency(code: code).precision(.fractionLength(2...4))) ?? "–"
+}
+private func captionFor(_ key: String) -> String {
+    let labels = ["home":"Start","chats":"Seitenleiste","chat":"Chat","inbox":"Posteingang","memory":"Gedächtnis",
+        "goals":"Ziele","settings":"Einstellungen","private":"Geschützter Bereich","tools":"Werkzeuge",
+        "voice":"Sprache","plans":"Tarife","skills":"Skills","setup":"Einrichtung","started":"Anfrage gesendet",
+        "leftWhileBusy":"Während Bearbeitung verlassen","stopRequested":"Stopp angefordert",
+        "answerSaved":"Antwort gespeichert","unconfirmed":"Ergebnis offen","suggestion":"Vorschlag gewählt",
+        "failed":"Fehler","reconnecting":"Neu verbunden","uploaded":"Upload fertig","uploadStarted":"Upload gestartet",
+        "uploadFailed":"Upload fehlgeschlagen","approvalFailed":"Freigabe fehlgeschlagen","end":"Stopp der Aufzeichnung",
+        "background":"Hintergrund / Sperre","open":"Start der Aufzeichnung","screen":"Bereich gewechselt",
+        "purchaseStarted":"Kauf gestartet","purchaseCancelled":"Kauf abgebrochen","purchaseCompleted":"Kauf abgeschlossen",
+        "purchasePending":"Kauf ausstehend","purchaseFailed":"Kauffehler","plansClosed":"Tarife geschlossen",
+        "plansLimit":"Tarife bei Limit","plansUsage":"Tarife bei Verbrauch","plansAccount":"Tarife im Konto",
+        "plansTip":"Tarifhinweis","templateStarted":"Vorlage gestartet","templateOpened":"Vorlage geöffnet",
+        "templateCopied":"Vorlage kopiert","workflowSaved":"Skill gespeichert","workflowOffered":"Skill vorgeschlagen",
+        "reviewRequested":"Bewertung angefragt","tap":"Berührung","billingMonth":"Monatlich","billingYear":"Jährlich"]
+    return t(key, labels[key] ?? key)
+}
+
+struct InsightCenter: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let days: Int
+    @State private var report: Report?
+    @State private var failed = false
+    @State private var generation = UUID()
+    private var allowed: Bool { app.cloud === cloud && app.account?.owner == true && !app.isLocked && !app.isSignedOut }
+    var body: some View {
+        List {
+            if allowed {
+                NavigationLink { JourneyList(cloud: cloud, days: days, person: nil) } label: {
+                    Label(t("Sessions and replay", "Sitzungen und Replay"), systemImage: "play.rectangle")
+                }
+                if failed { Button(t("Retry", "Neu laden")) { Task { await load() } } }
+                else if let r = report {
+                    activity(r)
+                    InsightAnalysis(report: r).id(generation)
+                    usage(r)
+                    QualityPanel(report: r)
+                    PoolPanel(report: r)
+                    experiments(r)
+                } else { ProgressView() }
+            }
+        }
+        .navigationTitle(t("Insights", "Analysezentrum"))
+        .privacySensitive()
+        .task(id: allowed) { if allowed { await load() } else { report = nil } }
+        .refreshable { await load() }
+    }
+    private func load() async {
+        let id = UUID()
+        generation = id
+        failed = false
+        report = nil
+        do {
+            let r = try await cloud.insights(days: days)
+            if allowed && generation == id && !Task.isCancelled { report = r }
+        } catch { if generation == id && !Task.isCancelled { failed = true } }
+    }
+    @ViewBuilder private func activity(_ r: Report) -> some View {
+        let c = r.cohort
+        Section(t("Active chat accounts", "Aktive Chatkonten")) {
+            HStack {
+                metric("24 h", r.active.daily)
+                metric(t("7 days","7 Tage"), r.active.weekly)
+                metric(t("30 days","30 Tage"), r.active.monthly)
+            }
+            Text(t("At least one interactive request. Opening the app alone does not count.",
+                   "Mindestens eine aktive Anfrage. Reines Öffnen zählt hier nicht.")).font(.caption)
+        }
+        Section(t("New accounts · 90 days", "Neue Konten · 90 Tage")) {
+            LabeledContent(t("Registered","Registriert"),value:String(c.accounts))
+            LabeledContent(t("Day 1","Tag 1"),value:fraction(c.d1,c.n1))
+            LabeledContent(t("Day 7","Tag 7"),value:fraction(c.d7,c.n7))
+            LabeledContent(t("Day 30","Tag 30"),value:fraction(c.d30,c.n30))
+            LabeledContent(t("Paid within 30 days","Abo binnen 30 Tagen"),value:fraction(c.converted,c.eligible))
+            Text(t("Return after first-day activity. Only complete windows count.",
+                   "Rückkehr nach Aktivität am ersten Tag. Nur vollständige Beobachtungsfenster zählen.")).font(.caption)
+        }
+    }
+    private func metric(_ label: String, _ value: Int) -> some View {
+        VStack(alignment:.leading) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value.formatted()).font(.title2.bold().monospacedDigit())
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+    @ViewBuilder private func usage(_ r: Report) -> some View {
+        let x = r.total
+        Section(t("Shared sessions · up to \(min(30,days)) days","Geteilte Sitzungen · bis \(min(30,days)) Tage")) {
+            HStack {
+                metric(t("Live","Live"), x.live)
+                metric(t("Sessions","Sitzungen"), x.sessions)
+                metric("Replays", x.replays)
+            }
+            LabeledContent(t("Participants","Teilnehmende"), value:String(x.people))
+            LabeledContent(t("Mean time shared","Ø erfasste Dauer"),value:seconds(x.sessions > 0 ? x.duration : nil))
+            LabeledContent(t("Sent a request","Anfrage gestellt"), value:fraction(x.asked,x.sessions))
+            LabeledContent(t("Answer after a request","Danach Antwort gespeichert"), value:fraction(x.answered,x.asked))
+            LabeledContent(t("Left while busy","Chat bei laufendem Auftrag verlassen"), value:String(x.leftBusy))
+            LabeledContent(t("Stop requested","Stopp gedrückt"), value:String(x.stopped))
+            LabeledContent(t("Session with error","Sitzung mit Fehler"), value:String(x.failed))
+            LabeledContent(t("End unknown","Ende unbekannt"), value:String(x.incomplete))
+            Text(t("Live at refresh means a ping within 45 s. Leaving a screen does not imply cancellation. Only voluntary sessions appear here.",
+                   "Live beim Laden bedeutet ein Signal in den letzten 45 s. Ein Wechsel ist kein Abbruch. Hier zählen nur freiwillig geteilte Sitzungen.")).font(.caption)
+        }
+        if !r.waits.isEmpty {
+            Section(t("Time to first outcome","Zeit bis zum ersten Ereignis")) {
+                ForEach(r.waits,id:\.bucket) { w in
+                    let label = [0:"< 2 s", 2:"2 – < 8 s", 8:"8 – < 30 s", 30:"≥ 30 s"][w.bucket] ?? t("Unknown","Unbekannt")
+                    DisclosureGroup(label + " · " + String(w.n)) {
+                        LabeledContent(t("Chat left","Chat verlassen"), value:String(w.departed))
+                        LabeledContent(t("Background / lock","Hintergrund / Sperre"), value:String(w.background))
+                        LabeledContent(t("Stop","Stopp"), value:String(w.stopped))
+                        LabeledContent(t("Reply saved","Antwort gespeichert"), value:String(w.saved))
+                        LabeledContent(t("Failed","Fehler"), value:String(w.failed))
+                        LabeledContent(t("Other or open","Sonstige oder offen"), value:String(w.n-w.departed-w.background-w.stopped-w.saved-w.failed))
+                    }
+                }
+                Text(t("First signal after sending. A later result may still arrive.",
+                       "Erstes Signal nach dem Senden. Ein Ergebnis kann später eintreffen.")).font(.caption)
+            }
+        }
+        if !r.screens.isEmpty {
+            Section(t("Views and exits","Bereiche und Ausstiege")) {
+                Chart(r.screens,id:\.screen) { s in
+                    BarMark(x:.value("s",s.duration/1000),y:.value("Screen",captionFor(s.screen)))
+                }.frame(height:CGFloat(max(120,r.screens.count * 30)))
+                Text(t("Recorded foreground time in seconds","Erfasste Vordergrundzeit in Sekunden")).font(.caption)
+                ForEach(r.screens,id:\.screen) { s in
+                    DisclosureGroup(captionFor(s.screen) + " · " + seconds(s.duration / Double(max(1,s.visits)))) {
+                        LabeledContent(t("Visits","Besuche"),value:String(s.visits))
+                        LabeledContent(t("Background / sessions","Hintergrund / Sitzungen"),value:fraction(s.exits,s.sessions))
+                        LabeledContent(t("Live","Live"),value:String(s.live))
+                    }
+                }
+            }
+            Section(t("Most common transitions","Häufigste Wechsel")) {
+                ForEach(r.paths.indices,id:\.self) { i in
+                    let p = r.paths[i]
+                    LabeledContent(captionFor(p.source)+" → "+captionFor(p.destination),value:String(p.n))
+                }
+            }
+            Section(t("Functions · events / accounts","Funktionen · Ereignisse / Konten")) {
+                ForEach(r.actions,id:\.label) { a in
+                    LabeledContent(captionFor(a.label),value:"\(a.n) / \(a.people)")
+                }
+            }
+            Section(t("iPhone versions","iPhone-Versionen")) {
+                ForEach(r.versions,id:\.build) { v in
+                    DisclosureGroup("Build \(v.build) · \(v.sessions)") {
+                        LabeledContent(t("With reply","Mit Antwort"),value:fraction(v.answered,v.sessions))
+                        LabeledContent(t("With chat error","Mit Chatfehler"),value:fraction(v.failed,v.sessions))
+                    }
+                }
+            }
+        }
+        Section(t("Taps on marked controls","Tipps auf markierte Elemente")) {
+            if r.heat.isEmpty { Text(t("No shared taps yet.","Noch keine geteilten Tippbereiche.")) }
+            else { TapMap(cells:r.heat) }
+        }
+    }
+    @ViewBuilder private func experiments(_ r: Report) -> some View {
+        Section(t("Experiments · 30-day cohorts","A/B-Tests · 30-Tage-Gruppen")) {
+            LabeledContent(t("Active","Aktiv"),value:r.trial.isEmpty ? t("Off","Aus") : r.trial)
+            ForEach(r.experiments.indices,id:\.self) { i in
+                let a = r.experiments[i]
+                DisclosureGroup(a.trial + " · " + a.arm) {
+                    LabeledContent(t("Assigned","Zugewiesen"),value:String(a.assigned))
+                    LabeledContent(t("Views / checkouts","Ansichten / Kaufstarts"),value:"\(a.views) / \(a.checkouts)")
+                    LabeledContent(t("Return on day 7","Rückkehr an Tag 7"),value:fraction(a.day7,a.eligible7))
+                    LabeledContent(t("Paid by day 30","Kauf bis Tag 30"),value:fraction(a.buyers,a.eligible30))
+                    LabeledContent(t("Renewal off","Verlängerung aus"),value:String(a.nonrenewing))
+                    LabeledContent(t("Mean cost","Ø Kosten"),value:money(a.meanUSD,"USD"))
+                }
+            }
+        }
+    }
+}
+
+private struct QualityPanel: View {
+    let report: Report
+    var body: some View {
+        Section(t("Answers and routing","Antworten und Modellwahl")) {
+            ForEach(report.quality.indices,id:\.self) { i in
+                let q = report.quality[i]
+                DisclosureGroup(title(q) + " · \(q.requests)") {
+                    LabeledContent(t("Saved","Gespeichert"),value:fraction(q.saved,q.requests))
+                    LabeledContent(t("Error / stop / limit","Fehler / Stopp / Limit"),value:"\(q.failed) / \(q.stopped) / \(q.limited)")
+                    LabeledContent(t("Helpful / rated","Hilfreich / bewertet"),value:fraction(q.positive,q.positive + q.negative))
+                    LabeledContent(t("First text · median","Erster Text · Median"),value:seconds(q.firstMs))
+                    LabeledContent(t("Total · 90th percentile","Gesamt · 90. Perzentil"),value:seconds(q.p90))
+                    LabeledContent(t("Attempts / changes","Versuche / Modellwechsel"),value:"\(q.attempts) / \(q.switches)")
+                    LabeledContent(t("Model / tool errors","Modell- / Werkzeugfehler"),value:"\(q.modelErrors) / \(q.toolErrors)")
+                    LabeledContent(t("Approx. per saved reply","Ca. je gespeicherter Antwort"),value:money(q.perSaved,"USD"))
+                }
+            }
+            Text(t("Interactive turns since measurement began. A saved reply may not solve the task. Routes include helper attempts. Estimates are diagnostic only.",
+                   "Interaktive Anfragen seit Messbeginn. Eine gespeicherte Antwort belegt keine Lösung. Modellwechsel schließen Helfer ein. Kostennäherungen dienen nur der Diagnose.")).font(.caption)
+        }
+    }
+    private func title(_ q: Report.Quality) -> String {
+        switch q.dimension {
+        case "reset": return q.label == "true" ? t("After reset","Nach Reset") : t("No active reset","Ohne aktiven Reset")
+        case "version": return "Server · " + (q.label.isEmpty ? "–" : q.label)
+        case "all": return t("All requests","Alle Anfragen")
+        default: return q.label
+        }
+    }
+}
+
+private struct PoolPanel: View {
+    let report: Report
+    var body: some View {
+        let p = report.pool
+        Section(t("Shared budget · current UTC month","Mischkalkulation · laufender UTC-Monat")) {
+            LabeledContent(t("Mode","Modus"),value:p.mode)
+            if p.mode != "off" {
+                LabeledContent(t("Funding accounts","Finanzierende Konten"),value:String(p.customers ?? 0))
+                LabeledContent(t("Target per account","Ziel je Konto"),value:money(p.targetEUR))
+                LabeledContent(t("Booked per paid month","Gebucht je bezahltem Monat"),value:money(p.bookedPerPaidMonthEUR))
+                LabeledContent(t("Booked","Gebucht"),value:money(p.bookedEUR))
+                LabeledContent(t("Estimated","Geschätzt"),value:money(p.estimatedEUR))
+                LabeledContent(t("Reserved","Reserviert"),value:money(p.held))
+                LabeledContent(t("Buffer","Puffer"),value:money(p.bufferEUR))
+                LabeledContent(t("Remaining","Verfügbar"),value:money(p.left))
+                LabeledContent(t("Unfunded","Ungedeckt"),value:money(p.unfundedEUR))
+                LabeledContent(t("Over target","Über Ziel"),value:money(p.overTargetEUR))
+            }
+            DisclosureGroup(t("Journal breakdown · USD","Aufschlüsselung des Journals · USD")) {
+                ForEach(report.costs.indices,id:\.self) { i in
+                    let c = report.costs[i]
+                    VStack(alignment:.leading) {
+                        Text(c.activity + " · " + c.bucket).font(.headline)
+                        LabeledContent(t("Booked","Gebucht"),value:money(c.booked,"USD"))
+                        LabeledContent(t("Estimated","Geschätzt"),value:money(c.estimated,"USD"))
+                        LabeledContent(t("Pending","Offen"),value:money(c.pending,"USD"))
+                    }
+                }
+            }
+            Text(t("Includes separate computer charges in the breakdown. Do not add these rows to the pool.",
+                   "Die Aufschlüsselung enthält auch separat finanzierte Rechner. Beträge nicht zum Pool addieren.")).font(.caption)
+        }
+    }
+}
+
+private struct TapMap: View {
+    let cells: [Report.Cell]
+    @State private var screen = "home"
+    var body: some View {
+        let visible = cells.filter { $0.screen == screen }
+        let peak = max(1,visible.map(\.n).max() ?? 1)
+        Picker(t("Screen","Bereich"),selection:$screen) {
+            Text(t("Home","Start")).tag("home")
+            Text("Chat").tag("chat")
+        }.pickerStyle(.segmented)
+        Canvas { context,size in
+            for cell in visible {
+                let w = size.width/12, h = size.height/24
+                let rect = CGRect(x:CGFloat(cell.x)*w,y:CGFloat(cell.y)*h,width:w,height:h)
+                context.fill(Path(roundedRect:rect.insetBy(dx:0.6,dy:0.6),cornerRadius:3),
+                             with:.color(.orange.opacity(0.2 + 0.8*Double(cell.n)/Double(peak))))
+            }
+        }
+        .aspectRatio(0.5,contentMode:.fit).frame(maxHeight:320)
+        .background(.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        .frame(maxWidth:.infinity)
+        Text(t("Taps","Tipps")+" · \(visible.reduce(0){$0+$1.n})  ·  "+t("Peak","Maximum")+" \(visible.map(\.n).max() ?? 0)").font(.caption)
+    }
+}
+
+// Fit regularized logistic regression on grouped data. Every row represents
+// n accounts with the same day-zero flags. No individual score or identifier.
+private enum ReturnModel {
+    static func fit(_ rows: [Report.Pattern]) -> [Double]? {
+        let total = rows.reduce(0) { $0 + $1.n }, back = rows.reduce(0) { $0 + $1.back }
+        guard total >= 30, min(back,total-back) >= 5, rows.allSatisfy({ $0.features.count == 7 }) else { return nil }
+        var weights = [Double](repeating: 0, count: 8)
+        weights[0] = log(Double(back)/Double(total-back))
+        for _ in 0..<160 {
+            var gradient = [Double](repeating: 0, count: 8)
+            for row in rows {
+                let features = [1] + row.features
+                var score = 0.0
+                for j in weights.indices { score += weights[j] * Double(features[j]) }
+                let residual = Double(row.back) - Double(row.n)/(1+exp(-score))
+                for j in weights.indices { gradient[j] += residual * Double(features[j]) }
+            }
+            for j in weights.indices {
+                weights[j] += 0.45 * (gradient[j]/Double(total) - (j == 0 ? 0 : 0.04 * weights[j]))
+            }
+        }
+        return Array(weights.dropFirst())
+    }
+}
+
+private struct InsightAnalysis: View {
+    let report: Report
+    @State private var narrative: String?
+    @State private var busy = false
+    private var labels: [String] {
+        [t("Saved reply","Gespeicherte Antwort"), t("Error, stop or limit","Fehler, Stopp oder Limit"),
+         t("Wait ≥ 8 s","Wartezeit ≥ 8 s"), t("Model change","Modellwechsel"),t("Tool error","Werkzeugfehler"),
+         t("Saved within 10 min","Antwort in ersten 10 Min."),t("Second request","Zweite Anfrage")]
+    }
+    var body: some View {
+        Section(t("Local AI analysis","Lokale KI-Auswertung")) {
+            let count = report.patterns.reduce(0) { $0 + $1.n }
+            Text(t("Day 7 return · \(count) eligible accounts","Rückkehr an Tag 7 · \(count) auswertbare Konten")).font(.headline)
+            if let coefficients = ReturnModel.fit(report.patterns) {
+                ForEach(coefficients.indices.sorted { abs(coefficients[$0]) > abs(coefficients[$1]) }, id:\.self) { i in
+                    let group = report.patterns.filter { $0.features[i] == 1 }
+                    let n = group.reduce(0) { $0 + $1.n }
+                    let back = group.reduce(0) { $0 + $1.back }
+                    let totalBack = report.patterns.reduce(0) { $0 + $1.back }
+                    if min(n,count-n) >= 5 {
+                        VStack(alignment:.leading,spacing:4) {
+                            Label(labels[i],systemImage:coefficients[i] >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            Text(t("With","Mit")+" "+fraction(back,n)+" · "+t("Without","Ohne")+" "+fraction(totalBack-back,count-n))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Text(t("Arrows show adjusted associations, ratios show observed returns. These are exploratory signals, not causes.",
+                       "Pfeile zeigen den Zusammenhang im Modell, Quoten die beobachtete Rückkehr. Das sind Hinweise, keine Ursachen.")).font(.caption)
+            } else {
+                Text(t("Not enough data for a trend. Requires 30 mature accounts with at least 5 in each outcome group.",
+                       "Noch zu wenig Daten für einen Trend. Ab 30 auswertbaren Konten mit je mindestens 5 Rückkehrern und Nichtrückkehrern.")).font(.footnote)
+            }
+            #if canImport(FoundationModels)
+            if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
+                Button {
+                    Task { await summarize() }
+                } label: { Label(t("Explain results locally","Ergebnisse lokal erklären"),systemImage:"sparkles") }
+                .disabled(busy || (count == 0 && report.total.sessions == 0 && report.quality.allSatisfy { $0.requests == 0 }))
+                if busy { ProgressView() }
+                if let narrative { Text(narrative).textSelection(.enabled) }
+            } else {
+                Text(t("The optional local summary needs Apple Intelligence.","Die zusätzliche Textauswertung benötigt Apple Intelligence.")).font(.caption)
+            }
+            #endif
+        }
+    }
+
+    #if canImport(FoundationModels)
+    @available(iOS 26.0, *)
+    private func summarize() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        let x = report.total, c = report.cohort, p = report.pool
+        var facts = [
+            "D1=\(c.d1)/\(c.n1), D7=\(c.d7)/\(c.n7), D30=\(c.d30)/\(c.n30), paid=\(c.converted)/\(c.eligible)",
+            "Shared sessions=\(x.sessions), asked=\(x.asked), answer later=\(x.answered), left busy=\(x.leftBusy), stop requested=\(x.stopped), incomplete=\(x.incomplete)"
+        ]
+        if let q = report.quality.first(where: { $0.dimension == "all" }) {
+            facts.append("Requests=\(q.requests), saved=\(q.saved), failed=\(q.failed), limited=\(q.limited), tool errors=\(q.toolErrors), switches=\(q.switches), positive=\(q.positive), negative=\(q.negative), first text median=\(seconds(q.firstMs))")
+        }
+        if p.mode != "off" { facts.append("UTC month paid month cost=\(money(p.bookedPerPaidMonthEUR)), target=\(money(p.targetEUR)), remaining=\(money(p.left)), unfunded=\(money(p.unfundedEUR))") }
+        for wait in report.waits {
+            facts.append("First outcome after seconds bucket lower bound \(wait.bucket), -1 unknown: n=\(wait.n), left=\(wait.departed), stopped=\(wait.stopped), background=\(wait.background), saved=\(wait.saved)")
+        }
+        for item in report.screens { facts.append("\(item.screen) exits=\(item.exits)/\(item.sessions)") }
+        let session = LanguageModelSession(instructions: t(
+            "Use only these aggregate metrics. State one observation, an uncertainty and a test. No causal claims. A saved reply is not a solved task. Never treat missing data as zero.",
+            "Antworte kurz auf Deutsch. Nutze nur die aggregierten Messwerte. Nenne eine Beobachtung, eine Unsicherheit und einen Test. Keine Kausalbehauptungen. Eine gespeicherte Antwort belegt keinen Erfolg. Fehlende Daten sind keine Nullwerte."))
+        do { narrative = try await session.respond(to: facts.joined(separator:"\n")).content }
+        catch { narrative = t("Local summary unavailable.","Lokale Zusammenfassung derzeit nicht verfügbar.") }
+    }
+    #endif
+}
+
+struct JourneyList: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let days: Int
+    let person: UUID?
+    @State private var items: [LukasCloud.Journey] = []
+    @State private var next: UUID?
+    @State private var busy = false
+    @State private var failed = false
+    private var allowed: Bool { app.cloud === cloud && app.account?.owner == true && !app.isLocked && !app.isSignedOut }
+    var body: some View {
+        List {
+            if allowed {
+                if busy { ProgressView() }
+                if failed { Button(t("Retry","Neu laden")) { Task { await load(nil) } } }
+                if items.isEmpty && !busy && !failed {
+                    Text(t("No sessions shared in this period.","In diesem Zeitraum wurden keine Sitzungen geteilt."))
+                }
+                ForEach(items) { entry in
+                    NavigationLink { SessionPlayer(cloud:cloud,entry:entry) } label: {
+                        VStack(alignment:.leading,spacing:4) {
+                            Label(entry.started.formatted(date:.abbreviated,time:.shortened),
+                                  systemImage:entry.replay ? "play.rectangle" : "list.bullet")
+                            Text(String(entry.person.uuidString.prefix(8)) + " · Build \(entry.build) · " + seconds(Double(entry.elapsed)))
+                                .font(.caption.monospacedDigit())
+                            Text((entry.live ? "Live" : entry.closed ? t("Closed","Beendet") : t("Incomplete","Unvollständig")) +
+                                 " · " + captionFor(entry.screen) + " · \(entry.resets) Resets")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if let next { Button(t("More","Weitere")) { Task { await load(next) } }.disabled(busy) }
+            }
+        }
+        .navigationTitle(t("Shared sessions","Geteilte Sitzungen"))
+        .privacySensitive()
+        .task(id:allowed) { if allowed { await load(nil) } else { items = []; next = nil } }
+        .refreshable { await load(nil) }
+    }
+    private func load(_ before: UUID?) async {
+        guard !busy, allowed else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            let page = try await cloud.journeys(days:days,account:person,before:before)
+            guard allowed, !Task.isCancelled else { return }
+            items = (before == nil ? [] : items) + page.items
+            next = page.next
+        } catch { if !Task.isCancelled { failed = true; items = []; next = nil } }
+    }
+}
+
+private struct SessionPlayer: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var phase
+    let cloud: LukasCloud
+    let entry: LukasCloud.Journey
+    @State private var events: [LukasCloud.JourneyEvent] = []
+    @State private var at = 0.0
+    @State private var playing = false
+    @State private var speed = 1.0
+    @State private var failed = false
+    @State private var loading = false
+    @State private var visible = false
+    private var allowed: Bool {
+        visible && phase == .active && app.cloud === cloud && app.account?.owner == true && !app.isLocked && !app.isSignedOut
+    }
+    private var end: Double { Double(max(1,events.last?.ms ?? 0)) }
+    @State private var actions: [LukasCloud.JourneyEvent] = []
+    var body: some View {
+        List {
+            if allowed {
+                if failed { Text(t("Replay unavailable.","Sitzung nicht verfügbar.")) }
+                if loading { ProgressView() }
+                if !events.isEmpty {
+                    if entry.replay {
+                        Section {
+                            ReplayFrame(events:events, time:Int(at))
+                            Slider(value:$at,in:0...end,onEditingChanged:{ if $0 { playing = false } })
+                            HStack {
+                                Button {
+                                    if at >= end { at = 0 }
+                                    playing.toggle()
+                                } label: {
+                                    Label(playing ? t("Pause","Pause") : t("Play","Start"),
+                                          systemImage:playing ? "pause.fill":"play.fill")
+                                }.buttonStyle(.borderless)
+                                Spacer()
+                                Text(seconds(at)+" / "+seconds(end)).font(.caption.monospacedDigit())
+                                Picker(t("Speed","Tempo"),selection:$speed) {
+                                    ForEach([1.0,2.0,4.0,8.0],id:\.self) { Text("\(Int($0))×").tag($0) }
+                                }.labelsHidden().pickerStyle(.menu)
+                            }
+                        } footer: {
+                            Text(t("Masked layout. Unmarked screens show only their category. Pull to refresh a live session.",
+                                   "Maskierte Darstellung. Andere Bereiche zeigen nur ihre Kategorie. Zum Aktualisieren einer laufenden Sitzung nach unten ziehen."))
+                        }
+                    }
+                    Section(t("Timeline","Zeitlicher Ablauf")) {
+                        ForEach(actions,id:\.seq) { e in
+                            Button {
+                                playing = false
+                                at = Double(e.ms)
+                            } label: {
+                                LabeledContent(captionFor(e.screen) + " · " + captionFor(e.kind),value:seconds(Double(e.ms)))
+                            }.disabled(!entry.replay)
+                        }
+                    }
+                }
+            }
+        }
+        .privacySensitive()
+        .navigationTitle(entry.replay ? "Session Replay" : t("Events","Ereignisse"))
+        .onAppear { visible = true }
+        .onDisappear { visible = false; playing = false; events = []; actions = [] }
+        .task(id:allowed) {
+            if allowed { await load() }
+            else { events = []; actions = []; playing = false }
+        }
+        .refreshable { await load() }
+        .task(id:playing) {
+            guard playing else { return }
+            var last = ContinuousClock.now
+            while playing && allowed && !Task.isCancelled {
+                do { try await Task.sleep(for:.milliseconds(75)) } catch { return }
+                let now = ContinuousClock.now
+                let d = last.duration(to:now).components
+                last = now
+                at = min(end,at + (Double(d.seconds)*1000 + Double(d.attoseconds)/1e15)*speed)
+                if at >= end { playing = false }
+            }
+        }
+    }
+    private func load() async {
+        guard allowed, !loading else { return }
+        loading = true
+        failed = false
+        playing = false
+        defer { loading = false }
+        do {
+            var n = 0
+            var loaded: [LukasCloud.JourneyEvent] = []
+            repeat {
+                let r = try await cloud.timeline(entry.id,after:n)
+                guard allowed, !Task.isCancelled else { return }
+                loaded.append(contentsOf:r.items)
+                guard let next = r.next, next > n else { break }
+                n = next
+            } while true
+            events = loaded
+            actions = loaded.filter { !["tick","layout","tap"].contains($0.kind) }
+            at = min(at,end)
+            failed = events.isEmpty
+        } catch { if !Task.isCancelled { failed = true; events = []; actions = [] } }
+    }
+}
+
+private struct ReplayFrame: View {
+    let events: [LukasCloud.JourneyEvent]
+    let time: Int
+    var body: some View {
+        let index = boundary()
+        let recent = events[..<index].reversed()
+        let screen = recent.first?.screen ?? "private"
+        let frame = recent.first { $0.kind == "layout" || $0.screen != screen || $0.kind == "screen" }
+        let touch = recent.prefix { time - $0.ms < 600 && $0.screen == screen }.first { $0.kind == "tap" }
+        VStack(spacing:8) {
+            Text(captionFor(screen)).font(.headline)
+            Canvas { ctx,size in
+                let colors: [Color] = [.mint,.blue,.orange,.indigo,.secondary,.gray]
+                for b in (frame?.screen == screen ? frame?.boxes : nil) ?? [] where b.count == 5 {
+                    let rect = CGRect(x:size.width*CGFloat(b[1])/100,y:size.height*CGFloat(b[2])/100,
+                                      width:size.width*CGFloat(b[3])/100,height:size.height*CGFloat(b[4])/100)
+                    let color = colors.indices.contains(b[0]) ? colors[b[0]] : Color.gray
+                    ctx.fill(Path(roundedRect:rect,cornerRadius:8),with:.color(color.opacity(0.42)))
+                }
+                if let touch, let x = touch.x, let y = touch.y {
+                    let p = CGPoint(x:(CGFloat(x)+0.5)*size.width/12,y:(CGFloat(y)+0.5)*size.height/24)
+                    ctx.fill(Path(ellipseIn:CGRect(x:p.x-10,y:p.y-10,width:20,height:20)),with:.color(.red))
+                }
+            }
+            .aspectRatio(0.48,contentMode:.fit).frame(maxHeight:340)
+            .background(.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:20))
+            .overlay {
+                if frame?.screen != screen || frame?.boxes?.isEmpty != false {
+                    Image(systemName:"hand.raised.fill").foregroundStyle(.secondary)
+                }
+            }
+            Text(captionFor(recent.first { !["layout","tick"].contains($0.kind) }?.kind ?? "open"))
+                .font(.caption)
+        }.frame(maxWidth:.infinity)
+    }
+    private func boundary() -> Int {
+        var lo = 0, hi = events.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if events[mid].ms <= time { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
+    }
+}

@@ -40,7 +40,11 @@ public final class LocalDiagnostics {
         start = clock()
     }
 
+    // Independent of the on-device diagnostic journal. Only the opt-in
+    // session recorder accepts these typed events during an active grant.
+    @ObservationIgnored public var onEvent: (@MainActor (FlowEvent) -> Void)?
     public func record(_ event: FlowEvent) {
+        onEvent?(event)
         guard enabled else { return }
         let seconds = max(0, Int((clock() - start).components.seconds))
         if steps.count == 60 { steps.removeFirst() }

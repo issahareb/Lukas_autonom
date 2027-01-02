@@ -367,6 +367,9 @@ final class AppState {
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
+        JourneyRecorder.shared.stop(background: true)
+        JourneyRecorder.shared.notice = nil
+        diagnostics.onEvent = { event in JourneyRecorder.shared.record(event.rawValue) }
         reviewCadence.resetSession()
         workbench = Workbench()
         self.address = address
@@ -432,6 +435,7 @@ final class AppState {
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         approvalTap = nil
+        JourneyRecorder.shared.stop(background: true)
         service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []; hasLoadedJobs = false
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false

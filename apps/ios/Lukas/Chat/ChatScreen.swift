@@ -84,14 +84,14 @@ struct ConversationView: View {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     ForEach(chat.messages) { message in
                         // The saved answer takes the place of the written one without a blink.
-                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity).id("match-\(message.id)")
+                        MessageView(chat: chat, message: message, open: open) { reported = message }.replayBox(message.role == .user ? 3 : 4).transition(.identity).id("match-\(message.id)")
                     }
                     if isCalm, let cloud = app.cloud, app.account?.isLoose == false,
                        let last = chat.messages.last, last.role == .assistant, last.id > 0 {
                         LearnFromResult(cloud: cloud, message: last.id, rating: chat.ratings[last.id])
                             .id(last.id)
                     }
-                    if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
+                    if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).replayBox(4).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
                     if chat.isCatchingUp, let card = chat.recoveredCard {
                         FrontierCardView(chat: chat, card: card).id(card.id)
@@ -168,7 +168,7 @@ struct ConversationView: View {
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) {
-            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, bento: isEmpty, open: open)
+            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, bento: isEmpty, open: open).replayBox(5)
         }
         .modifier(ComposerMenuLayer(menu: $addMenu))
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -461,17 +461,17 @@ private struct EmptyChat: View {
             let height = min(width * 0.56, room * (isWriting ? 0.82 : 0.36))
             VStack(spacing: gap) {
                 if !isWriting && !compact { today }
-                greeting(width: width, height: height)
+                greeting(width: width, height: height).replayBox(0)
                 if !isWriting {
                     ScrollView {
                         VStack(spacing: gap) {
                             if hasCounters {
-                                counters(width: width, gap: gap)
+                                counters(width: width, gap: gap).replayBox(1)
                                     .onGeometryChange(for: Bool.self) { proxy in
                                         proxy.frame(in: .named("bento-scroll")).midY > 0
                                     } action: { countersVisible = $0 }
                             }
-                            suggestions(cards)
+                            suggestions(cards).replayBox(2)
                         }
                         .padding(.bottom, 16)
                     }
@@ -785,6 +785,7 @@ private struct EmptyChat: View {
     }
 
     private func take(_ card: StartCard) {
+        JourneyRecorder.shared.record("suggestion")
         switch card.step {
         case .ask(let text): withAnimation(still ? nil : .smooth(duration: 0.4)) { chat.draft = text; chat.send() }
         case .open(let conversation, let draft): app.open(conversation); if !draft.isEmpty { app.chat?.draft = draft }

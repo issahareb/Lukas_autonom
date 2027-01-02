@@ -91,6 +91,11 @@ struct AccountSections: View {
                         Label(t("Compare subscriptions", "Abo-Vergleich"), systemImage: "chart.bar.xaxis")
                     }.accessibilityIdentifier("tester-comparison")
                 }
+                if let cloud = app.cloud, account.guest == nil {
+                    NavigationLink { JourneyConsent(cloud: cloud, account: account.id).id(account.id) } label: {
+                        Label(t("Share usage", "Nutzung teilen"), systemImage: "hand.raised")
+                    }
+                }
                 if account.owner == true, let cloud = app.cloud {
                     NavigationLink { OperatorAnalytics(cloud: cloud).id(account.id) } label: {
                         Label(t("Operator analytics", "Betreiber · Analyse"), systemImage: "chart.xyaxis.line")
@@ -1017,6 +1022,11 @@ private struct OperatorAnalytics: View {
                 Picker(t("Days", "Tage"), selection: $days) {
                     ForEach([1, 7, 30, 90], id: \.self) { Text("\($0) " + t("d", "Tage")).tag($0) }
                 }.pickerStyle(.segmented)
+                NavigationLink {
+                    InsightCenter(cloud: cloud, days: days).id(days)
+                } label: {
+                    Label(t("Usage, replays and AI", "Nutzung, Replays und KI"), systemImage: "chart.bar.xaxis")
+                }.accessibilityIdentifier("insight-center")
                 if error { Button(t("Retry", "Neu laden")) { Task { await load() } } }
                 if let data {
                     summary(data.summary)
@@ -1096,6 +1106,9 @@ private struct OperatorCustomer: View {
         List {
             if allowed {
                 Section {
+                    NavigationLink {
+                        JourneyList(cloud: cloud, days: days, person: person.id)
+                    } label: { Label(t("Shared sessions", "Geteilte Sitzungen"), systemImage: "play.rectangle") }
                     Text(person.label).privacySensitive()
                     Text(person.verified ? t("Verified email", "Bestätigte E-Mail") : t("Account label", "Kontobezeichnung"))
                         .font(.caption).foregroundStyle(.secondary)

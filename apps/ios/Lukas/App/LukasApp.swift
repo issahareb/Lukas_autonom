@@ -24,6 +24,9 @@ struct LukasApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                .onChange(of: app.isLocked) { _, locked in
+                    if locked { JourneyRecorder.shared.stop(background: true) }
+                }
                 .task(id: phase == .active && !app.isLocked && !app.isSignedOut ? app.account?.id : nil) {
                     guard phase == .active, !app.isLocked, !app.isSignedOut, app.account != nil, let cloud = app.cloud else { return }
                     try? await cloud.appOpened()
@@ -63,6 +66,7 @@ struct LukasApp: App {
                     WidgetStatus.publish(WidgetStatus.Counts.visible(in: app))
                 }
             case .background:
+                JourneyRecorder.shared.stop(background: true)
                 StartupProbe.shared.stop()
                 app.lockIfNeeded()
                 Reminders.plan()

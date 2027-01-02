@@ -120,6 +120,12 @@ The journal starts off. It stays in memory during the session and contains no me
 
 **Einstellungen → Diagnose** öffnet das freiwillige Protokoll. Schalte **Chatabläufe protokollieren** ein und wiederhole den fehlerhaften Vorgang. Unter **Bericht prüfen** siehst du vor dem Teilen den vollständigen Inhalt. Das Protokoll enthält höchstens 60 technische Ereignisse mit relativen Zeitangaben. Beim Ausschalten, beim Abmelden und beim Beenden der App wird es gelöscht.
 
+### Separate cloud analysis
+
+The local diagnostic report stays on the device. Settings → Share usage opens a separate opt-in for one foreground session. A second choice enables masked layout playback on selected Home and Chat elements, with no pixels, message text, keystrokes or sound. Users can stop sharing or delete all their shared sessions. Operational counters, response timings and cost reporting are separate. See [retention and measurement](../../services/cloud/INSIGHTS.de.md).
+
+**Einstellungen → Nutzung teilen** ist vom lokalen Diagnosebericht unabhängig. Eine aktive Freigabe endet spätestens beim Wechsel in den Hintergrund oder durch die rote Stopptaste. Das optionale Replay zeigt markierte Flächen und grobe Tippbereiche. Unter **Betreiber · Analyse** sind zusätzlich die Betriebskennzahlen, Kosten und Rückkehrquoten verfügbar.
+
 ### App Store feedback
 
 After three newly confirmed replies in an active session the app can ask StoreKit for a rating at a quiet moment. This uses no votes, message content or diagnostic history. Only the version and date of an attempt persist locally to limit prompts to once per version and at least 120 days apart. iOS controls display. TestFlight does not present the App Store review request. Help and contact remain available to everyone in Settings.

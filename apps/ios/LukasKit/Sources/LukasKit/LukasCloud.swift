@@ -959,3 +959,100 @@ extension LukasCloud {
         }
     }
 }
+
+extension LukasCloud {
+    public struct JourneyEvent: Codable, Sendable {
+        public let seq: Int?
+        public let ms: Int
+        public let screen, kind: String
+        public let x, y: Int?
+        public let boxes: [[Int]]?
+        public init(ms: Int, screen: String, kind: String, x: Int? = nil, y: Int? = nil, boxes: [[Int]]? = nil) {
+            self.seq = nil
+            self.ms = ms
+            self.kind = kind
+            self.screen = screen
+            self.x = x
+            self.y = y
+            self.boxes = boxes
+        }
+    }
+    public struct Journey: Decodable, Identifiable, Sendable {
+        public let id, person: UUID
+        public let started: Date
+        public let build, elapsed, resets: Int
+        public let replay, closed, live: Bool
+        public let screen: String
+    }
+    public struct Journeys: Decodable, Sendable {
+        public let items: [Journey]
+        public let next: UUID?
+    }
+    public struct Timeline: Decodable, Sendable {
+        public let items: [JourneyEvent]
+        public let next: Int?
+    }
+    public struct Insights: Decodable, Sendable {
+        public struct Total: Decodable, Sendable {
+            public let sessions, people, replays, live, asked, answered, leftBusy, stopped, failed, incomplete: Int
+            public let duration: Double
+        }
+        public struct Surface: Decodable, Sendable {
+            public let screen: String
+            public let sessions, visits, exits, live: Int
+            public let duration: Double
+        }
+        public struct Path: Decodable, Sendable { public let source, destination: String, n: Int }
+        public struct Action: Decodable, Sendable { public let label: String, n, people: Int }
+        public struct Cell: Decodable, Sendable { public let screen: String, x, y, n: Int }
+        public struct Version: Decodable, Sendable { public let build, sessions, failed, answered: Int }
+        public struct Quality: Decodable, Sendable {
+            public let label, dimension: String
+            public let requests, saved, failed, limited, stopped, positive, negative, attempts, switches, toolErrors, modelErrors: Int
+            public let firstMs, p90, approxUSD, perSaved: Double?
+        }
+        public struct Activity: Decodable, Sendable { public let daily, weekly, monthly: Int }
+        public struct Experiment: Decodable, Sendable {
+            public let trial, arm: String
+            public let assigned, views, checkouts, eligible7, day7, eligible30, buyers, nonrenewing: Int
+            public let meanUSD: Double?
+        }
+        public let total: Total, screens: [Surface], paths: [Path], actions: [Action], heat: [Cell]
+        public let active: Activity, versions: [Version], quality: [Quality]
+        public let cohort: Outcomes.Cohort, pool: Outcomes.Pool, costs: [Outcomes.Cost]
+        public struct Pattern: Decodable, Sendable {
+            public let features: [Int]
+            public let n, back: Int
+        }
+        public struct Wait: Decodable, Sendable {
+            public let bucket, n, departed, background, stopped, saved, failed: Int
+        }
+        public let waits: [Wait]
+        public let patterns: [Pattern]
+        public let trial: String, experiments: [Experiment]
+    }
+    public func beginJourney(replay: Bool, build: Int) async throws -> UUID {
+        struct Ticket: Decodable { let id: UUID }
+        return try ServerLine.decoded(Ticket.self, await line.call("POST", "/cloud/journeys",
+            body: ["consent": 1, "replay": replay, "build": build])).id
+    }
+    public func sendJourney(_ id: UUID, offset: Int, samples: [JourneyEvent]) async throws {
+        let data = try JSONEncoder().encode(samples)
+        let array = try JSONSerialization.jsonObject(with: data)
+        _ = try await line.call("POST", "/cloud/journeys/" + id.uuidString.lowercased(),
+                                body: ["offset": offset, "samples": array])
+    }
+    public func eraseJourneys() async throws { _ = try await line.call("DELETE", "/cloud/journeys") }
+    public func insights(days: Int) async throws -> Insights {
+        try await line.get("/cloud/operator/journeys/summary", query: ["days":String(days)])
+    }
+    public func journeys(days: Int, account: UUID?, before: UUID?) async throws -> Journeys {
+        var q = ["days":String(days)]
+        if let account { q["account"] = account.uuidString.lowercased() }
+        if let before { q["before"] = before.uuidString.lowercased() }
+        return try await line.get("/cloud/operator/journeys/sessions", query: q)
+    }
+    public func timeline(_ id: UUID, after: Int) async throws -> Timeline {
+        try await line.get("/cloud/operator/journeys/sessions/" + id.uuidString.lowercased(), query: ["after":String(after)])
+    }
+}

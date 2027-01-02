@@ -88,6 +88,7 @@ struct MessageView: View {
                 HeadView(follows: false).environment(\.chatReaction, face).frame(width: 36, height: 36).allowsHitTesting(false)
             }
         }
+        .replayBox(2)
         // The first sign stands exactly below the text.
         .foregroundStyle(.muted).padding(.leading, -10)
     }

@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { finishTurn, measuredRoute, type RoutingSample } from "./journey";
 import { recordActivity } from "./operator-insights";
 import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
@@ -65,6 +66,7 @@ export type ChatEvent = Record<string, unknown>;
 export type Step = { tool: string; input: string; result: string; ok: boolean; ms: number };
 export type VideoInput = { turn?:number; id: string; spec: string; personal: boolean; detail: boolean; frames: readonly string[] };
 type Turn = {
+  sample?: RoutingSample;
   modelStep?:number; toolStep?:number; billingId?:string;
   videoId?: string;
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
@@ -207,9 +209,13 @@ export class Chats {
       if (potEmpty && !fastServers().some((server) => server.models.length && !server.resting)) throw new Declined(402, say.freePot);
       const saved = await this.save(question, text, own.rows[0].title);
       if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
+      turn.sample = {attempts:0,errors:0,switches:0};
       send({ savedMessageId: saved });
-      return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
+      return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => {
+        void finishTurn(this.pool,saved,turn).catch(()=>{});
+      })
         .catch((error) => {
+          void finishTurn(this.pool,saved,turn,error instanceof Spent?"limit":"failed").catch(()=>{});
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
           void recordActivity(this.pool,account,"message_failed",false).catch(()=>{});
           // Its error can repeat what the person wrote.
@@ -572,7 +578,10 @@ export class Chats {
             if (delta.art === "text") {
               draft += delta.text; // Meter the entire generation, including the preview.
               const visible = preview.visible(delta.text);
-              if (visible) send({ delta: visible });
+              if (visible) {
+                if (turn.sample) turn.sample.first ??= Math.max(0,Date.now()-turn.startedAt.getTime());
+                send({ delta: visible });
+              }
             } else { thought += delta.text; send({ denken: delta.text }); }
           },
         }), () => draft.length + thought.length);
@@ -683,6 +692,11 @@ export class Chats {
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
       return saved?.id;
     });
+    if (turn.sample) {
+      turn.sample.response=answerId;
+      turn.sample.stopped=stopped;
+      turn.sample.toolErrors=steps.filter(step=>!step.ok).length;
+    }
     if (!stopped) {
       if(answerId) void recordActivity(this.pool,account,"message_saved").catch(()=>{});
       send({ content });
@@ -939,7 +953,7 @@ export class Chats {
         if(!reservation) throw new Spent();
         reservations.set(attemptId,reservation);
       };
-      try { return await withAttemptObserver(attempt=>{observed.set(attempt.attemptId,attempt);},()=>call(admit)); }
+      try { return await withAttemptObserver(attempt=>{measuredRoute(turn.sample,attempt.model,attempt.status==="ok"); observed.set(attempt.attemptId,attempt);},()=>call(admit)); }
       finally {
         if(initial) await held.settle(0);
         for(const [index,h] of reservations.entries()){
@@ -956,7 +970,7 @@ export class Chats {
       }
     }
     const attempts: MeasuredAttempt[] = [];
-    try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
+    try { return await withAttemptObserver((attempt) => { measuredRoute(turn.sample,attempt.model,attempt.status==="ok"); attempts.push(attempt); }, call); }
     finally {
       const items = attempts.flatMap((attempt) => this.price(attempt, messages, turn.controller.signal.aborted, streamed()) ?? []).map((item) => ({ ...item, background: turn.background,
         ...(turn.videoId ? { videoId: turn.videoId, pot: "instant" as const } : {}) }));

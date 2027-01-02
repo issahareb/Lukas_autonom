@@ -78,6 +78,7 @@ struct FingerWatch: UIViewRepresentable {
         private func see(_ touches: Set<UITouch>) { if let touch = touches.first { Gaze.shared.look(at: touch.location(in: view)) } }
         private var fingers = Set<UITouch>()
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first, touch.type == .direct { JourneyRecorder.shared.tap(touch) }
             fingers.formUnion(touches)
             see(touches)
         }

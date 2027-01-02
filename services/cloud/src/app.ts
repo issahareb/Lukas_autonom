@@ -40,6 +40,7 @@ import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { PhoneRequests, application, decision, validId } from "./phone-requests";
+import { journeyRoutes } from "./journey";
 import { overview, detail, eventFor, recordActivity, resetQuota, saveComparison } from "./operator-insights";
 import { Invites } from "./invites";
 import { activeGrants, grantInput, grantPlan } from "./temporary-plans";
@@ -186,6 +187,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.set("Cache-Control","private, no-store");
     next(await invites.isOwner(who(req))?undefined:missing(req));
   });
+  app.use("/api/cloud/journeys",limit(90,MINUTE,"privacy-journeys"));
+  journeyRoutes(app,pool,who,days);
   app.get(stats,async(req,res)=>{
     const after=String(req.query.after??"");
     if(after&&!validId(after))throw missing(req);
@@ -468,6 +471,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      usageSessions: await list("SELECT id,started,last_at,consent,replay,build,closed FROM journey_sessions WHERE account_id=$1"),
+      usageTimeline: await list("SELECT e.* FROM journey_events e JOIN journey_sessions s ON s.id=e.session_id WHERE s.account_id=$1 ORDER BY e.session_id,seq"),
+      turnMetrics: await list("SELECT * FROM journey_turns WHERE account_id=$1 ORDER BY at"),
       activity: await list("SELECT day,kind,n,failures,last_at FROM operator_activity WHERE account_id=$1 ORDER BY day,kind"),
       comparisons: await list("SELECT at,plan,build,service,result,resets FROM operator_comparisons WHERE account_id=$1 ORDER BY at"),
       quotaResets: await list("SELECT at,plan,build,remaining_before,remaining_after,searches_before,searches_after,period_end FROM operator_resets WHERE account_id=$1 ORDER BY at"),

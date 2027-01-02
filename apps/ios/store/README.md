@@ -52,7 +52,7 @@ No advertising. Recheck processing by all actual providers, logs, retention and 
 | Customer Support | Answer reports and optional notes • MessageView.swift, app.ts | No |
 
 Treat the message, support and search categories as a conservative assessment. Reconcile with the
-actual review of reports and stored queries. Add Analytics if feedback is used for product analysis.
+actual review of reports and stored queries. The cloud analysis center uses Analytics for linked user IDs, purchase history, product interaction and other usage data. Reconcile the disclosure for operational timings, optional shared sessions and masked layout playback before release. See services/cloud/INSIGHTS.de.md.
 Confirm any off-device audio retention, DeviceCheck, IP logs, external URL history, file metadata
 and provider processing before finalizing. Local Face ID yields no biometric template to the app.
 
