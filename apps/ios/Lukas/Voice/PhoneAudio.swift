@@ -141,6 +141,18 @@ final class PhoneInput {
 
 enum PhoneProblem: Error { case local, permission, stopped, timeout, chat, approval, picture }
 
+enum ReadingPace: String {
+    case slow, normal, fast
+
+    var rate: Float {
+        switch self {
+        case .slow: AVSpeechUtteranceDefaultSpeechRate * 0.8
+        case .normal: AVSpeechUtteranceDefaultSpeechRate
+        case .fast: AVSpeechUtteranceDefaultSpeechRate * 1.2
+        }
+    }
+}
+
 @MainActor @Observable
 final class AnswerReader {
     static let shared = AnswerReader()
@@ -175,6 +187,8 @@ final class AnswerReader {
         try Task.checkCancellation()
         let speech = AVSpeechUtterance(string: text)
         speech.voice = AVSpeechSynthesisVoice(language: AppLanguage.code == "de" ? "de-DE" : "en-GB")
+        let speed = UserDefaults.standard.string(forKey: "readingPace") ?? ""
+        speech.rate = (ReadingPace(rawValue: speed) ?? .normal).rate
         synth.speak(speech)
         repeat {
             try await Task.sleep(for: .milliseconds(100))

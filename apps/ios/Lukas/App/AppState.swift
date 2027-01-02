@@ -5,6 +5,7 @@ import LocalAuthentication
 import LukasKit
 import Observation
 import SwiftUI
+import UserNotifications
 
 /// The connection to one Lukas and what the app remembers about it.
 @MainActor @Observable
@@ -136,7 +137,12 @@ final class AppState {
 
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
-    var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
+    @ObservationIgnored private var reminderPreference = ReminderPreference(in: .standard)
+    @ObservationIgnored private var notificationRead = UUID()
+    private(set) var notificationStatus: UNAuthorizationStatus?
+    /// Last effective state, also available on a cold background launch before the account loads.
+    private(set) var reminds = false { didSet { defaults.set(reminds, forKey: "updatesActive") } }
+    private(set) var notifyFinishedAnswers = ReminderPreference.followsAnswers(in: .standard)
     /// The sound goes directly to OpenAI. The app asks once for each server.
     var agreedToVoice = false { didSet { defaults.set(agreedToVoice, forKey: "voiceAgreed") } }
     /// His Lukas rings the phone himself, instead of the app looking from time to time.
@@ -157,8 +163,8 @@ final class AppState {
         defaults.register(defaults: ["confirm": true])
         locksWithFaceID = defaults.bool(forKey: "lock")
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
-        reminds = defaults.bool(forKey: "remind")
-        ringsAtOnce = defaults.bool(forKey: "ringsAtOnce")
+        reminds = defaults.bool(forKey: "updatesActive") && reminderPreference.wanted
+        ringsAtOnce = Self.hosted != nil && defaults.bool(forKey: "ringsAtOnce")
         agreedToVoice = defaults.bool(forKey: "voiceAgreed")
         if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
@@ -186,6 +192,79 @@ final class AppState {
     var isHosted: Bool { cloud != nil }
     /// What signs a page of the own server in.
     var serverCode: String? { isHosted || isDemo ? nil : Keychain.read() }
+
+    // MARK: Operational notifications
+
+    var onlyAnswerNotifications: Bool { isHosted && account?.isFree == true }
+
+    var supportsReminders: Bool {
+        guard service != nil, !isDemo, !isSignedOut else { return false }
+        return !isHosted || offer?.push == true || account?.isFree == false || (account == nil && reminds)
+    }
+
+    /// Reading the iOS setting on launch and foregrounding never shows a prompt.
+    func refreshNotifications() async {
+        guard let service, !service.isDemo else { return }
+        let read = UUID()
+        notificationRead = read
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard read == notificationRead, self.service === service else { return }
+        notificationStatus = settings.authorizationStatus
+        applyNotificationPreference()
+    }
+
+    /// Only a deliberate tap in the notifications screen may bring up the system prompt here.
+    func requestNotifications() async {
+        guard let service, supportsReminders, notificationStatus == .notDetermined else { return }
+        let granted = await Reminders.allow()
+        guard self.service === service, !isSignedOut else { return }
+        if granted {
+            if onlyAnswerNotifications { setAnswerNotifications(true) }
+            else { reminderPreference.choose(true, in: defaults) }
+        }
+        await refreshNotifications()
+    }
+
+    func setReminders(_ wanted: Bool) {
+        guard supportsReminders, let notificationStatus, Reminders.permitted(notificationStatus) else { return }
+        if onlyAnswerNotifications {
+            setAnswerNotifications(wanted)
+        } else {
+            reminderPreference.choose(wanted, in: defaults)
+            applyNotificationPreference()
+        }
+    }
+
+    func setAnswerNotifications(_ wanted: Bool) {
+        notifyFinishedAnswers = wanted
+        defaults.set(wanted, forKey: ReminderPreference.answerKey)
+        if wanted && onlyAnswerNotifications { reminderPreference.choose(true, in: defaults) }
+        applyNotificationPreference()
+    }
+
+    private func applyNotificationPreference() {
+        guard let notificationStatus else { return }
+        let enabled = reminderPreference.active(permitted: Reminders.permitted(notificationStatus),
+                                                supported: supportsReminders, answersOnly: onlyAnswerNotifications,
+                                                answers: notifyFinishedAnswers)
+        guard enabled else {
+            if reminds || ringsAtOnce || defaults.string(forKey: "ticket") != nil { stopReminders() }
+            return
+        }
+        if !reminds {
+            reminds = true
+            Reminders.plan()
+        }
+        Push.begin()
+    }
+
+    private func stopReminders() {
+        reminds = false
+        ringsAtOnce = false
+        approvalTap = nil
+        Reminders.cancel()
+        Push.end()
+    }
 
     // MARK: His colour
 
@@ -300,6 +379,7 @@ final class AppState {
         offerIsNew = true
         if now != offer { withAnimation(.smooth) { offer = now } }
         defaults.set(try? JSONEncoder().encode(now), forKey: "offer")
+        if isHosted { applyNotificationPreference() }
     }
 
     /// The user has seen who receives the messages and agreed.
@@ -339,8 +419,9 @@ final class AppState {
             }
         }
         // The Lukas from before rings no longer, the new one may.
-        if !isOnStage { ringsAtOnce = false; Push.end() }
-        Push.begin()
+        if !isOnStage || reminds || ringsAtOnce || defaults.string(forKey: "ticket") != nil { stopReminders() }
+        notificationStatus = nil
+        Task { await refreshNotifications() }
         // Whoever came by invitation and signs in now gets a session of the new way in.
         // And whoever moves to a server of their own leaves no open session behind.
         if let before { Task { try? await before.signOut() } }
@@ -356,6 +437,8 @@ final class AppState {
     }
 
     func startDemo() {
+        if reminds || ringsAtOnce || defaults.string(forKey: "ticket") != nil { stopReminders() }
+        notificationStatus = nil
         defaults.set(true, forKey: "demo")
         choice = ModelChoice()
         start(DemoLukas(language: AppLanguage.code), at: nil)
@@ -374,6 +457,8 @@ final class AppState {
         jobs = []
         hasLoadedJobs = false
         account = nil
+        letters = nil
+        asksForNews = false
         brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
         inbox = InboxModel(service: service)
@@ -428,7 +513,8 @@ final class AppState {
         colourWork?.cancel(); newColour = nil; wear(Accent.limeHex)
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
-        Reminders.cancel()
+        notificationStatus = nil
+        Reminders.cancel(all: true)
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         approvalTap = nil
@@ -468,6 +554,7 @@ final class AppState {
             guard self.cloud === cloud else { return false }
             account = active
             isSignedOut = false
+            applyNotificationPreference()
             resumeSetupIfNeeded()
             if !active.isLoose { SkillReturn.schedule(cloud, account: active.id) }
             return true
@@ -477,6 +564,7 @@ final class AppState {
             SkillReturn.cancel(in: self)
             AnswerReader.shared.stop()
             isSignedOut = true
+            stopReminders()
         }
         catch {}
         return false
@@ -505,7 +593,9 @@ final class AppState {
     }
     func answer(news answer: LukasCloud.News.Answer) async throws {
         guard let cloud else { return }
-        letters = try await cloud.answer(news: answer)
+        let updated = try await cloud.answer(news: answer)
+        guard self.cloud === cloud, !isSignedOut else { return }
+        letters = updated
         if answer == .no { asksForNews = false }
     }
     /// Closed without an answer: he asks once more in a month, and then never again.
@@ -549,7 +639,7 @@ final class AppState {
         async let targets: Void? = goals?.load()
         if !isHosted, let status = try? await service.status() { hear(status) }
         _ = await (waiting, who, work, talks, targets)
-        Reminders.showBadge(service.isDemo ? 0 : isHosted ? news : inbox?.count ?? 0)
+        if reminds, self.service === service { Reminders.showBadge(isHosted ? news : inbox?.count ?? 0) }
     }
 
     func loadJobs() async throws {
@@ -570,20 +660,26 @@ final class AppState {
     func open(_ job: LukasCloud.Job) {
         guard let conversation = job.conversationId else { return }
         if let place = jobs.firstIndex(where: { $0.id == job.id }) { jobs[place].news = 0 }
-        Reminders.showBadge(news)
+        if reminds { Reminders.showBadge(news) }
         open(conversation)
     }
 
     private func readProviders(_ service: any LukasService) async {
         do {
             let current = try await service.providers()
+            guard self.service === service else { return }
             providers = current
-            isSignedOut = false
+            if !isHosted, isSignedOut {
+                isSignedOut = false
+                applyNotificationPreference()
+            }
             let agreed = Set(defaults.stringArray(forKey: "agreed") ?? [])
             newProviders = current.filter { !$0.own && !agreed.contains($0.id) }
         } catch LukasError.unauthorized {
+            guard self.service === service else { return }
             AnswerReader.shared.stop()
             isSignedOut = true
+            stopReminders()
         } catch {}
     }
 

@@ -160,7 +160,7 @@ describe("ErinnerungsImport", () => {
     await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- Heißt Anna");
     await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
     await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
-    expect(await screen.findByText(/noch eine andere KI/)).toBeInTheDocument();
+    expect(await screen.findByText(/Erinnerungen von einer anderen KI übernehmen/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /Ja, weitere KI/ }));
     const chatgpt = screen.getByRole("button", { name: /ChatGPT: bereits übernommen/ });

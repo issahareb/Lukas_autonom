@@ -133,10 +133,16 @@ describe("Einrichtung", () => {
     expect(await screen.findByText("Wie heißt du?")).toBeInTheDocument();
   });
 
-  it("Makes skipping a next as soon as reminders are inserted", async () => {
+  it("asks after each successful import and keeps the total when switching AIs", async () => {
+    let reject = true;
     const calls = serverMock((r) => {
-      if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege: [{ inhalt: "Heißt Ben", kategorie: "personal", wichtigkeit: 8 }] } };
-      if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 1 } };
+      if (r.pfad === "/lukas/erinnerungen/vorschau") {
+        const { text } = r.body as { text: string };
+        return { body: { vorschlaege: [{ inhalt: text, kategorie: "personal", wichtigkeit: 8 }] } };
+      }
+      if (r.pfad === "/lukas/erinnerungen/import") {
+        return reject ? { status: 400, body: { error: "Speichern fehlgeschlagen" } } : { body: { gespeichert: 1 } };
+      }
       return { body: {} };
     });
     render(<Setup stand={{ ...stand, profil: { name: "Ben", art: "privat", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: false } }} onFertig={vi.fn()} />);
@@ -154,11 +160,32 @@ describe("Einrichtung", () => {
     await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- Heißt Ben");
     await next();
     await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
-    expect(calls.some((r) => r.pfad === "/lukas/erinnerungen/import")).toBe(true);
+    await screen.findByRole("alert");
+    const another = /Erinnerungen von einer anderen KI übernehmen/;
+    expect(screen.queryByRole("heading", { name: another })).not.toBeInTheDocument();
+    reject = false;
+    await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
+    await screen.findByRole("heading", { name: another });
+    expect(screen.queryByRole("button", { name: /^(Weiter|Überspringen)/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Ja, weitere KI/ }));
+    expect(screen.getByRole("button", { name: /ChatGPT: bereits übernommen/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Claude" }));
+    const field = screen.getByLabelText(/Antwort hier einfügen/);
+    expect(field).toHaveValue("");
+    await userEvent.type(field, "- Mag Tee");
+    await next();
+    await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
+    await screen.findByRole("heading", { name: another });
     await userEvent.click(await screen.findByRole("button", { name: /Nein, weiter/ }));
     expect(await screen.findByText("Alles bereit, Ben.")).toBeInTheDocument();
-    expect(screen.getByText("1 Erinnerungen mitgebracht")).toBeInTheDocument();
-  });
+    expect(screen.getByText("2 Erinnerungen mitgebracht")).toBeInTheDocument();
+    const submitted = calls.filter((r) => r.pfad === "/lukas/erinnerungen/import").map((r) => r.body);
+    expect(submitted).toMatchObject([
+      { anbieter: "chatgpt", eintraege: [{ inhalt: "- Heißt Ben" }] },
+      { anbieter: "chatgpt", eintraege: [{ inhalt: "- Heißt Ben" }] },
+      { anbieter: "claude", eintraege: [{ inhalt: "- Mag Tee" }] },
+    ]);
+  }, 20_000);
 
   it("approves the monthly amount only with an explicit click and stays on the step if saving fails", async () => {
     let reject = true;

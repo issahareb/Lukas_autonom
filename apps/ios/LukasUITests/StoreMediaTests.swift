@@ -42,6 +42,7 @@ final class StoreMediaTests: CloudWalk {
             _ = find(app.descendants(matching: .any)["today"].firstMatch)
             keep(prefix + "lukas")
             open("settings")
+            app.openSettingsCategory("privacy")
             let revoke = app.buttons["withdraw-ai"]
             scrollTo(revoke)
             revoke.tap()

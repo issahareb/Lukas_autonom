@@ -3,6 +3,12 @@
 import LukasKit
 import SwiftUI
 
+extension ModelChoice {
+    var settingsLabel: String {
+        isAuto ? "Auto" : [model.map(ModelChoice.shortName), depth?.name].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 extension ThinkingDepth {
     var name: String {
         switch self {

@@ -6,16 +6,10 @@ import StoreKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The account at the hosted Lukas: who, which plan, and everything one can take along or delete.
+/// Keep sign-in and billing separate from storage, operator tools and destructive actions.
 struct AccountSections: View {
     @Environment(AppState.self) private var app
-    @Environment(\.authorizationController) private var apple
     @State private var manages = false
-    @State private var export: ExportFile?
-    @State private var problem: String?
-    @State private var asksToDelete = false
-    @State private var asksToClear = false
-    @State private var isBusy = false
 
     var body: some View {
         if app.account?.isLoose == true {
@@ -33,32 +27,21 @@ struct AccountSections: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if !account.name.isEmpty { Text(account.name).font(.headline) }
                     if !account.email.isEmpty { Text(account.email).font(account.name.isEmpty ? .headline : .subheadline).foregroundStyle(account.name.isEmpty ? Color.ink : .muted).lineLimit(1).truncationMode(.middle) }
-                    if account.name.isEmpty && account.email.isEmpty { Text(account.guest != nil ? t("Guest", "Als Gast hier") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : account.signIn.first == "x" ? t("Signed in with X", "Mit X angemeldet") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
+                    if account.name.isEmpty && account.email.isEmpty {
+                        Text(account.guest != nil ? t("Guest", "Gast") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : t("Cloud account", "Cloud-Konto")).font(.headline)
+                    }
                 }
-                if let cloud = app.cloud, !account.isLoose {
-                    NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
+                if !account.signIn.isEmpty {
+                    LabeledContent(t("Sign-in", "Anmeldung"), value: account.signIn.map(signInName).joined(separator: ", "))
                 }
-                if account.personalHistory == true, let cloud = app.cloud {
-                    NavigationLink {
-                        List {
-                            HistoryLink(cloud: cloud, section: "chats", title: t("Chats", "Chatverläufe"))
-                            HistoryLink(cloud: cloud, section: "files", title: t("Files", "Dateien"))
-                            HistoryLink(cloud: cloud, section: "learning", title: t("Learning history", "Lernfortschritte"))
-                        }.navigationTitle(t("Personal archive", "Persönliches Archiv"))
-                    } label: { Label(t("Personal archive", "Persönliches Archiv"), systemImage: "archivebox") }
-                }
-                if let state = account.personalKnowledge {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label(t("Personal server", "Persönlicher Server"), systemImage: "externaldrive.connected.to.line.below")
-                        Text(state == "connected"
-                             ? t("Connected. Lukas can use your approved knowledge in this account’s chats.",
-                                 "Verbunden. Lukas kann dein freigegebenes Wissen in den Chats dieses Kontos nutzen.")
-                             : t("No server knowledge is available right now. Your original data stays on your server.",
-                                 "Gerade ist kein Wissen vom Server verfügbar. Deine Originale bleiben dort erhalten."))
-                            .font(.footnote).foregroundStyle(.muted)
-                    }.accessibilityIdentifier("personal-knowledge")
-                }
-                LabeledContent(t("Plan", "Plan")) {
+                if account.met == false, account.aiAllowed != false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+            } else {
+                Button(t("Reload account", "Konto erneut laden")) { Task { await app.readAccount() } }
+            }
+        }
+        if let account = app.account {
+            Section(t("Subscription", "Abonnement")) {
+                LabeledContent(t("Plan", "Tarif")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
                         if let until = account.until, account.temporaryPlan == true {
@@ -72,12 +55,60 @@ struct AccountSections: View {
                 }
                 Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.diagnostics.record(.plansAccount); app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
-                if account.met == false, account.aiAllowed != false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+            }
+        }
+    }
+
+    private func signInName(_ provider: String) -> String {
+        switch provider {
+        case "apple": "Apple"
+        case "google": "Google"
+        case "x": "X"
+        case "email", "mail": t("Email", "E-Mail")
+        default: provider
+        }
+    }
+}
+
+struct AccountConnections: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        if let account = app.account, let cloud = app.cloud {
+            Section {
+                if !account.isLoose {
+                    NavigationLink { CloudMailboxView(cloud: cloud) } label: {
+                        Label(t("Mailbox", "E-Mail-Postfach"), systemImage: "envelope")
+                    }
+                }
                 if account.phoneRequests == true {
                     NavigationLink { LukasNumberView() } label: {
                         Label(t("Phone number for Lukas", "Telefonnummer für Lukas"), systemImage: "phone.badge.plus")
                     }.accessibilityIdentifier("phone-request")
                 }
+                if let state = account.personalKnowledge {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(t("Personal server", "Persönlicher Server"), systemImage: "externaldrive.connected.to.line.below")
+                        Text(state == "connected"
+                             ? t("Connected. Lukas can use your approved knowledge in this account’s chats.",
+                                 "Verbunden. Lukas kann dein freigegebenes Wissen in den Chats dieses Kontos nutzen.")
+                             : t("No server knowledge is available right now. Your original data stays on your server.",
+                                 "Gerade ist kein Wissen vom Server verfügbar. Deine Originale bleiben dort erhalten."))
+                            .font(.footnote).foregroundStyle(.muted)
+                    }.accessibilityIdentifier("personal-knowledge")
+                }
+            }
+        }
+        OwnSection()
+    }
+}
+
+struct AdminSection: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        if let account = app.account {
+            Section {
                 if account.owner == true, account.phoneRequests == true {
                     NavigationLink(t("Review number requests", "Rufnummernanträge bearbeiten")) { LukasNumberQueue() }
                         .accessibilityIdentifier("phone-review")
@@ -88,20 +119,67 @@ struct AccountSections: View {
                 }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
+            }
+        }
+    }
+}
+
+struct StorageSection: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        if let account = app.account {
+            Section {
                 storage(account.storage)
                 if let cloud = app.cloud, let maximum = account.storage.maxFile {
                     NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id) } label: {
                         Label(t("Manage files", "Dateien verwalten"), systemImage: "folder")
                     }
                 }
-            } else { ProgressView() }
+                if account.personalHistory == true, let cloud = app.cloud {
+                    NavigationLink {
+                        List {
+                            HistoryLink(cloud: cloud, section: "chats", title: t("Chats", "Chatverläufe"))
+                            HistoryLink(cloud: cloud, section: "files", title: t("Files", "Dateien"))
+                            HistoryLink(cloud: cloud, section: "learning", title: t("Learning history", "Lernfortschritte"))
+                        }.settingsLayout(t("Personal archive", "Persönliches Archiv"))
+                    } label: { Label(t("Personal archive", "Persönliches Archiv"), systemImage: "archivebox") }
+                }
+            }
         }
+    }
 
-        Section(t("Your data", "Deine Daten")) {
-            MemoryImportLink()
-            if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
-            // A sheet on a whole section would belong to each of its rows.
-            if let granted = app.account?.aiAllowed {
+    private func storage(_ storage: LukasCloud.Account.Storage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(t("Files", "Dateien"))
+                Spacer()
+                Text(t("\(size(storage.used)) of \(size(storage.total))", "\(size(storage.used)) von \(size(storage.total))")).foregroundStyle(.muted).monospacedDigit()
+            }
+            if let used = storage.chatUsed, let limit = storage.chatLimit {
+                Text(t("Chat attachments included · ", "Davon Chat-Anhänge · ") + size(used) + " / " + size(limit))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(1, Double(storage.used) / Double(max(1, storage.total)))).accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+    }
+    private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
+}
+
+struct AccountDataSections: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.authorizationController) private var apple
+    @State private var export: ExportFile?
+    @State private var problem: String?
+    @State private var asksToDelete = false
+    @State private var asksToClear = false
+    @State private var isBusy = false
+
+    var body: some View {
+        if let problem { Section { ProblemNote(text: problem) }.plainRow() }
+        if let granted = app.account?.aiAllowed {
+            Section {
                 if granted {
                     Button(t("Withdraw AI permission", "KI-Freigabe widerrufen"), role: .destructive) {
                         work { try await app.cloud?.withdrawAI(); await app.readAccount() }
@@ -113,14 +191,24 @@ struct AccountSections: View {
                             if let problem { ProblemNote(text: problem) }
                             if app.account?.aiAllowed == true { Text(t("Permission saved", "Freigabe gespeichert")) }
                             else { Button(t("Agree", "Zustimmen")) { work { try await app.agreeToNewProviders() } }.disabled(isBusy || app.providers.isEmpty).buttonStyle(.actionWide) }
-                        }.padding()
+                        }.padding().floatingBottom {}
                     }.accessibilityIdentifier("review-ai")
                 }
-                Text(t("Without permission, AI replies and scheduled runs pause. Your data stays available. A JSON export lists files without their contents or computer disk.",
-                       "Ohne Freigabe pausieren KI-Antworten und geplante Ausführungen. Deine Daten bleiben verfügbar. Der JSON-Export listet Dateien ohne Inhalt und enthält kein Computerlaufwerk.")).font(.footnote)
-            }
+            } header: {
+                Text(t("AI permission", "KI-Freigabe"))
+            } footer: {
+                Text(t("Withdrawing permission pauses AI replies and scheduled runs. Your data stays available.",
+                       "Ohne Freigabe pausieren KI-Antworten und geplante Aufträge. Deine Daten bleiben verfügbar."))
+            }.disabled(isBusy)
+        }
+        Section {
             Button(t("Export account data", "Kontodaten exportieren")) { load() }
                 .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), document: export, contentType: .json, defaultFilename: "lukas-export") { _ in export = nil }
+        } footer: {
+            Text(t("The JSON export lists files without their contents and omits the computer disk.",
+                   "Der JSON-Export listet Dateien ohne Inhalt auf. Das Computerlaufwerk ist nicht enthalten."))
+        }.disabled(isBusy)
+        Section(t("Delete data", "Daten löschen")) {
             if let computer = app.account?.computer {
                 Button(t("Empty Lukas’ computer", "Lukas’ Computer leeren"), role: .destructive) { asksToClear = true }.accessibilityIdentifier("clear-computer")
                     .confirmationDialog(t("Empty his computer?", "Seinen Computer leeren?"), isPresented: $asksToClear, titleVisibility: .visible) {
@@ -140,23 +228,7 @@ struct AccountSections: View {
         .disabled(isBusy)
     }
 
-    private func storage(_ storage: LukasCloud.Account.Storage) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(t("Files", "Dateien"))
-                Spacer()
-                Text(t("\(size(storage.used)) of \(size(storage.total))", "\(size(storage.used)) von \(size(storage.total))")).foregroundStyle(.muted).monospacedDigit()
-            }
-            if let used = storage.chatUsed, let limit = storage.chatLimit {
-                Text(t("Chat attachments included · ", "Davon Chat-Anhänge · ") + size(used) + " / " + size(limit))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            ProgressView(value: min(1, Double(storage.used) / Double(max(1, storage.total)))).accessibilityHidden(true)
-        }
-        .padding(.vertical, 4)
-    }
     private func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide).locale(AppLanguage.locale)) }
-    private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
 
     private func load() {
         guard let cloud = app.cloud else { return }
@@ -197,11 +269,23 @@ struct ExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
+struct SkillSuggestionSection: View {
+    @AppStorage("automaticSkillDrafts") private var automatic = true
+
+    var body: some View {
+        Section {
+            Toggle(t("Suggest skills", "Skills vorschlagen"), isOn: $automatic)
+        } footer: {
+            Text(t("Drafts use your allowance and may send chat history to the model. Only save after review.",
+                   "Entwürfe nutzen dein Kontingent und können den Chatverlauf an das Modell senden. Speichere erst nach Prüfung."))
+        }
+    }
+}
+
 struct LearnedSkills: View {
     @Environment(AppState.self) private var app
     @State private var approveAutomatic: LukasCloud.Skill?
     @State private var showApproval = false
-    @AppStorage("automaticSkillDrafts") private var automatic = true
     let cloud: LukasCloud
     @State private var mine: [LukasCloud.Skill] = []
     @State private var catalog: [LukasCloud.SharedSkill] = []
@@ -230,12 +314,7 @@ struct LearnedSkills: View {
 
     var body: some View {
         List {
-            Section {
-                Toggle(t("Suggest skills", "Skills vorschlagen"), isOn: $automatic)
-            } footer: {
-                Text(t("Drafts use your allowance and may send chat history to the model. Only save after review.",
-                       "Entwürfe nutzen dein Kontingent und können den Chatverlauf an das Modell senden. Speichere erst nach Prüfung."))
-            }
+            SkillSuggestionSection()
             Section {
                 if let account = app.account {
                     ReturnChoice(cloud: cloud, account: account.id).id(account.id)

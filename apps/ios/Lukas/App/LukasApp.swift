@@ -9,6 +9,7 @@ import UserNotifications
 struct LukasApp: App {
     @Environment(\.scenePhase) private var phase
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
+    @AppStorage("appearance") private var appearance = Appearance.system
     private let app: AppState
 
     init() {
@@ -23,6 +24,7 @@ struct LukasApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .preferredColorScheme(appearance.scheme)
                 .environment(app)
                 .onChange(of: WidgetStatus.Counts.visible(in: app), initial: true) { _, counts in
                     WidgetStatus.publish(counts)
@@ -36,6 +38,9 @@ struct LukasApp: App {
                     if (event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
                         AnswerReader.shared.stop()
                     }
+                }
+                .task(id: phase) {
+                    if phase == .active { await app.refreshNotifications() }
                 }
                 .task(id: phase == .active ? app.colour : nil) {
                     guard phase == .active else { return }
@@ -52,7 +57,6 @@ struct LukasApp: App {
             switch now {
             case .active:
                 app.chat?.resume()
-                Push.begin()
                 Task {
                     await app.unlockOnReturn()
                     await app.refresh()

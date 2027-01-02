@@ -8,6 +8,7 @@ import Observation
 @MainActor @Observable
 public final class Meeting {
     public enum Step: String, Sendable { case name, birthday, use, company, website, more, others }
+    public enum ImportStage: String, Codable, Sendable { case first, askForMore, another }
     public struct Suggestion: Identifiable, Equatable, Sendable {
         public let id: Int
         public let text: String
@@ -29,6 +30,7 @@ public final class Meeting {
     public private(set) var problem: (any Error)?
     /// How much was taken over from other AIs.
     public private(set) var taken = 0
+    public private(set) var importStage = ImportStage.first
     public private(set) var isDone = false
     public let birthdayText: BirthdayText
     private let cloud: LukasCloud
@@ -49,13 +51,16 @@ public final class Meeting {
         fileprivate let step, name, birthday, format: String
         fileprivate let use: String?
         fileprivate let company, website, more: String
+        // Only the question to display, never the source, pasted text or selection.
+        fileprivate let importStage: ImportStage?
     }
 
     private var dateFormat: String { birthdayText.example(day: "DD", month: "MM", year: "YYYY") }
 
     public var draft: Draft {
         Draft(step: step.rawValue, name: name, birthday: birthday, format: dateFormat,
-              use: use?.rawValue, company: company, website: website, more: more)
+              use: use?.rawValue, company: company, website: website, more: more,
+              importStage: importStage == .first ? nil : importStage)
     }
 
     public func resume(_ saved: Draft) {
@@ -69,6 +74,7 @@ public final class Meeting {
         website = saved.website
         more = saved.more
         use = choice
+        importStage = saved.importStage ?? .first
         // Do not reinterpret a day/month pair after a change of region.
         if !saved.birthday.isEmpty && saved.format != dateFormat {
             birthday = ""
@@ -83,7 +89,7 @@ public final class Meeting {
 
     /// "Done" on the keyboard, a full date or a tap on an answer.
     public func next() {
-        guard !isBusy, suggestions.isEmpty else { return }
+        guard !isBusy, !isDone, suggestions.isEmpty else { return }
         switch step {
         case .name: name = Self.trimmed(name); if name.isEmpty { return }
         case .birthday: if !hasDate { return }
@@ -130,9 +136,15 @@ public final class Meeting {
 
     // MARK: What he picks up
 
+    public func chooseAnotherAI() {
+        guard step == .others, importStage == .askForMore, !isBusy, !isDone else { return }
+        problem = nil
+        importStage = .another
+    }
+
     /// The answer of another AI.
     public func take(_ text: String) {
-        guard step == .others, !isBusy else { return }
+        guard step == .others, importStage != .askForMore, suggestions.isEmpty, !isBusy, !isDone else { return }
         work { try await self.cloud.take(memories: text) }
     }
 
@@ -145,7 +157,12 @@ public final class Meeting {
         run {
             if !kept.isEmpty { try await self.cloud.remember(kept) }
             self.suggestions = []
-            if self.step == .website { self.advance() } else { self.taken += kept.count }
+            if self.step == .website {
+                self.advance()
+            } else if !kept.isEmpty {
+                self.taken += kept.count
+                self.importStage = .askForMore
+            }
         }
     }
 

@@ -16,9 +16,33 @@ A demo with invented data works without either.
 | `LukasUITests/` | Walks through the demo, a connection to a real server and an account from sign-in to deletion |
 | `store/` | Texts, privacy answers and the checklist for the App Store |
 
+## Settings on the iPhone
+
+Search by category or by a setting such as Face ID, API key or colour. Search stays on the device.
+The app shows available categories for the current connection and account. A new connection clears the navigation stack and any open profile drafts.
+
+| Category | Controls |
+| --- | --- |
+| Profile | Name, sign-in and subscription in Cloud. A personal server also supports About me, company and website. Only changed fields are submitted on Save. |
+| Lukas | Model and thinking depth where available, reply suggestions, reading speed, memory, skills, agents, usage and emergency stop. |
+| Notifications | iOS status, approvals and inbox on Personal, completed jobs on eligible Cloud accounts, reply alerts, optional recurring skills and email. |
+| Personalization | System, light or dark appearance, colour and icon, local weather, app language and supported workspace interests. |
+| Connections | Personal server, plugins, mailbox, phone and provider keys where available. |
+| Security | App lock and additional authentication for sensitive Personal approvals. |
+| Privacy & data | Recipients, privacy policy, Cloud AI permission, research, export and deletion, or reset the Personal voice consent. |
+| Files & storage | Cloud usage, managed files and personal archive where available. |
+| Administration | Restricted to accounts with operator or grant permissions. Each action retains its own role check. |
+| Help & about | Support, version, source, diagnostics and startup timings. |
+
+Appearance follows iOS by default. Local speech uses its standard rate and reply suggestions are visible by default. A suggestion only fills a draft. Location, microphone, screen sharing, newsletter, product research and recurring skills retain their own consent flows. Sensitive Personal actions still require device authentication by default. The optional app lock and local diagnostics start off.
+
+## Import memories during setup
+
+After you confirm a selection and the Cloud saves it, Lukas asks whether you want to bring over memories from another AI. Choose another AI for a fresh preview, or continue to finish setup. You can repeat this after each import. The setup draft remembers which question to show without retaining the pasted answer or the preview.
+
 ## Import memories after setup
 
-Open **Settings → Your data → Import memories** (**Einstellungen → Deine Daten → Erinnerungen importieren**).
+Open **Settings → Lukas → Import memories** (**Einstellungen → Lukas → Erinnerungen importieren**).
 Choose ChatGPT, Claude, Gemini or another AI. Copy the question, send it in the other app,
 then paste its answer or open files: text, Markdown, JSON or PDF, several at once, 20 MB together.
 Up to 10,000 entries fit in one go. A long paragraph is divided at the ends of its sentences
@@ -100,10 +124,15 @@ under every purchase.
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.
-- Notifications are off until you switch them on. Then Apple gives the phone an address, and the L.U.K.A.S.
-  service keeps it with a ticket. Your server gets the ticket and rings with it when something waits or an answer
-  is done. For approvals the relay and Apple receive a fixed action category, request number and fingerprint.
-  Recipients, arguments and messages stay off the relay. The ticket goes only to the relay.
+- Opening Settings never requests notification permission. In **Settings → Notifications** you can allow
+  notifications or jump to iOS to change delivery. With permission, supported activity alerts start automatically.
+  Muting activity persists on this device. Existing saved choices from a connected session are retained,
+  including ambiguous legacy off values. Signing out clears the registration without creating a new opt-out.
+  Recurring skills still require a separate choice for each account. Email requires confirmation by mail.
+- For instant delivery, Apple gives the phone an address and the L.U.K.A.S. service keeps it with a ticket.
+  Your server uses the ticket for alerts. Reply alerts apply to work in progress when leaving the app.
+  Switching them off prevents new follow requests. An already requested alert may still arrive. For approvals the relay and Apple receive a fixed action category, request number and fingerprint.
+  Recipients, arguments and messages stay off the relay.
   Switching notifications off or signing out removes the registration.
 - Hold an approval notification to approve once or decline. After unlocking, the app fetches the request
   from the connected Personal server and checks its fingerprint and expiry. Sensitive or unfamiliar actions
@@ -114,11 +143,11 @@ under every purchase.
 
 ## Diagnose a problem on your iPhone
 
-Open **Settings → Diagnostics** and turn on **Record chat steps** before reproducing a problem. The list shows up to 60 technical events with elapsed seconds. For example, an upload can start and fail before a request is sent. Leaving a conversation is recorded separately from a stop request. Neither event confirms cancellation on the server.
+Open **Settings → Help & about → Diagnostics** and turn on **Record app steps** before reproducing a problem. The list shows up to 60 technical events with elapsed seconds. For example, an upload can start and fail before a request is sent. Leaving a conversation is recorded separately from a stop request. Neither event confirms cancellation on the server.
 
 The journal starts off. It stays in memory during the session and contains no messages, screen recordings, user identifiers, URLs or file names. You can inspect the complete technical report before sharing it with a recipient of your choice. There is no automatic upload or external analytics SDK. Clear the steps, turn off recording or sign out to erase them.
 
-**Einstellungen → Diagnose** öffnet das freiwillige Protokoll. Schalte **Chatabläufe protokollieren** ein und wiederhole den fehlerhaften Vorgang. Unter **Bericht prüfen** siehst du vor dem Teilen den vollständigen Inhalt. Das Protokoll enthält höchstens 60 technische Ereignisse mit relativen Zeitangaben. Beim Ausschalten, beim Abmelden und beim Beenden der App wird es gelöscht.
+**Einstellungen → Hilfe & Info → Diagnose** öffnet das freiwillige Protokoll. Schalte **App-Abläufe protokollieren** ein und wiederhole den fehlerhaften Vorgang. Unter **Bericht prüfen** siehst du vor dem Teilen den vollständigen Inhalt. Das Protokoll enthält höchstens 60 technische Ereignisse mit relativen Zeitangaben. Beim Ausschalten, beim Abmelden und beim Beenden der App wird es gelöscht.
 
 ### App Store feedback
 

@@ -135,10 +135,11 @@ struct Composer: View {
         }
     }
 
+    @AppStorage("showReplySuggestions") private var showReplies = true
     @State private var dismissedReply: ReplySuggestion?
 
     private var suggestedReply: ReplySuggestion? {
-        guard hasFocus, !app.isLocked, app.chat === chat, chat.draft.isEmpty,
+        guard showReplies, hasFocus, !app.isLocked, app.chat === chat, chat.draft.isEmpty,
               !chat.isBusy, !chat.isLoading, !chat.isUploading, chat.problem == nil,
               chat.pending.isEmpty, chat.waiting.isEmpty, chat.about == nil,
               chat.openApprovals.isEmpty, chat.clarification == nil, chat.handover == nil,
@@ -310,10 +311,7 @@ struct Composer: View {
         .accessibilityLabel(t("Model and thinking depth: ", "Modell und Denktiefe: ") + chosen)
     }
 
-    private var chosen: String {
-        let choice = app.choice
-        return choice.isAuto ? "Auto" : [choice.model.map(ModelChoice.shortName), choice.depth?.name].compactMap { $0 }.joined(separator: " · ")
-    }
+    private var chosen: String { app.choice.settingsLabel }
 
     private var files: some View {
         ScrollView(.horizontal, showsIndicators: false) {

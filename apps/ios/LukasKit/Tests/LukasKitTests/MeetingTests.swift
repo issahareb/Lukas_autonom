@@ -42,6 +42,18 @@ struct MeetingTests {
         #expect(meeting.step == .more, "a company without a website goes on at once")
     }
 
+    @Test func noFollowUpBeforeAnImportSucceeds() async throws {
+        let form = try meeting()
+        form.name = "Anna"
+        form.next(); form.skip(); form.choose(.private); form.skip()
+        form.chooseAnotherAI()
+        #expect(form.step == .others && form.importStage == .first)
+        form.take("- Anna mag Tee.")
+        while form.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(form.problem != nil && form.importStage == .first && form.taken == 0)
+        #expect(!form.isDone && form.suggestions.isEmpty)
+    }
+
     @Test func aPageHeCannotReadDoesNotHoldAnybodyUp() async throws {
         let meeting = try meeting()
         meeting.name = "Anna"

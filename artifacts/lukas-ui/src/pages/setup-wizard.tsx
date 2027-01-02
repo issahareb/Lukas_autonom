@@ -62,6 +62,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   // called "Skippe" or "Next".
   const importControls = useRef<ImportControls>(null);
   const [importState, setImportState] = useState<ImportState>({ aktion: null, laedt: false });
+  const asksForMore = step === "erinnerungen" && importState.asksForMore;
 
   useEffect(() => { sessionStorage.removeItem("lukas_einrichtung_weiter"); }, []);
 
@@ -269,8 +270,10 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
 
                   {step === "erinnerungen" && (
                     <div className="einrichtung-form">
-                      <h2>{t("Bring your memories?")}</h2>
-                      <p className="einrichtung-text">{t("Already using another AI? Bring over what it knows about you — then I don't start from zero. You'll see exactly what gets imported first.")}</p>
+                      {!asksForMore && <>
+                        <h2>{t("Bring your memories?")}</h2>
+                        <p className="einrichtung-text">{t("Already using another AI? Bring over what it knows about you — then I don't start from zero. You'll see exactly what gets imported first.")}</p>
+                      </>}
                       <MemoryImport steuerung={importControls} onZustand={setImportState} onAbschluss={next}
                         onFertig={(n) => setSupplied((m) => m + n)} />
                     </div>
@@ -318,10 +321,10 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                   </motion.button>
                 )}
               </AnimatePresence>
-              <MorphButton layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
+              {!asksForMore && <MorphButton layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
                 auge zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={() => { setNods(n => n + 1); main.tun(); }} okText={t("Here we go!")}>
                 {main.text}
-              </MorphButton>
+              </MorphButton>}
             </div>
           </section>
 

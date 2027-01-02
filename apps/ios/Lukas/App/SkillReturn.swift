@@ -25,10 +25,7 @@ enum SkillReturn {
     static func enabled(_ account: UUID) -> Bool { defaults.bool(forKey: ReturnWindow.preference(account)) }
 
     static func permitted(_ settings: UNNotificationSettings) -> Bool {
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: true
-        default: false
-        }
+        Reminders.permitted(settings.authorizationStatus)
     }
 
     private static func removeNotification() {
@@ -162,12 +159,9 @@ enum SkillReturn {
 
 struct ReturnChoice: View {
     @Environment(AppState.self) private var app
-    @Environment(\.scenePhase) private var phase
     let cloud: LukasCloud
     let account: UUID
     @AppStorage private var decision: Bool?
-    @State private var allowed = false
-    @State private var refused = false
     @State private var waiting = false
 
     init(cloud: LukasCloud, account: UUID) {
@@ -183,43 +177,30 @@ struct ReturnChoice: View {
         waiting = true
         Task {
             defer { waiting = false }
-            let granted = await Reminders.allow()
+            if app.notificationStatus == nil { await app.refreshNotifications() }
             guard app.account?.id == account, app.cloud === cloud, decision == true else { return }
-            allowed = granted
-            refused = !granted
-            if granted { SkillReturn.schedule(cloud, account: account, force: true) }
+            if app.notificationStatus == .notDetermined {
+                _ = await Reminders.allow()
+                await app.refreshNotifications()
+            }
+            guard app.account?.id == account, app.cloud === cloud, decision == true,
+                  let status = app.notificationStatus, Reminders.permitted(status) else { return }
+            SkillReturn.schedule(cloud, account: account, force: true)
         }
     }
 
     var body: some View {
-        Group {
-            if decision == nil {
-                Text(t("Remind you about recurring skills?", "Soll Lukas dich an regelmäßige Skills erinnern?"))
-                HStack {
-                    Button(t("Yes, remind me", "Ja, erinnern")) { choose(true) }
-                        .accessibilityIdentifier("routine-allow")
-                    Spacer()
-                    Button(t("No thanks", "Nein, danke")) { choose(false) }
-                        .accessibilityIdentifier("routine-decline")
-                }.buttonStyle(.borderless)
-            } else {
-                Toggle(t("Proactive reminders", "Proaktive Erinnerungen"),
-                       isOn: Binding(get: { decision == true }, set: { choose($0) }))
-                    .accessibilityIdentifier("routine-enabled")
+        Toggle(t("Recurring skills", "Regelmäßige Skills"),
+               isOn: Binding(get: { decision == true }, set: { choose($0) }))
+            .accessibilityIdentifier("routine-enabled")
+            .disabled(waiting)
+            .onChange(of: app.notificationStatus, initial: true) { _, status in
+                guard !waiting, decision == true, let status, Reminders.permitted(status) else { return }
+                SkillReturn.schedule(cloud, account: account)
             }
-        }
-        .disabled(waiting)
-        .task(id: phase) {
-            guard phase == .active else { return }
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            guard !Task.isCancelled else { return }
-            allowed = SkillReturn.permitted(settings)
-            refused = settings.authorizationStatus == .denied
-            if decision == true && allowed { SkillReturn.schedule(cloud, account: account) }
-        }
         Text(t("At most once a day on this iPhone. A tap opens a draft. You decide when to send it.",
                "Höchstens einmal am Tag auf diesem iPhone. Ein Tipp öffnet einen Entwurf. Du entscheidest, wann du ihn abschickst.")).font(.footnote)
-        if decision == true && refused {
+        if decision == true && app.notificationStatus == .denied {
             Text(t("Allow notifications in Settings.", "Erlaube Mitteilungen in den iPhone-Einstellungen.")).foregroundStyle(.secondary)
         }
     }

@@ -356,6 +356,11 @@ public final class LukasCloud: Sendable {
 
     // MARK: Getting to know each other
 
+    /// A name edit leaves the introduction, birthday and business details untouched.
+    public func updateProfileName(_ name: String) async throws {
+        _ = try await line.call("PUT", "/cloud/profile", body: ["name": name])
+    }
+
     public func introduce(_ person: Introduction) async throws {
         _ = try await line.call("PUT", "/cloud/profile", body: ["name": person.name, "birthday": person.birthday, "use": person.use?.rawValue ?? "",
                                                                 "company": person.company, "website": person.website, "met": true])

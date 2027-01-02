@@ -31,16 +31,33 @@ enum Reminders {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) == true
     }
 
+    static func permitted(_ status: UNAuthorizationStatus) -> Bool {
+        switch status {
+        case .authorized, .provisional, .ephemeral: true
+        default: false
+        }
+    }
+
     static func plan() {
-        guard UserDefaults.standard.bool(forKey: "remind") else { return }
+        guard UserDefaults.standard.bool(forKey: "updatesActive") else { return }
         let request = BGAppRefreshTaskRequest(identifier: task)
         request.earliestBeginDate = .now.addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
 
-    static func cancel() {
+    static func cancel(all: Bool = false) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: task)
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["waiting"])
+        if all {
+            center.removeAllDeliveredNotifications()
+        } else {
+            // A separate choice controls reminders about recurring skills.
+            center.getDeliveredNotifications { delivered in
+                let ids = delivered.map(\.request).filter { $0.content.categoryIdentifier != routineCategory }.map(\.identifier)
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+            }
+        }
         showBadge(0)
     }
 
@@ -49,19 +66,17 @@ enum Reminders {
         UNUserNotificationCenter.current().setBadgeCount(count)
     }
 
-    static func check() async {
+    @MainActor static func check() async {
+        let app = AppState.shared
+        await app.refreshNotifications()
+        guard app.reminds, let service = app.service, !service.isDemo, !app.isSignedOut else { return }
         plan()
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: "remind"), let text = defaults.string(forKey: "server"),
-              let address = try? ServerAddress(text), let code = Keychain.read(),
-              !code.isEmpty else { return }
-        let service = HTTPLukas(address: address, code: code, language: AppLanguage.code)
-        guard let waiting = try? await service.waiting() else { return }
-        guard defaults.bool(forKey: "remind"), defaults.string(forKey: "server") == text else { return }
+        guard let waiting = try? await service.waiting(), app.reminds, app.service === service else { return }
         let before = defaults.integer(forKey: "seen")
         showBadge(waiting.count)
         // Whoever is rung at once has heard of it already.
-        guard waiting.count > before, !defaults.bool(forKey: "ringsAtOnce") else { return }
+        guard waiting.count > before, !app.ringsAtOnce else { return }
         let content = UNMutableNotificationContent()
         content.title = "L.U.K.A.S."
         content.body = waiting.gesamt.freigaben > 0
@@ -78,7 +93,7 @@ enum Reminders {
                 ? t("Review action", "Aktion prüfen") : ToolLabels.label(request.tool, .request, language: AppLanguage.code)
             content.body = t("Approval #", "Freigabe #") + String(request.id) + " · " + label
         }
-        guard defaults.bool(forKey: "remind"), defaults.string(forKey: "server") == text else { return }
+        guard app.reminds, app.service === service, !app.ringsAtOnce else { return }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "waiting", content: content, trigger: nil))
     }
 }
@@ -112,8 +127,11 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
                 }
                 return
             }
+            guard let service = app.service, !service.isDemo, !app.isSignedOut else { return }
+            if app.notificationStatus == nil { await app.refreshNotifications() }
+            guard app.service === service, app.reminds else { return }
             if let reference {
-                guard app.reminds, !app.isDemo, !app.isHosted, !app.isSignedOut, app.service != nil else { return }
+                guard !app.isHosted else { return }
                 let decision: ApprovalDecision? = action == Reminders.allowOnce ? .once : action == Reminders.deny ? .deny : nil
                 app.approvalTap = ApprovalTap(reference: reference, decision: decision)
                 app.tab = .inbox
@@ -129,6 +147,7 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
             done([.banner, .list])
             return
         }
+        guard UserDefaults.standard.bool(forKey: "updatesActive") else { done([]); return }
         done(notification.request.content.categoryIdentifier == Reminders.approvalCategory ? [.banner, .list, .badge] : [.badge])
     }
 }

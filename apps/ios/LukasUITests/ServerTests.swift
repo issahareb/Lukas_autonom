@@ -92,6 +92,25 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["Aus Erledigtem lernen"].firstMatch.waitForExistence(timeout: patience),
                       "open the actual skills page without importing or activating anything")
         open("settings", in: app)
+        app.openSettingsCategory("profile")
+        let nameField = app.descendants(matching: .any)["profile-name"].firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["profile-save"].firstMatch.exists, "opening a profile must not submit changes")
+        XCTAssertFalse(app.buttons["plans"].firstMatch.exists, "no hosted subscription on a personal server")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("notifications")
+        let status = app.descendants(matching: .any)["notification-status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.descendants(matching: .any)["news-switch"].firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("security")
+        let lock = app.switches["settings-app-lock"].firstMatch
+        let sensitive = app.switches["settings-confirm-sensitive"].firstMatch
+        XCTAssertTrue(lock.waitForExistence(timeout: patience))
+        XCTAssertTrue(sensitive.waitForExistence(timeout: patience))
+        XCTAssertEqual(lock.value as? String, "0", "locking the entire app is optional")
+        XCTAssertEqual(sensitive.value as? String, "1", "sensitive actions require confirmation by default")
+        app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<8 {
             if app.buttons["leave"].isHittableAtRest { break }
             app.swipeUp()

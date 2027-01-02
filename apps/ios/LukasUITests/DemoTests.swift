@@ -422,10 +422,47 @@ final class DemoTests: XCTestCase {
         _ = find(app.buttons["demo"])
     }
 
+    func testSettingsSearch() {
+        enterDemo()
+        open("settings")
+        let all = app.descendants(matching: .any)
+        let field = find(all["settings-search"].firstMatch)
+        let about = find(all["settings-about"].firstMatch)
+        _ = find(all["settings-lukas"].firstMatch)
+        for name in ["profile", "admin", "security", "connections", "privacy", "notifications"] {
+            XCTAssertFalse(all["settings-" + name].firstMatch.exists, "Unavailable category in demo: " + name)
+        }
+        let keyword = t("colour", "Farbe")
+        field.enter(keyword)
+        XCTAssertTrue(about.waitForNonExistence(timeout: 15))
+        _ = find(all["settings-personalization"].firstMatch)
+        find(app.buttons[t("Clear search", "Suche leeren")].firstMatch).tap()
+        _ = find(about)
+    }
+
+    func testReplySuggestionPreference() {
+        enterDemo()
+        open("settings")
+        app.openSettingsCategory("lukas")
+        let setting = find(app.switches["settings-reply-suggestions"].firstMatch)
+        let initial = setting.value as? String
+        let control = find(setting.switches.firstMatch)
+        control.tap()
+        let changed = initial == "0" ? "1" : "0"
+        XCTAssertEqual(setting.value as? String, changed)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("lukas")
+        XCTAssertEqual(find(setting).value as? String, changed)
+        find(setting.switches.firstMatch).tap()
+        XCTAssertEqual(setting.value as? String, initial)
+        _ = find(app.descendants(matching: .any)["settings-reading-pace"].firstMatch)
+    }
+
     /// He takes on a chosen colour everywhere, and it survives a new start of the app.
     func testColour() {
         enterDemo()
         open("settings")
+        app.openSettingsCategory("personalization")
         let row = app.descendants(matching: .any)["colour"].firstMatch
         // The list builds its rows as they come near the screen.
         scrollTo(row)
@@ -450,6 +487,7 @@ final class DemoTests: XCTestCase {
         app.launchArguments.removeAll { $0 == "-LukasStartFresh" }
         app.launch()
         open("settings")
+        app.openSettingsCategory("personalization")
         let again = app.descendants(matching: .any)["colour"].firstMatch
         scrollTo(again)
         again.tap()
@@ -495,7 +533,7 @@ final class DemoTests: XCTestCase {
         middle.press(forDuration: 0.02, thenDragTo: middle.withOffset(CGVector(dx: app.frame.width * 0.55, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(app.buttons["close-conversations"].waitForExistence(timeout: 15), "a swipe opens the side bar")
         find(app.buttons["open-settings"]).tap()
-        _ = find(app.descendants(matching: .any)["colour"].firstMatch)
+        _ = find(app.descendants(matching: .any)["settings-personalization"].firstMatch)
         keep("15a-settings")
     }
 

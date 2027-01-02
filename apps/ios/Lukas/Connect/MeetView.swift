@@ -59,6 +59,7 @@ struct MeetView: View {
         .onChange(of: meeting.birthday) { _, text in if meeting.step == .birthday, text.count == 10, meeting.hasDate { meeting.next() } }
         .interactiveDismissDisabled()
         .onChange(of: meeting.step) { saveProgress() }
+        .onChange(of: meeting.importStage) { saveProgress() }
         .onChange(of: meeting.more.isEmpty) { _, empty in
             if empty && meeting.isBusy { saveProgress() }
         }
@@ -90,7 +91,7 @@ struct MeetView: View {
         leave()
     }
 
-    private var place: String { "\(meeting.step) \(meeting.suggestions.count) \(meeting.isBusy) \(meeting.problem != nil) \(other?.id ?? "") \(hasCopied) \(meeting.taken) \(isPromptBack)" }
+    private var place: String { "\(meeting.step) \(meeting.suggestions.count) \(meeting.isBusy) \(meeting.problem != nil) \(other?.id ?? "") \(hasCopied) \(meeting.importStage) \(isPromptBack)" }
 
     private var face: FaceExpression {
         if meeting.problem != nil || meeting.isImpossibleDate { return .sad }
@@ -114,7 +115,7 @@ struct MeetView: View {
     // MARK: What was said
 
     private func answer(_ step: Meeting.Step) -> some View {
-        Button { other = nil; meeting.change(step) } label: {
+        Button { resetSource(); meeting.change(step) } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(short(step)).font(.caption.weight(.medium)).foregroundStyle(.muted)
                 Text(said(step) ?? t("Skipped", "Übersprungen")).font(.body.weight(.semibold)).foregroundStyle(said(step) == nil ? Color.muted : .ink).lineLimit(2)
@@ -122,6 +123,7 @@ struct MeetView: View {
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityHint(t("Changes this answer", "Ändert diese Antwort"))
+        .disabled(meeting.isBusy)
     }
 
     private func short(_ step: Meeting.Step) -> String {
@@ -162,6 +164,7 @@ struct MeetView: View {
             if !meeting.suggestions.isEmpty { understood } else {
                 switch meeting.step {
                 case .use: uses
+                case .others where meeting.importStage == .askForMore: importFollowUp
                 case .others: others
                 default: line
                 }
@@ -189,7 +192,12 @@ struct MeetView: View {
         case .company: t("What is your company called?", "Wie heißt dein Unternehmen?")
         case .website: t("Does it have a website?", "Hat es eine Website?")
         case .more: t("What else should I know about you?", "Was sollte ich noch über dich wissen?")
-        case .others: meeting.taken > 0 ? t("I remember that. Is there another AI?", "Das merke ich mir. Gibt es noch eine KI?") : t("Have you used other AIs before?", "Hast du schon andere KIs benutzt?")
+        case .others where !meeting.suggestions.isEmpty: t("What should I remember?", "Was soll ich mir merken?")
+        case .others where meeting.importStage == .askForMore:
+            t("Do you want to bring over memories from another AI?", "Möchtest du noch Erinnerungen von einer anderen KI übernehmen?")
+        case .others where meeting.importStage == .another:
+            t("Which AI is next?", "Von welcher KI möchtest du noch Erinnerungen übernehmen?")
+        case .others: t("Have you used other AIs before?", "Hast du schon andere KIs benutzt?")
         }
     }
 
@@ -199,7 +207,7 @@ struct MeetView: View {
         case .birthday: t("Optional. Your birthday is included in AI requests.", "Freiwillig. Dein Geburtstag wird bei KI-Anfragen mitgesendet.")
         case .website: t("I read it and show you what I understood.", "Ich lese sie und zeige dir, was ich verstanden habe.")
         case .more: t("Only if you like: what matters to you, or how you like your answers.", "Nur, wenn du magst: was dir wichtig ist oder wie du Antworten am liebsten hast.")
-        case .others where meeting.taken == 0: t("Choose a service and paste only the information you want to share. The cloud processes the pasted text before you select memories.", "Füge nur Informationen ein, die du teilen willst. Die Cloud verarbeitet den eingefügten Text vor deiner Auswahl.")
+        case .others where meeting.importStage != .askForMore: t("Choose a service and paste only the information you want to share. The cloud processes the pasted text before you select memories.", "Füge nur Informationen ein, die du teilen willst. Die Cloud verarbeitet den eingefügten Text vor deiner Auswahl.")
         default: nil
         }
     }
@@ -276,6 +284,23 @@ struct MeetView: View {
 
     // MARK: Other AIs
 
+    private func resetSource() {
+        (other, hasCopied, isPromptBack) = (nil, false, false)
+    }
+
+    private var importFollowUp: some View {
+        VStack(spacing: 10) {
+            Button(t("Yes, choose another AI", "Ja, weitere KI wählen")) {
+                resetSource()
+                meeting.chooseAnotherAI()
+            }
+            .buttonStyle(.actionWide).accessibilityIdentifier("meet-another-ai")
+            Button(t("No, continue", "Nein, weiter")) { meeting.next() }
+                .buttonStyle(.quietWide).accessibilityIdentifier("meet-start")
+        }
+        .disabled(meeting.isBusy)
+    }
+
     private var others: some View {
         VStack(alignment: .leading, spacing: 14) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
@@ -288,8 +313,8 @@ struct MeetView: View {
             }
             .disabled(meeting.isBusy)
             if let other { bridge(other).id(other.id).transition(.opacity.combined(with: .offset(y: 24))) }
-            Button { meeting.next() } label: { Text(meeting.taken > 0 ? t("Let's go", "Los geht's") : t("No, let's go", "Nein, los geht's")) }
-                .buttonStyle(ActionButton(wide: true, color: other == nil || meeting.taken > 0 ? .onAction : .ink, surface: other == nil || meeting.taken > 0 ? .action : .sunken))
+            Button { meeting.next() } label: { Text(meeting.importStage == .another ? t("Finish setup", "Einrichtung abschließen") : t("No, let's go", "Nein, los geht's")) }
+                .buttonStyle(ActionButton(wide: true, color: other == nil ? .onAction : .ink, surface: other == nil ? .action : .sunken))
                 .disabled(meeting.isBusy).accessibilityIdentifier("meet-start")
         }
     }
@@ -329,6 +354,7 @@ struct MeetView: View {
     }
 
     private func take(_ text: String) {
+        guard other != nil, meeting.step == .others, meeting.suggestions.isEmpty, !meeting.isBusy else { return }
         isPromptBack = OtherAI.isPrompt(text)
         if !isPromptBack { meeting.take(text) }
     }
@@ -363,7 +389,7 @@ struct MeetView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 4).cardSurface()
-            Button { other = nil; meeting.keep() } label: {
+            Button { resetSource(); meeting.keep() } label: {
                 Text(kept == 0 ? t("Keep nothing", "Nichts davon merken") : kept == 1 ? t("Remember this", "Das merken") : t("Remember these \(kept)", "Diese \(kept) merken")).contentTransition(.numericText())
             }
             .buttonStyle(.actionWide).disabled(meeting.isBusy).accessibilityIdentifier("keep-facts")

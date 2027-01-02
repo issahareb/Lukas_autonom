@@ -2,6 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import XCTest
 
+extension XCUIApplication {
+    /// Settings retains its scroll position after returning from a category.
+    /// Reach the next row from either direction, clear of the floating tab bar.
+    @MainActor func openSettingsCategory(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = descendants(matching: .any)["settings-" + name].firstMatch
+        let bar = buttons["tab-home"]
+        func reachable() -> Bool {
+            row.isHittableAtRest && (!bar.exists || row.frame.maxY <= bar.frame.minY)
+        }
+        for _ in 0..<8 {
+            if reachable() { break }
+            swipeUp(velocity: .slow)
+        }
+        for _ in 0..<8 {
+            if reachable() { break }
+            swipeDown(velocity: .slow)
+        }
+        guard reachable() else { return XCTFail("Unreachable category: " + name, file: file, line: line) }
+        row.tap()
+    }
+}
+
 extension XCUIElement {
     /// The screen as the app sees it. The program that runs the tests has an old, smaller one of its own.
     @MainActor private static let screen = XCUIApplication().frame
