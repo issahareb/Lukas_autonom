@@ -70,6 +70,58 @@ final class ServerLine: Sendable {
     }
 }
 
+/// The few editable fields in Settings. Other setup fields stay on the personal server.
+public struct ProfileDraft: Equatable, Sendable {
+    public var name: String
+    public var about: String
+    public var company: String
+    public var website: String
+
+    public init(name: String = "", about: String = "", company: String = "", website: String = "") {
+        self.name = name
+        self.about = about
+        self.company = company
+        self.website = website
+    }
+
+    public var trimmed: Self {
+        func trim(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return Self(name: trim(name), about: trim(about), company: trim(company), website: trim(website))
+    }
+
+    private var fields: [String: String] {
+        ["name": name, "ueber": about, "firma": company, "website": website]
+    }
+
+    /// Omission preserves another edit, an explicitly cleared text removes that value.
+    func changes(from original: Self) -> [String: String] {
+        let previous = original.trimmed.fields
+        return trimmed.fields.filter { previous[$0.key] != $0.value }
+    }
+
+    static func read(_ data: Data, confirming changes: [String: String]? = nil) throws -> Self {
+        // A new installation returns an explicit null. A missing key or incomplete
+        // response must never be treated as an empty profile ready for editing.
+        struct Reply: Decodable {
+            enum Key: String, CodingKey { case profil, name, ueber, firma, website }
+            let profile: ProfileDraft?
+            init(from decoder: any Decoder) throws {
+                let reply = try decoder.container(keyedBy: Key.self)
+                if try reply.decodeNil(forKey: .profil) { profile = nil; return }
+                let fields = try reply.nestedContainer(keyedBy: Key.self, forKey: .profil)
+                func text(_ key: Key) throws -> String { try fields.decode(String?.self, forKey: key) ?? "" }
+                profile = try ProfileDraft(name: text(.name), about: text(.ueber), company: text(.firma), website: text(.website))
+            }
+        }
+        let profile = try ServerLine.decoded(Reply.self, data).profile
+        guard let changes else { return profile ?? Self() }
+        guard let profile else { throw LukasError.notLukas }
+        let confirmed = profile.trimmed.fields
+        guard changes.allSatisfy({ confirmed[$0.key] == $0.value }) else { throw LukasError.notLukas }
+        return profile
+    }
+}
+
 /// The chat that was read last, with the server's mark for exactly this state.
 private final class OpenedChat: @unchecked Sendable {
     private let lock = NSLock()
@@ -124,6 +176,15 @@ public final class HTTPLukas: LukasService {
     // MARK: State
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
+    public func profile() async throws -> ProfileDraft {
+        try ProfileDraft.read(await call("GET", "/lukas/einrichtung"))
+    }
+    public func saveProfile(_ draft: ProfileDraft, replacing original: ProfileDraft) async throws -> ProfileDraft {
+        let changes = draft.changes(from: original)
+        guard !changes.isEmpty else { return original }
+        let data = try await call("PUT", "/lukas/profil", body: changes)
+        return try ProfileDraft.read(data, confirming: changes)
+    }
     public func wear(accent hex: UInt32) async throws { _ = try await call("PUT", "/lukas/betrieb", body: ["farbe": Accent.text(hex)]) }
     public func comfort() async throws -> LukasStatus.Feeling? { try JSONDecoder().decode(LukasStatus.Feeling.self, from: try await call("POST", "/lukas/comfort")) }
     public func ring(_ ticket: String) async throws { _ = try await call("PUT", "/lukas/push", body: ["ticket": ticket]) }

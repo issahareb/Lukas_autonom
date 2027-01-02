@@ -263,3 +263,16 @@ extension View {
         } else { self }
     }
 }
+
+/// Device appearance follows iOS until a person selects a fixed theme.
+enum Appearance: String {
+    case system, light, dark
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}

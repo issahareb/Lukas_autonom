@@ -2,147 +2,273 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
 import SwiftUI
+import UserNotifications
 
-/// The account, his colour, and everything the app may do on this phone.
+/// A change of connection discards pushed pages, search text and pending account dialogs.
 struct SettingsView: View {
     @Environment(AppState.self) private var app
-    @Environment(\.openURL) private var openURL
-    @State private var asksToLeave = false
-    @State private var asksForNotifications = false
 
     var body: some View {
-        @Bindable var app = app
+        SettingsIndex().id(app.service.map { ObjectIdentifier($0) })
+    }
+}
+
+private struct SettingsIndex: View {
+    @Environment(AppState.self) private var app
+    @State private var query = ""
+    @State private var asksToLeave = false
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pages = SettingsPage.allCases.filter { $0.visible(in: app) && $0.matches(term, in: app) }
         NavigationStack {
             Form {
-                if app.isDemo { Section { DemoNote() }.plainRow() }
-                if !app.isDemo && !app.isSignedOut && (!app.isHosted || app.account?.guest == nil) {
-                    HomeWeatherSection()
-                    if let cloud = app.cloud, app.account?.isLoose == false {
-                        Section(t("Plugins", "Plugins")) {
-                            NavigationLink {
-                                CloudMailboxView(cloud: cloud)
-                            } label: {
-                                Label(t("Mailbox", "E-Mail-Postfach"), systemImage: "envelope.fill")
-                                    .foregroundStyle(.ink).tint(.blue)
+                Section { search }.plainRow()
+                if app.isDemo && term.isEmpty { Section { DemoNote() }.plainRow() }
+                ForEach(SettingsPage.Grouping.allCases, id: \.self) { grouping in
+                    let matches = pages.filter { $0.group == grouping }
+                    if !matches.isEmpty {
+                        Section {
+                            ForEach(matches, id: \.self) { page in
+                                NavigationLink { SettingsDetail(page: page) } label: {
+                                    row(page)
+                                }
+                                .accessibilityIdentifier("settings-" + page.rawValue)
                             }
-                        }
+                        }.listRowBackground(Color.card)
                     }
                 }
-                Group {
-                    Section {
-                        NavigationLink { ColourPage() } label: {
-                            HStack(spacing: 14) {
-                                Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
-                                    .frame(width: 56, height: 56).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(t("Appearance", "Erscheinungsbild")).font(.headline)
-                                    Text(t("Lukas’ colour", "Lukas’ Farbe")).font(.subheadline).foregroundStyle(.muted)
-                                }
-                                Spacer(minLength: 0)
-                                Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24)
-                                    .accessibilityHidden(true)
-                            }.padding(.vertical, 8)
-                        }
-                        .accessibilityIdentifier("colour")
-                    }
-                    if app.isHosted {
-                        AccountSections()
-                        NewsSection()
-                        Section {
-                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                            if app.account?.isFree == false || app.reminds || app.offer?.push == true {
-                                Toggle(app.offer?.push == true ? t("Tell me when an answer or a job is done", "Bescheid geben, wenn eine Antwort oder ein Auftrag fertig ist")
-                                    : t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
-                            }
-                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: { if app.ringsAtOnce { Text(atOnce) } }
-                        Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
-                        OwnSection()
-                    } else if !app.isDemo {
-                        Section(t("Your data", "Deine Daten")) { MemoryImportLink() }
-                        Section {
-                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                            Toggle(t("Face ID for money, access data and deleting", "Face ID bei Geld, Zugangsdaten und Löschen"), isOn: $app.confirmsWithFaceID)
-                            Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
-                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                            if app.ringsAtOnce { Text(atOnce) } else { Text(t("iOS checks periodically. Hold a request to approve once or decline. Sensitive actions open for review.",
-                                   "iOS prüft in Abständen. Halte die Mitteilung gedrückt, um einmal zu genehmigen oder abzulehnen. Heikle Aktionen öffnest du zur Prüfung.")) }
-                        }
-                        Section(t("Connection", "Verbindung")) {
-                            LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
-                            NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
-                        }
-                    }
-                    Section(t("About the app", "Über die App")) {
-                        if !app.isDemo {
-                            NavigationLink(t("Diagnostics", "Diagnose")) { DiagnosticsView(journal: app.diagnostics) }
-                        }
-                        link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
-                        link(t("Privacy", "Datenschutz"), Links.privacy)
-                        link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
-                        NavigationLink(t("Startup timings", "Startmessung")) { StartupReport() }
-                            .accessibilityIdentifier("startup-report")
-                        LabeledContent(t("Version", "Version"), value: version)
-                    }
+                if term.isEmpty || leave.localizedStandardContains(term) {
                     Section {
                         Button(leave, role: .destructive) { asksToLeave = true }
                             .accessibilityIdentifier("leave")
-                    }
+                    }.listRowBackground(Color.card)
+                } else if pages.isEmpty {
+                    Section { ContentUnavailableView.search(text: term) }.plainRow()
                 }
-                .listRowBackground(Color.card)
             }
-            .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
-            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
-            .navigationTitle(t("Settings", "Einstellungen")).navigationBarTitleDisplayMode(.large)
-            .task(id: app.tab) { if app.tab == .settings { try? await app.loadOffer(); await app.readAccount(); await app.readNews() } }
+            .settingsLayout(t("Settings", "Einstellungen"), large: true)
+            .task(id: app.tab) {
+                guard app.tab == .settings else { searching = false; return }
+                guard app.isHosted else { return }
+                try? await app.loadOffer()
+                await app.readAccount()
+                await app.readNews()
+            }
         }
-        .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
-            Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
-        }
-        .confirmationDialog(app.isDemo ? t("Leave the demo?", "Demo verlassen?") : app.isHosted ? t("Sign out?", "Abmelden?") : t("Disconnect from \(app.address?.host ?? "")?", "Verbindung zu \(app.address?.host ?? "") trennen?"),
-                            isPresented: $asksToLeave, titleVisibility: .visible) {
-            Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) { app.signOut() }.accessibilityIdentifier("leave-now")
+        .confirmationDialog(leaveQuestion, isPresented: $asksToLeave, titleVisibility: .visible) {
+            Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) {
+                app.signOut()
+            }.accessibilityIdentifier("leave-now")
         } message: {
             if app.account?.isLoose == true {
-                Text(t("You have no sign-in yet, so you could not come back to this Lukas. Add one first if you want to keep him.", "Du hast noch keine Anmeldung und kämst zu diesem Lukas nicht zurück. Füge vorher eine hinzu, wenn du ihn behalten möchtest."))
+                Text(t("Add a sign-in first if you want to keep access to this account.",
+                       "Füge zuerst eine Anmeldung hinzu, wenn du weiter auf dieses Konto zugreifen möchtest."))
             } else if app.isHosted {
-                Text(t("Everything is removed from this iPhone. Your account keeps your conversations for the next time.", "Von diesem iPhone verschwindet alles. Dein Konto behält deine Gespräche für das nächste Mal."))
+                Text(t("Local account data will be removed. Your conversations stay in your account.",
+                       "Die lokalen Kontodaten werden entfernt. Deine Gespräche bleiben in deinem Konto."))
             } else if !app.isDemo {
-                Text(t("The access code and all files are removed from this iPhone. Your server keeps its data. You can delete single conversations in the list.",
-                       "Zugangscode und alle Dateien verschwinden von diesem iPhone. Dein Server behält seine Daten. Einzelne Gespräche löschst du in der Liste."))
+                Text(t("The access code and local files will be removed. Your data stays on your server.",
+                       "Zugangscode und lokale Dateien werden entfernt. Deine Daten bleiben auf deinem Server."))
             }
         }
     }
 
-    private var recipients: some View {
-        ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted).padding(24) }
-            .floatingBottom {}
-            .background(Color.paper).foregroundStyle(.ink)
-            .navigationTitle(t("Recipients", "Empfänger")).navigationBarTitleDisplayMode(.inline)
+    private var search: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.muted).accessibilityHidden(true)
+            TextField(t("Search settings", "Einstellungen suchen"), text: $query)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().focused($searching)
+                .submitLabel(.search).onSubmit { searching = false }
+                .accessibilityIdentifier("settings-search")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.muted).frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel(t("Clear search", "Suche leeren"))
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 46)
+        .background(Color.sunken, in: .capsule)
     }
 
-    private func link(_ title: String, _ url: URL) -> some View {
-        Link(destination: url) {
-            HStack { Text(url == Links.source ? t("Server source (AGPL-3.0)", "Server-Quellcode (AGPL-3.0)") : title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
+    private func row(_ page: SettingsPage) -> some View {
+        HStack(spacing: 14) {
+            if page == .lukas {
+                Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable().scaledToFit()
+                    .frame(width: 34, height: 34).accessibilityHidden(true)
+            } else {
+                Image(systemName: page.symbol).font(.body.weight(.medium)).foregroundStyle(.glowText)
+                    .frame(width: 34, height: 34)
+                    .background(Color.glowSoft, in: .rect(cornerRadius: 11)).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(page.title).font(.body.weight(.medium)).foregroundStyle(.ink)
+                if let detail = page.summary(in: app) {
+                    Text(detail).font(.subheadline).foregroundStyle(.muted)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if page == .personalization {
+                Spacer(minLength: 0)
+                Circle().fill(Color.glow).stroke(Color.line).frame(width: 19, height: 19).accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 44).padding(.vertical, page == .profile ? 6 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var leave: String {
+        app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen")
+    }
+    private var leaveQuestion: String {
+        if app.isDemo { return t("Leave the demo?", "Demo verlassen?") }
+        if app.isHosted { return t("Sign out?", "Abmelden?") }
+        let host = app.address?.host ?? ""
+        return t("Disconnect from \(host)?", "Verbindung zu \(host) trennen?")
+    }
+}
+
+/// Search uses locally available features and labels only. Never fetch a profile or index user content.
+enum SettingsPage: String, CaseIterable {
+    case profile, notifications, personalization, lukas, connections, security, privacy, storage, admin, about
+    enum Grouping: CaseIterable { case account, everyday, protection, support }
+    var group: Grouping {
+        switch self {
+        case .profile: .account
+        case .notifications, .personalization, .lukas, .connections: .everyday
+        case .security, .privacy, .storage: .protection
+        case .admin, .about: .support
+        }
+    }
+    var title: String {
+        switch self {
+        case .profile: t("Profile", "Profil")
+        case .notifications: t("Notifications", "Benachrichtigungen")
+        case .personalization: t("Personalization", "Personalisierung")
+        case .lukas: "Lukas"
+        case .connections: t("Connections", "Verbindungen")
+        case .security: t("Security", "Sicherheit")
+        case .privacy: t("Privacy & data", "Datenschutz & Daten")
+        case .storage: t("Files & storage", "Dateien & Speicher")
+        case .admin: t("Administration", "Verwaltung")
+        case .about: t("Help & about", "Hilfe & Info")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .profile: "person.crop.circle"
+        case .notifications: "bell"
+        case .personalization: "paintpalette"
+        case .lukas: "brain"
+        case .connections: "puzzlepiece.extension"
+        case .security: "faceid"
+        case .privacy: "hand.raised"
+        case .storage: "folder"
+        case .admin: "person.2"
+        case .about: "questionmark.circle"
         }
     }
 
-    private var atOnce: String {
-        if app.isHosted { return t("Via L.U.K.A.S. and Apple, without message text.", "Über L.U.K.A.S. und Apple, ohne Nachrichtentext.") }
-        return t("L.U.K.A.S. and Apple receive the action type and request reference, without recipients or message text. Hold the notification to approve once or decline. Sensitive actions open for review.",
-                 "L.U.K.A.S. und Apple erhalten Aktionsart und Freigabekennung, ohne Empfänger oder Nachrichtentext. Halte die Mitteilung gedrückt, um einmal zu genehmigen oder abzulehnen. Heikle Aktionen öffnest du zur Prüfung.")
-    }
-    private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
-
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
-    }
-
-    private func remind(_ wanted: Bool) {
-        guard wanted else { app.reminds = false; app.ringsAtOnce = false; Reminders.cancel(); Push.end(); return }
-        Task {
-            if await Reminders.allow() { app.reminds = true; Reminders.plan(); Push.begin() } else { asksForNotifications = true }
+    @MainActor func visible(in app: AppState) -> Bool {
+        switch self {
+        case .personalization, .lukas, .about: true
+        case .storage: app.isHosted && !app.isSignedOut && app.account != nil
+        case .admin: app.isHosted && !app.isSignedOut && (app.account?.owner == true || app.account?.canGrantPlans == true)
+        default: !app.isDemo
         }
+    }
+
+    @MainActor func summary(in app: AppState) -> String? {
+        switch self {
+        case .profile:
+            guard app.isHosted else { return app.address?.host ?? "Personal" }
+            guard let account = app.account else { return "Cloud" }
+            let name = account.name.isEmpty ? (account.guest != nil ? t("Guest", "Gast") : "Cloud") : account.name
+            return name + " · " + account.title
+        case .notifications:
+            guard app.supportsReminders, let status = app.notificationStatus else { return nil }
+            if status == .denied { return t("Off in iOS", "In iOS deaktiviert") }
+            if status == .notDetermined { return t("Set up push", "Push einrichten") }
+            if !app.reminds { return t("Activity alerts off", "Aktivitätshinweise aus") }
+            if app.onlyAnswerNotifications {
+                return app.ringsAtOnce ? t("Replies", "Fertige Antworten") : t("Push unavailable", "Push nicht verbunden")
+            }
+            if app.isHosted { return t("Completed jobs", "Abgeschlossene Aufträge") }
+            return t("Approvals and inbox", "Freigaben und Posteingang")
+        case .lukas:
+            if app.isDemo { return t("Model and thinking depth", "Modell und Denktiefe") }
+            return app.isHosted && app.account?.isLoose != false ? t("Memory", "Gedächtnis") : t("Memory and skills", "Gedächtnis und Skills")
+        default: return nil
+        }
+    }
+
+    @MainActor func matches(_ term: String, in app: AppState) -> Bool {
+        guard !term.isEmpty else { return true }
+        let account = app.account
+        let signedIn = account?.isLoose == false
+        var words = title + " "
+        switch self {
+        case .profile:
+            words += app.isHosted ? "Name Konto Account Anmeldung Login Abo Subscription Tarif Plan Pro Max E-Mail" : "Name Personal Firma Company Website Über mich About me"
+            if signedIn { words += " Alias Erstellerprofil Creator" }
+        case .notifications:
+            words += "Push Mitteilungen Benachrichtigung Ton Sound Banner Badge Hinweise Alerts"
+            if !app.isHosted { words += " Freigaben Approvals Posteingang Inbox" }
+            if app.isHosted && !app.onlyAnswerNotifications { words += " Aufträge Jobs" }
+            if app.supportsReminders { words += " Antworten Answers" }
+            if signedIn { words += " Skills Erinnerungen Reminders" }
+            if app.letters?.possible == true { words += " Newsletter E-Mail" }
+        case .personalization:
+            words += "Farbe Akzent colour color Icon Symbol Darstellung Design Erscheinungsbild Theme Hell Dunkel Light Dark Sprache Language"
+            if !app.isDemo && account?.guest == nil { words += " Wetter Standort Weather Location Startseite Home" }
+            if signedIn { words += " Interessen Schwerpunkt Themen Focus Topics Interests" }
+        case .lukas:
+            words += "Chat Vorschläge Leertaste Suggestions Space Vorlesen Tempo Stimme Read aloud Speed Voice Not-Stopp Emergency stop Verbrauch Usage"
+            if app.choosesModel { words += " Modell Denktiefe Model Thinking Auto" }
+            if !app.isDemo { words += " Gedächtnis Memory Wissen Erinnerungen Import" }
+            if !app.isHosted || signedIn { words += " Skills" }
+            if signedIn { words += " Vorschlagen Suggest Lernen Learning Automatisch Automatic" }
+            if !app.isHosted && !app.isDemo { words += " Agenten Agents" }
+        case .connections:
+            words += "Server Plugins"
+            if !app.isHosted || signedIn { words += " Postfach E-Mail Mailbox" }
+            if account?.ownKeys != nil { words += " API Schlüssel Keys" }
+            if !app.isHosted || account?.phoneRequests == true { words += " Telefon Rufnummer Phone" }
+        case .security:
+            words += "Face ID FaceID Sperre App lock Passcode Gerätecode"
+            if !app.isHosted { words += " Freigaben Geld Verträge Löschen Approvals Money Delete" }
+        case .privacy:
+            words += "KI Anbieter AI Provider Empfänger Recipients Permission Freigabe"
+            if app.isHosted { words += " Export Konto löschen Delete account Widerruf Revoke" }
+            if account?.computer != nil { words += " Computer leeren Empty" }
+            if signedIn { words += " Forschung Produktverbesserung Tarifvergleich Research" }
+            if !app.isHosted { words += " Audio OpenAI Stimme Voice" }
+        case .storage:
+            words += "Files Upload Storage Anhänge Attachments"
+            if account?.personalHistory == true { words += " Archiv Archive Verlauf History" }
+        case .admin:
+            if account?.canGrantPlans == true { words += " Testzugänge Temporary access" }
+            if account?.owner == true {
+                words += " Freunde einladen Invite friends A/B-Auswertung Experiment results"
+                if account?.news == true { words += " Newsletter E-Mail" }
+                if account?.phoneRequests == true { words += " Rufnummernanträge Phone" }
+            }
+        case .about:
+            words += "Version Kontakt Contact Support Quellcode Source Startmessung Startup"
+            if app.isDemo { words += " Privacy Datenschutz" }
+            else { words += " Diagnose Diagnostics Protokoll" }
+        }
+        let tokens = term.split { $0.isWhitespace || $0 == "-" || $0 == "‑" || $0 == "–" }
+        return !tokens.isEmpty && tokens.allSatisfy { words.localizedStandardContains(String($0)) }
+    }
+}
+
+extension View {
+    func settingsLayout(_ title: String, large: Bool = false) -> some View {
+        scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
+            .scrollDismissesKeyboard(.interactively)
+            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
+            .navigationTitle(title).navigationBarTitleDisplayMode(large ? .large : .inline)
     }
 }

@@ -102,9 +102,28 @@ final class HostedTests: CloudWalk {
         _ = find(app.descendants(matching: .any)["today"].firstMatch)
         keep("37-hosted-lukas")
         open("settings")
-        let delete = app.buttons["delete-account"]
+        app.openSettingsCategory("profile")
         scrollTo(app.buttons["plans"])
         keep("38-account")
+        let nameField = app.descendants(matching: .any)["profile-name"].firstMatch
+        scrollTo(nameField)
+        XCTAssertFalse(app.descendants(matching: .any)["profile-about"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["profile-save"].firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("notifications")
+        _ = find(app.descendants(matching: .any)["notification-status"].firstMatch)
+        let routine = find(app.switches["routine-enabled"].firstMatch)
+        XCTAssertEqual(routine.value as? String, "0", "recurring skills need their own opt-in")
+        // Reading the iOS status must not require granting permission or changing the newsletter.
+        let newsletter = app.switches["news-switch"].firstMatch
+        scrollTo(newsletter)
+        XCTAssertEqual(newsletter.value as? String, "1", "the separate email confirmation is still pending")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("security")
+        _ = find(app.switches["settings-app-lock"].firstMatch)
+        XCTAssertFalse(app.switches["settings-confirm-sensitive"].firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("lukas")
         // The introduction is already over. This time only the second fact is wanted.
         let bring = app.buttons["import-memories"]
         scrollTo(bring)
@@ -123,7 +142,9 @@ final class HostedTests: CloudWalk {
         save.tap()
         _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
         find(app.buttons["memory-done"]).tap()
-        // What only a few need comes last: keys of one's own, or a whole server.
+        _ = find(bring)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("connections")
         let keys = app.buttons["own-keys"]
         scrollTo(keys)
         keys.tap()
@@ -137,6 +158,10 @@ final class HostedTests: CloudWalk {
         server.tap()
         _ = find(app.textFields["address"])
         app.buttons["Abbrechen"].firstMatch.tap()
+        _ = find(server)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.openSettingsCategory("privacy")
+        let delete = app.buttons["delete-account"]
         scrollTo(delete)
         delete.tap()
         find(app.buttons["delete-for-good"].firstMatch).tap()
@@ -164,6 +189,7 @@ final class HostedTests: CloudWalk {
         find(app.buttons["meet-later"]).tap()
         _ = find(app.descendants(matching: .any)["message"].firstMatch)
         open("settings")
+        app.openSettingsCategory("admin")
         let invite = app.descendants(matching: .any)["invite-friends"].firstMatch
         scrollTo(invite)
         invite.tap()
@@ -197,6 +223,8 @@ final class HostedTests: CloudWalk {
         app.navigationBars.buttons.firstMatch.tap()
         _ = find(app.descendants(matching: .any)["write-news"].firstMatch)
         app.navigationBars.buttons.firstMatch.tap()
+        _ = find(letters)
+        app.navigationBars.buttons.firstMatch.tap()
         scrollTo(app.buttons["leave"])
         app.buttons["leave"].tap()
         find(app.buttons["leave-now"].firstMatch).tap()
@@ -220,6 +248,9 @@ final class HostedTests: CloudWalk {
         find(app.buttons["delete-job-now"].firstMatch).tap()
         XCTAssertTrue(text("Werktags um 07:00").waitForNonExistence(timeout: 30))
         open("settings")
+        _ = find(app.descendants(matching: .any)["settings-profile"].firstMatch)
+        XCTAssertFalse(app.descendants(matching: .any)["settings-admin"].firstMatch.exists, "administration is for owners")
+        app.openSettingsCategory("profile")
         scrollTo(text("Behalte deinen Lukas"))
         keep("46-keep-your-lukas")
         XCTAssertFalse(app.descendants(matching: .any)["invite-friends"].firstMatch.exists, "a guest invites nobody")

@@ -10,6 +10,8 @@ import UIKit
 enum Push {
     /// The Lukas that was told in this run of the app.
     private static var told: ObjectIdentifier?
+    private static var generation = UUID()
+    private static var registration: Task<Void, Never>?
     private static var ticket: String? {
         get { UserDefaults.standard.string(forKey: "ticket") }
         set { UserDefaults.standard.set(newValue, forKey: "ticket") }
@@ -18,30 +20,57 @@ enum Push {
     /// Runs on every return to the app and does something once.
     static func begin() {
         let app = AppState.shared
-        guard app.reminds, AppState.hosted != nil, let service = app.service, !service.isDemo, told != ObjectIdentifier(service) else { return }
+        guard app.reminds, app.supportsReminders, UIApplication.shared.applicationState != .background,
+              AppState.hosted != nil, let service = app.service, told != ObjectIdentifier(service) else { return }
         told = ObjectIdentifier(service)
         UIApplication.shared.registerForRemoteNotifications()
     }
 
-    static func got(_ token: Data) async {
-        let app = AppState.shared
-        guard app.reminds, let desk = AppState.hosted, let service = app.service, !service.isDemo else { return }
-        do {
-            let new = try await LukasCloud(address: desk, language: AppLanguage.code).register(phone: token, ticket: ticket)
-            // Switched off or moved to another Lukas in the meantime.
-            guard app.reminds, app.service === service else { return }
-            ticket = new
-            try await service.ring(new)
-            app.ringsAtOnce = true
-        } catch {
-            // An older server does not know this. Everything else is worth another try.
-            if case LukasError.server(let status, _) = error, status == 404 { app.ringsAtOnce = false } else { told = nil }
+    static func got(_ token: Data) {
+        // Registering the same APNs token twice can invalidate the other ticket.
+        // Finish a previous registration before binding the current session.
+        let prior = registration, attempt = generation
+        registration = Task {
+            await prior?.value
+            guard attempt == generation else { return }
+            await register(token, attempt: attempt)
         }
     }
-    static func failed() { AppState.shared.ringsAtOnce = false }
+
+    private static func register(_ token: Data, attempt: UUID) async {
+        let app = AppState.shared
+        guard app.reminds, app.supportsReminders, let desk = AppState.hosted,
+              let service = app.service, told == ObjectIdentifier(service) else { return }
+        let relay = LukasCloud(address: desk, language: AppLanguage.code)
+        do {
+            let new = try await relay.register(phone: token, ticket: ticket)
+            guard generation == attempt, app.reminds, app.service === service else {
+                try? await relay.forget(ticket: new)
+                return
+            }
+            ticket = new
+            try await service.ring(new)
+            guard generation == attempt, app.reminds, app.service === service else { return }
+            app.ringsAtOnce = true
+        } catch {
+            guard generation == attempt, app.service === service else { return }
+            app.ringsAtOnce = false
+            // An older server does not know this. Everything else is worth another try.
+            if case LukasError.server(let status, _) = error, status == 404 { return }
+            told = nil
+        }
+    }
+
+    static func failed() {
+        generation = UUID()
+        told = nil
+        AppState.shared.ringsAtOnce = false
+    }
 
     /// Nobody rings this phone any more. Also runs while the state of the app is still being built.
     static func end() {
+        if told != nil || ticket != nil { UIApplication.shared.unregisterForRemoteNotifications() }
+        generation = UUID()
         told = nil
         guard let old = ticket, let desk = AppState.hosted else { return }
         ticket = nil
@@ -51,10 +80,16 @@ enum Push {
     /// The app goes away while he answers. Then he rings when he is done.
     static func leave() {
         let app = AppState.shared
-        guard app.ringsAtOnce, let ticket, let service = app.service, let chat = app.chat, chat.isBusy, let conversation = chat.conversationId else { return }
+        guard app.reminds, app.supportsReminders, app.ringsAtOnce, app.notifyFinishedAnswers,
+              let ticket, let service = app.service, let chat = app.chat, chat.isBusy, let conversation = chat.conversationId else { return }
         stay(.invalid)
         stay(UIApplication.shared.beginBackgroundTask { stay(.invalid) })
-        Task { try? await service.ring(ticket, whenAnsweredIn: conversation); stay(.invalid) }
+        let attempt = generation
+        Task {
+            defer { stay(.invalid) }
+            guard attempt == generation, app.service === service, app.reminds, app.notifyFinishedAnswers else { return }
+            try? await service.ring(ticket, whenAnsweredIn: conversation)
+        }
     }
     /// The little time iOS gives for this. A new one ends the one before.
     private static var time = UIBackgroundTaskIdentifier.invalid
@@ -65,6 +100,6 @@ enum Push {
 }
 
 final class PushDelegate: NSObject, UIApplicationDelegate {
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) { Task { await Push.got(token) } }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) { Push.got(token) }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { Push.failed() }
 }
