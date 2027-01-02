@@ -4,6 +4,7 @@ import { libTeamBatchMessages as localizedCopy } from "../locales/de";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { withDelegationHolds } from "@workspace/lukas-core/usage/delegation-budget";
 import { runToolBatch, isParallelRead } from "./tool-batch";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
@@ -61,7 +62,7 @@ export function withRepairBudget<R>(
 ): Promise<R> {
   const scheduled = repairs.getStore();
   if (scheduled) return work(scheduled);
-  if (process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD !== undefined)
+  if (!personalPlan() && process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD !== undefined)
     return withDelegationHolds(repairSize, work);
   return work((_i, invoke) => invoke());
 }
@@ -75,7 +76,8 @@ export async function runTeamBatch<C extends Call, R>(
   opts: Options<C, R> = {},
 ): Promise<R[]> {
   if (
-    process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD === undefined ||
+    // Plan-only children inherit the same transport and cannot spend API funds.
+    personalPlan() || process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD === undefined ||
     !calls.some(helperCount)
   )
     return schedule(calls, execute, opts);

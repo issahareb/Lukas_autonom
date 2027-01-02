@@ -24,6 +24,7 @@ struct SettingsView: View {
                     }
                     if app.isHosted {
                         AccountSections()
+                        Section { DirectPlanEntry() }
                         NewsSection()
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
@@ -35,6 +36,7 @@ struct SettingsView: View {
                         Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
                         OwnSection()
                     } else if !app.isDemo {
+                        Section { PersonalPlanEntry() }
                         Section(t("Your data", "Deine Daten")) { MemoryImportLink() }
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)

@@ -22,6 +22,7 @@ import { directTools, type ConnectorReview } from "./mcp-contract";
 import { connectorFor, mcpFindTool } from "./connector-discovery";
 import { submitOrder } from "./order-resolution";
 import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { runSubagent, subagentOverview, createSubagent } from "./subagents";
 import { singleTargetGrant, type OwnerCallGrant } from "./owner-call-grant";
 import { phoneNumber } from "./phone-number";
@@ -81,6 +82,14 @@ export async function executeLukasTool(
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
+  const subscription = personalPlan();
+  if (subscription) {
+    await subscription.check();
+    // A one-job grant cannot start a second, independently billed scheduler.
+    if (["schedule_goal", "create_goal", "update_goal", "execute_on_host"].includes(name))
+      throw Error("This operation needs an independent owner action outside the plan job.");
+    ctx = { ...ctx, signal: ctx.signal ? AbortSignal.any([ctx.signal, subscription.signal]) : subscription.signal };
+  }
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   // Reserve built-in names even when their module is disabled. Other names
   // still need a registered, permitted connector and its own policy decision.

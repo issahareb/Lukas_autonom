@@ -4,6 +4,7 @@ import { sensitiveProfile } from "./lib/sensitive-profile";
 import { moduleEnabled } from "./lib/modules";
 import { modelImport } from "./model-import";
 import { planJobs } from "./plan-jobs";
+import { personalPlanHandler } from "./personal-plan";
 import { shadowRelay } from "./shadow";
 import { freePot } from "./free-pot";
 import express, { type Express } from "express";
@@ -56,6 +57,8 @@ app.use(
 app.use(securityHeaders);
 app.use(cors(corsRules));
 app.use(apiThrottle);
+// Authenticate both credentials before accepting any OAuth code or task body.
+app.post("/api/personal-plan/:operation", lukasAuth, personalPlanHandler());
 // Raw body recording: the WhatsApp webhook signature (HMAC-SHA256) is formed via the exact bytes –
 // after JSON parsing it can no longer be reliably recalculated.
 if (sensitiveProfile === "broker") {

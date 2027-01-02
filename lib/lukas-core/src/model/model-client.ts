@@ -3,6 +3,7 @@
 import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
 import { localMessage, recordContinuation } from "./continuation";
 import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
+import { personalPlan } from "./plan-scope";
 import { filterCall } from "../prompt-filter";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { normalizeUsage } from "./usage";
@@ -1233,6 +1234,16 @@ function reviewParts(messages: CallInput["messages"], kind: "audio"|"frames"): s
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hasActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
+  const plan = personalPlan();
+  if (plan) {
+    // All turns including subagents, repairs and final synthesis share this
+    // grant. No key lookup, retries, provider fallback or API-account charge.
+    plan.signal.throwIfAborted();
+    const filtered = filterCall(restrictedView(input.messages), input.tools);
+    const route: ModelRoute = { provider: "openai", model: plan.model, profile: input.route.profile, reason: "Personal ChatGPT plan" };
+    // The adapter enforces the category policy inside the job failure boundary.
+    return plan.invoke({ ...input, ...filtered, route, allowFallback: false });
+  }
   const sourceMedia = input.videoReview ? reviewParts(input.messages, input.videoReview) : [];
   if (input.videoReview && (!sourceMedia.length || input.tools?.length || input.onDelta ||
       input.videoReview === "audio" && input.route.provider === "anthropic")) throw new MediaError();

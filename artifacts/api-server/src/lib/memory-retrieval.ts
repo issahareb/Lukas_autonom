@@ -3,6 +3,7 @@
 import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
 import { contextIndex, goalReferences, preferredSpace, originalPart, originalRequest } from "@workspace/lukas-core/agent/context-space";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { estimateTokens, type EmbeddingCharge } from "@workspace/lukas-core/usage/work-budget";
 import { searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
@@ -60,6 +61,9 @@ export type MemoryHit = {
 const ANSWER_PATIENCE_MS = 1_200;
 
 async function embed(texts: string[], background = false): Promise<number[][] | null> {
+  // Keep the normal lexical, archive and graph retrieval without sending
+  // a subscription user's prompt to a separately billed embedding service.
+  if (personalPlan()) return null;
   const key = process.env.VOYAGE_API_KEY;
   if (!key || texts.length === 0 || process.env.LUKAS_MODEL_PRIVACY?.trim().toLowerCase() === "loopback") return null;
   try {

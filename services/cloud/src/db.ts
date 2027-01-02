@@ -82,6 +82,9 @@ CREATE TABLE IF NOT EXISTS messages (
   role text NOT NULL CHECK (role IN ('user','assistant')), content text NOT NULL, steps jsonb NOT NULL DEFAULT '[]',
   tip text, rating boolean, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS modell jsonb;
+-- A reconnect cannot replay a phone-owned turn, even after the process restarts.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS direct_turn uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_direct_turn ON messages(conversation_id,direct_turn) WHERE direct_turn IS NOT NULL;
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS messages_place ON messages(id, conversation_id);
 CREATE TABLE IF NOT EXISTS files (

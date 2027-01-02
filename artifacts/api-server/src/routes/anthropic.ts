@@ -66,7 +66,7 @@ import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
 import { AgentLoop } from "../lib/agent-loop";
 import { addMessage, openForAdditions, takeAdded, correctionPending } from "../lib/added-messages";
-import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
+import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork, personalTurnRunning } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 import { approvedCall } from "../lib/approved-call";
@@ -369,6 +369,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
     }
     let mediaInterrupted = false;
+    // Tool-free dashboard messages can skip the work journal, but must never
+    // overwrite a paired Personal turn's stop key or join its billing scope.
+    if (personalTurnRunning(convId)) {
+      jobStatus("abgebrochen");
+      return void res.status(409).json({ error: "Conversation busy." });
+    }
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;

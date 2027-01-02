@@ -86,6 +86,8 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
         /// Lukas chose it himself.
         public var auto: Bool
         public var eigenerServer: Bool?
+        /// Exact account turn for recovering a lost plan acknowledgement.
+        public var personalTurn: String?
         public var depth: ThinkingDepth? { denktiefe.flatMap(ThinkingDepth.init) }
     }
 }

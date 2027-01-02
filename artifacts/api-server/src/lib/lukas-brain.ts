@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasBrainMessages as localizedCopy } from "../locales/de";
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { agentRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
@@ -83,12 +84,17 @@ export async function executeVoiceCard(card: import("./ai/voice-approval").Voice
   }
 }
 
-export async function runLukasTurn(opts: {
+type LukasTurnOptions = {
   voice?: import("./ai/voice-approval").VoiceContext;
   quelle?: UsageSource;
   /** Stable private job scope for restart recovery, e.g. autonomy. */
   progressKey?: string;
   history: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+  /** The paired Personal chat commits both sides under the dashboard lease. */
+  personalConversation?: {
+    admit(): Promise<OpenAI.Chat.Completions.ChatCompletionMessageParam[]>;
+    save(text: string): Promise<void>;
+  };
   userText: string;
   conversationId?: number;
   telefonOwnerContactId?: number;
@@ -128,18 +134,30 @@ export async function runLukasTurn(opts: {
    * time in the system prompt.
    */
   ohneZieleUndTagebuch?: boolean;
-}): Promise<string> {
+};
+
+export async function runLukasTurn(opts: LukasTurnOptions): Promise<string> {
   const turnStartedAt = Date.now();
+  if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
+    throw Error("Scoped execution requires explicit tools and prompt");
+  const chat = opts.personalConversation;
+  if (chat && (!personalPlan() || !opts.conversationId || opts.conversationId < 1 ||
+      opts.progressKey || opts.systemPromptOverride || opts.quelle !== "chat")) throw Error("Missing Personal chat scope");
+  const scope = opts.systemPromptOverride ? undefined : opts.progressKey ??
+    (opts.conversationId && opts.conversationId > 0 ? "conversation:" + opts.conversationId : undefined);
+  return withUsageJob(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(scope, opts.userText, async () => {
+    const text = await answerTurn(opts, turnStartedAt);
+    if (chat) await chat.save(text);
+    return text;
+  }, chat && (async () => { opts = { ...opts, history: await chat.admit() }; })));
+}
+
+async function answerTurn(opts: LukasTurnOptions, turnStartedAt: number): Promise<string> {
   const observe = (result: LukasModelResult, outputs: string[]) => {
     if (!opts.scopedExecutor || !opts.onScopedRound) return;
     const { content, toolCalls, usage, finishReason } = result;
     opts.onScopedRound({ content, toolCalls, usage, finishReason }, outputs);
   };
-  if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
-    throw Error("Scoped execution requires explicit tools and prompt");
-  return withUsageJob(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
-    opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
-    opts.userText, async () => {
   markJob(opts.userText, undefined, opts.profil);
   opts.signal?.throwIfAborted();
   /*
@@ -222,7 +240,7 @@ export async function runLukasTurn(opts: {
     }
 
     // Heavy task -> Premium model (never with a fixed profile).
-    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, difficulty, source);
+    const premium = fixedRoute || opts.profil || personalPlan() ? null : escalatedRoute(route, difficulty, source);
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
@@ -565,5 +583,4 @@ export async function runLukasTurn(opts: {
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   return checkFinalAnswer(rendered, receipts, draft,receiptBook);
-  }));
 }

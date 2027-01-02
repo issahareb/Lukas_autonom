@@ -46,6 +46,7 @@ struct LukasApp: App {
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
+            app.directPlan.presented?.phaseChanged(now)
             switch now {
             case .active:
                 app.chat?.resume()
@@ -88,6 +89,17 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.5), value: app.service == nil)
         .onChange(of: app.service == nil) { _, isOut in if isOut { hasLanded = false } else if !hasLanded { app.isArriving = true } }
+        .onChange(of: app.directPlanScope, initial: true) { _, _ in app.directPlan.match(app) }
+        .personalPlanConfirmation(app)
+        .sheet(item: Binding(get: {
+            app.isHosted && !app.isLocked ? app.directPlan.presented?.approval : nil
+        }, set: { value in
+            if value == nil, let plan = app.directPlan.presented { plan.resolve(plan.approval?.id, allowed: false) }
+        })) { item in
+            if let plan = app.directPlan.presented {
+                DirectPlanApprovalView(plan: plan, item: item).environment(app)
+            }
+        }
         .statusBarHidden(app.brain.hidesHead)
         .sheet(isPresented: .constant(!app.newProviders.isEmpty && !app.isLocked)) { NewProvidersView() }
         .sheet(isPresented: Binding(get: { app.isConnecting && app.service != nil }, set: { app.isConnecting = $0 })) {

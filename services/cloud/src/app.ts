@@ -21,6 +21,8 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
+import { registerPlanContinuation } from "./plan-continuation";
+import { digest } from "./secrets";
 import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
@@ -53,8 +55,8 @@ const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.file
 const language = (req: Request) => languageOf(req.headers["accept-language"]);
 const bearer = (req: Request) => /^Bearer (\S{1,100})$/.exec(req.headers.authorization ?? "")?.[1];
 /** The clock of the person, for "today" and for "it continues at five". */
-function zoneOf(req: Request): string {
-  const zone = String(req.headers["x-time-zone"] ?? "").slice(0, 60);
+function zoneOf(req: Request, requested?: unknown): string {
+  const zone = String(requested ?? req.headers["x-time-zone"] ?? "").slice(0, 60);
   try { if (/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(zone)) return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone; } catch { /* unknown name */ }
   return "Europe/Berlin";
 }
@@ -156,6 +158,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next();
   });
   const who = (req: Request) => (req as Signed).account;
+  registerPlanContinuation(app);
 
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
@@ -189,7 +192,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     await deleteAccount(pool, account);
     res.json({ apple });
   });
-  app.post("/api/cloud/sign-out", async (req, res) => { await identity.signOut((req as Signed).token); res.status(204).end(); });
+  app.post("/api/cloud/sign-out", async (req, res) => {
+    const token = (req as Signed).token;
+    await identity.signOut(token);
+    chats.endDirect(who(req), digest(token));
+    res.status(204).end();
+  });
   app.post("/api/cloud/purchase", limit(60, 10 * MINUTE, "purchase"), async (req, res) => {
     await store.claim(who(req), req.body?.signed);
     const { plan, until } = await planOf(pool, who(req), config.grants);
@@ -418,6 +426,20 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!found) throw missing(req);
     return found;
   };
+  // The phone owns the model loop. This endpoint accepts only a Lukas session,
+  // conversation data and explicit tool requests. It has no provider callback.
+  app.post("/api/cloud/direct/:id/:action", limit(180, MINUTE, "direct"), async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id);
+    const body = req.body, action = String(req.params.action);
+    if (!["start", "tool", "check", "finish", "cancel"].includes(action)) throw missing(req);
+    if (typeof body?.turn !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.turn))
+      throw new Declined(400, say(req).empty);
+    const owner = { account: who(req), conversation: id, session: digest((req as Signed).token), id: body.turn.toLowerCase() };
+    const lost = new AbortController();
+    res.once("close", () => { if (!res.writableFinished) lost.abort(); });
+    if (res.destroyed) return;
+    res.json(await chats.direct(owner, action, body, languageOf(body.sprache ?? req.headers["accept-language"]), zoneOf(req, body.zone), lost.signal));
+  });
   app.get(chat, async (req, res) => {
     const { rows } = await pool.query<{ id: number; unread: boolean }>(
       `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned

@@ -45,6 +45,7 @@ struct ModelSheet: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    PersonalPlanEntry()
                     depth
                     Text(t("Model", "Modell")).font(.headline).padding(.top, 14).accessibilityAddTraits(.isHeader)
                     row(nil, t("Auto", "Auto"), t("Lukas picks the best connected model for each task", "Lukas nimmt für jede Aufgabe das beste verbundene Modell"), "sparkles")
@@ -83,6 +84,7 @@ struct ModelSheet: View {
     }
 
     private func choose(_ new: ModelChoice) {
+        app.personalPlan.selected = false
         withAnimation(still ? nil : .bouncy(duration: 0.4, extraBounce: 0.05)) { app.choice = new }
     }
 
@@ -135,7 +137,7 @@ struct ModelSheet: View {
     }
 
     private func row(_ spec: String?, _ name: String, _ hint: String, _ symbol: String) -> some View {
-        let isChosen = choice.model == spec
+        let isChosen = !app.personalPlan.selected && choice.model == spec
         return Button {
             lastTap = nil
             choose(all.choosing(spec, in: choice))

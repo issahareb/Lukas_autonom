@@ -59,6 +59,13 @@ public final class ChatModel {
     @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
     /// Asked right before a message goes out. false: it stays in the field.
     @ObservationIgnored public var mayAsk: () -> Bool = { true }
+    /// Only nil selects Lukas. A device turn owns its failures and cancellation.
+    @ObservationIgnored public var selectPlanTurn: (@MainActor (OutgoingMessage) -> ChatPlanTurn?)?
+    /// Catch-up may refer to a paired job even if no live turn survived.
+    @ObservationIgnored public var canQueueFollowUp: @MainActor () -> Bool = { true }
+    private var planTurn: ChatPlanTurn?
+    public var isPlanTurn: Bool { planTurn != nil }
+    @ObservationIgnored private var detached = false
     @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
@@ -87,7 +94,7 @@ public final class ChatModel {
     // MARK: Waiting
 
     /// The draft is text that can wait until he is done. Files go out with a message of their own.
-    public var canWait: Bool { isBusy && pending.isEmpty && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var canWait: Bool { isBusy && !isPlanTurn && canQueueFollowUp() && pending.isEmpty && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     public func wait() {
         guard canWait else { return }
@@ -107,7 +114,7 @@ public final class ChatModel {
     }
 
     private func deliverCorrections() {
-        guard let id = conversationId, let key = turnKey, !stopRequested else { return }
+        guard !isPlanTurn, canQueueFollowUp(), let id = conversationId, let key = turnKey, !stopRequested else { return }
         for item in waiting where item.state == .waiting && item.target == key {
             mark(item.id, .adding)
             let previous = corrections
@@ -115,6 +122,7 @@ public final class ChatModel {
                 await previous?.value
                 guard let self, self.turnKey == key, self.conversationId == id, !self.stopRequested,
                       self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+                guard self.canQueueFollowUp() else { return self.mark(item.id, .held) }
                 do { try await service.correct(item.text, key: item.id, to: id, turn: key, language: language) }
                 catch {
                     guard self.turnKey == key, !self.stopRequested,
@@ -131,13 +139,17 @@ public final class ChatModel {
 
     /// Right into the running answer. Without one it goes out as a message now.
     public func sendNow(_ item: WaitingMessage) {
+        guard !isPlanTurn, canQueueFollowUp() else { return }
         guard isBusy, let id = conversationId else { return begin(item, byItself: false) }
         guard item.canJoin, item.state != .adding, item.state != .sending else { return }
         mark(item.id, .adding)
+        let target = turnKey
         Task { [weak self, service, language] in
+            guard let self, self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+            guard self.turnKey == target, self.isBusy, !self.isPlanTurn, self.canQueueFollowUp() else { return self.mark(item.id, .held) }
             // Too late or no connection: it goes out by itself after this answer.
             do { try await service.add(item.text, key: item.id, to: id, language: language) } catch {
-                guard let self, self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+                guard self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
                 self.mark(item.id, .waiting)
                 self.continueWaiting()
             }
@@ -152,6 +164,7 @@ public final class ChatModel {
 
     private func begin(_ item: WaitingMessage, byItself: Bool) {
         guard !isBusy else { return }
+        guard canQueueFollowUp() else { return mark(item.id, .held) }
         mark(item.id, .sending)
         begin(item.text, files: [], approval: nil, isDraft: false, waited: byItself)
     }
@@ -198,8 +211,10 @@ public final class ChatModel {
             take(detail)
             problem = nil
             await loadSides(id)
+            guard conversationId == id, turn == nil else { return }
             if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
         } catch {
+            guard conversationId == id, turn == nil else { return }
             if case .server(status: 404, message: _) = Self.reason(error) {
                 title = ""; messages = []; attachments = []; pending = []; approvals = []; waiting = []
             }
@@ -271,8 +286,14 @@ public final class ChatModel {
         begin(AgentCall(agent: agent.id, task: AgentCall(message.content)?.task ?? message.content).text, files: [], approval: nil, isDraft: false)
     }
 
-    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
+    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool? = nil) {
         let keptDraft = draft, notice = isDraft ? about : nil
+        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited ?? false)
+        // Only Lukas has a queue. Its messages, including a manual "Send now",
+        // keep their original destination even if the picker has since changed.
+        planTurn = waited == nil ? selectPlanTurn?(message) : nil
+        if isPlanTurn { holdWaiting() }
+        detached = false
         if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
         stopRequested = false
@@ -281,10 +302,9 @@ public final class ChatModel {
         let start = ChatTurn(question: text)
         live = start
         turn = start
-        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
         turnKey = message.turn
-        work = Task { [weak self] in
-            await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
+        work = Task {
+            await run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
         }
     }
 
@@ -292,12 +312,14 @@ public final class ChatModel {
         func giveBack() {
             guard let restore else { return }
             if draft.isEmpty { draft = restore }
+            else if isPlanTurn, !restore.isEmpty { draft = restore + "\n\n" + draft }
             pending = files
             if about == nil { about = notice }
         }
         let newestBefore = messages.map(\.id).max() ?? 0
         var broken: LukasError?
         do {
+            try Task.checkCancellation()
             let id = try await conversation(about: notice)
             guard turnKey == message.turn else { return }
             if stopRequested {
@@ -305,13 +327,27 @@ public final class ChatModel {
                 finishTurn()
                 return
             }
-            for try await event in service.send(message, to: id) { apply(event) }
+            if let planTurn {
+                try await planTurn.run(id) { [weak self] event in
+                    guard let self, self.turnKey == message.turn, self.planTurn != nil else { return }
+                    self.apply(event)
+                }
+            } else {
+                for try await event in service.send(message, to: id) {
+                    guard turnKey == message.turn else { return }
+                    apply(event)
+                }
+            }
         } catch is CancellationError {
         } catch { broken = Self.reason(error) }
         // resume() or close() took over. This turn must not report anything any more.
         guard turnKey == message.turn else { return }
 
         let result = live ?? ChatTurn(question: message.text)
+        if isPlanTurn {
+            await finishPlan(result, broken: broken, key: message.turn, giveBack: giveBack)
+            return
+        }
         if let failure = result.failure {
             onFlow?(.failed)
             finishTurn()
@@ -361,6 +397,8 @@ public final class ChatModel {
         live?.apply(event)
         writing.set(live?.reply ?? "", isComplete: { if case .answer = event { true } else { false } }())
         switch event {
+        case .saved where isPlanTurn:
+            paint()
         case .saved:
             waiting.removeAll { $0.state == .sending }
             if stopRequested, let id = conversationId, let key = turnKey {
@@ -385,7 +423,7 @@ public final class ChatModel {
         case .step(let step):
             paint()
             // A stopped step can mean that Lukas needs a yes for it.
-            if !step.ok, let id = conversationId { Task { [weak self] in await self?.refreshApprovals(id) } }
+            if !isPlanTurn, !step.ok, let id = conversationId { Task { [weak self] in await self?.refreshApprovals(id) } }
         default:
             paint()
         }
@@ -399,11 +437,68 @@ public final class ChatModel {
     private func finishTurn() {
         if let live, let model = live.model { lastUsed = (model, live.depth, live.ownServer) }
         live = nil
+        planTurn = nil
         turn = nil
         turnKey = nil
         corrections = nil
         joined = []
         writing.clear()
+    }
+
+    /// The phone owns the work, so polling a server turn cannot recover it.
+    /// Read the transcript once, including after a lost save acknowledgement.
+    private func finishPlan(_ result: ChatTurn, broken: LukasError?, key: UUID, giveBack: @MainActor () -> Void) async {
+        defer { finishTurn() }
+        guard !detached else { return }
+        var saved = result.savedMessageId
+        var detail: ConversationDetail?
+        if let id = conversationId {
+            // Stopping generation cancels its task. The read still needs to see
+            // the already saved question, particularly for a local conversation.
+            detail = try? await Task { [service] in try await service.conversation(id) }.value
+            guard !detached else { return }
+            if let detail {
+                if saved == nil {
+                    // Equal prompts in adjacent turns are common. Never attribute a
+                    // previous answer or another device's submission by text alone.
+                    saved = detail.messages.last(where: {
+                        $0.role == .user && $0.modell?.personalTurn?.lowercased() == key.uuidString.lowercased()
+                    })?.id
+                }
+                if !Task.isCancelled, result.isDone { await writing.finish() }
+                let extras = await sides(id)
+                guard !detached else { return }
+                take(detail)
+                take(extras)
+            }
+        }
+        if saved == nil { giveBack() }
+        guard !stopRequested else { return }
+        if let failure = result.failure {
+            problem = .failed(failure)
+        } else if let saved {
+            guard let detail else {
+                problem = .couldNotLoad(.offline)
+                onFlow?(.unconfirmed)
+                return
+            }
+            let next = detail.messages.first { $0.id > saved && $0.role != .system }
+            if result.isDone, next?.role == .assistant, next?.content.isEmpty == false {
+                onFlow?(.answerSaved)
+                confirmedAnswers += 1
+                return
+            }
+            problem = .noAnswer
+        } else if conversationId == nil || broken == .unauthorized {
+            problem = .notSent(broken ?? .offline)
+        } else if case .server? = broken {
+            problem = .notSent(broken ?? .offline)
+        } else {
+            onFlow?(.unconfirmed)
+            problem = .notConfirmed
+            return
+        }
+        onFlow?(.failed)
     }
 
     private func finishSaved() async {
@@ -429,9 +524,14 @@ public final class ChatModel {
     }
 
     public func stop() {
-        guard isBusy else { return }
+        guard isBusy, !isPlanTurn || !stopRequested else { return }
         stopRequested = true
         onFlow?(.stopRequested)
+        if let planTurn {
+            work?.cancel()
+            planTurn.stop()
+            return
+        }
         let key = turnKey, service = service
         // After a stop nothing goes out by itself any more. What was handed over is looked up once more.
         waiting = waiting.map { var item = $0; if item.state != .sending { item.state = item.state == .adding ? .sending : .held }; return item }
@@ -443,6 +543,11 @@ public final class ChatModel {
     /// When the screen goes away. Lukas keeps working on the server.
     public func close() {
         if isBusy { onFlow?(.leftWhileBusy) }
+        if isPlanTurn {
+            isInView = false
+            detached = true
+            return
+        }
         finishTurn()
         isCatchingUp = false
         work?.cancel()
@@ -451,6 +556,7 @@ public final class ChatModel {
 
     /// Back from the background, or a different network: the open line may be dead without notice.
     public func resume() {
+        guard !isPlanTurn else { return }
         guard conversationId != nil, let live, live.isSaved, !live.isDone else {
             if turn == nil { Task { await load() } }
             return
@@ -522,6 +628,10 @@ public final class ChatModel {
     /// The yes was given on the card. This only tells Lukas to carry on with exactly that action.
     private func continueWaiting() {
         guard !isBusy else { return }
+        guard canQueueFollowUp() else {
+            holdWaiting()
+            return
+        }
         if isBackFromBrowser {
             isBackFromBrowser = false
             return begin(language == "de" ? "Ich bin im Browser fertig." : "I'm done in the browser.", files: [], approval: nil, isDraft: false)
@@ -535,6 +645,12 @@ public final class ChatModel {
         let next = granted.removeFirst()
         let action = ToolLabels.label(next.tool, .request, language: language)
         begin(language == "de" ? "Freigabe #\(next.id) erteilt: \(action)" : "Approval #\(next.id) granted: \(action)", files: [], approval: next, isDraft: false)
+    }
+
+    private func holdWaiting() {
+        waiting = waiting.map { var item = $0; item.state = .held; return item }
+        granted.removeAll()
+        isBackFromBrowser = false
     }
 
     public func decideFrontier(_ card: FrontierCard, allow: Bool, model: String? = nil) async {
@@ -562,7 +678,7 @@ public final class ChatModel {
     // MARK: Files
 
     public func attach(_ files: [FileToSend]) async {
-        guard !files.isEmpty, !isUploading else { return }
+        guard !files.isEmpty, !isUploading, !isPlanTurn else { return }
         onFlow?(.uploadStarted)
         isUploading = true
         defer { isUploading = false }

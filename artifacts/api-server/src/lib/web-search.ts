@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
@@ -119,6 +120,14 @@ const running = new Map<string, Promise<Found>>();
 
 export async function webSearch(query: string, observe?: ObserveWeb, options: SearchOptions = {}): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
+  const subscription = personalPlan();
+  if (subscription) {
+    await subscription.check();
+    // A personally approved job can use the regular public readers. It must
+    // never try a metered search API or share a paid lookup already in flight.
+    options = { brave: false, turn: options.turn && "subscription/" + options.turn,
+      signal: options.signal ? AbortSignal.any([options.signal, subscription.signal]) : subscription.signal };
+  }
   const q = query.slice(0,1000), key = options.turn && options.turn + "\n" + q.toLowerCase().replace(/\s+/g, " ").trim();
   let search = key ? running.get(key) : undefined;
   if (!search) {

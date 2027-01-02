@@ -39,7 +39,7 @@ struct Composer: View {
             if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }
             if let notice = chat.about { NoticeQuote(subject: notice.betreff) { chat.about = nil } }
             if !chat.pending.isEmpty || chat.isUploading { files }
-            if !app.isDemo, !chat.isBusy, !chat.isUploading, chat.pending.isEmpty,
+            if !usesPlan, !app.isDemo, !chat.isBusy, !chat.isUploading, chat.pending.isEmpty,
                chat.service is HTTPLukas, let link = MediaLink(chat.draft) {
                 Button { hasFocus = false; media = link } label: {
                     Label(t("Watch this video", "Video ansehen"), systemImage: "play.rectangle")
@@ -58,7 +58,10 @@ struct Composer: View {
                     .simultaneousGesture(TapGesture().onEnded {
                         if hasFocus && !still { playLight() }
                     })
-                if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
+                if localDevice { Text("ChatGPT").font(.caption.weight(.medium)).foregroundStyle(.glowText).frame(height: 44) }
+                else if app.choosesModel { model }
+                else if app.directPlanScope != nil { DirectPlanEntry(compact: true) }
+                else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
         }
@@ -89,7 +92,7 @@ struct Composer: View {
             GoogleSheet(service: chat.service, text: searchText)
         }
         .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
-        .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
+        .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted || usesPlan ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $spokenChat) {
             SpokenChatPage(chat: chat).environment(app)
@@ -121,7 +124,7 @@ struct Composer: View {
     }
 
     private var commands: [SlashCommand] {
-        chat.isBusy ? [] : SlashCommand.matching(chat.draft, in: SlashCommand.all(language: AppLanguage.code, isHosted: app.isHosted))
+        chat.isBusy || localDevice || app.personalPlan.selected ? [] : SlashCommand.matching(chat.draft, in: SlashCommand.all(language: AppLanguage.code, isHosted: app.isHosted))
     }
 
     private func choose(_ command: SlashCommand) {
@@ -129,7 +132,9 @@ struct Composer: View {
         if command.sends { press() }
     }
 
-    private var free: Int { max(1, 5 - chat.pending.count) }
+    private var localDevice: Bool { chat.service is DeviceConversation }
+    private var usesPlan: Bool { localDevice || app.directPlan.selected || app.personalPlan.selected }
+    private var free: Int { localDevice ? 1 : max(1, 5 - chat.pending.count) }
 
     // A single touch can deliver both focus and tap. Let an in-flight lap finish.
     private func playLight() {
@@ -140,31 +145,35 @@ struct Composer: View {
 
     private var add: some View {
         Menu {
-            if !app.isDemo && !app.isSignedOut {
+            if !usesPlan && !app.isDemo && !app.isSignedOut {
                 Button { hasFocus = false; spokenChat = true } label: {
                     Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
                 }.accessibilityIdentifier("spoken-chat")
             }
-            if VNDocumentCameraViewController.isSupported {
+            if !localDevice && !app.personalPlan.selected && VNDocumentCameraViewController.isSupported {
                 Button { scansPages = true } label: { Label(t("Scan to PDF", "Als PDF scannen"), systemImage: "doc.viewfinder") }
             }
-            Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
+            Button { picksPhotos = true } label: { Label(app.isHosted || usesPlan ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
             }
-            Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
+            if !localDevice {
+                Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
+            }
+            if !localDevice {
             Divider()
             Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
             Button { showsWorkbench = true } label: { Label(t("Workspace", "Arbeitsplatz"), systemImage: "laptopcomputer") }.accessibilityIdentifier("workspace")
+            }
         } label: {
             Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
         }
-        .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
+        .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= (localDevice ? 1 : 5))
         .accessibilityLabel(t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen")).accessibilityIdentifier("add")
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
-    private var talks: Bool { (app.speaks || (app.isHosted && !app.isSignedOut)) && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
+    private var talks: Bool { !usesPlan && (app.speaks || (app.isHosted && !app.isSignedOut)) && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
 
     private var stops: Bool { chat.isBusy && !chat.canWait }
 
@@ -173,7 +182,7 @@ struct Composer: View {
         if chat.canWait { return chat.wait() }
         if chat.isBusy { return chat.stop() }
         hasFocus = false
-        if chat.pending.isEmpty, chat.about == nil, !chat.isUploading, EditorIntent.opens(chat.draft) {
+        if !usesPlan, chat.pending.isEmpty, chat.about == nil, !chat.isUploading, EditorIntent.opens(chat.draft) {
             chat.draft = ""
             showsWorkbench = true
             return
@@ -203,7 +212,7 @@ struct Composer: View {
         Button { picksModel = true } label: {
             HStack(spacing: 6) {
                 Image(systemName: app.choice.isAuto ? "sparkles" : "brain").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText).contentTransition(.symbolEffect(.replace))
-                if isWriting { Text(chosen).font(.subheadline.weight(.medium)).lineLimit(1).transition(.opacity.combined(with: .offset(x: -8))) }
+                if isWriting || app.personalPlan.selected { Text(chosen).font(.subheadline.weight(.medium)).lineLimit(1).transition(.opacity.combined(with: .offset(x: -8))) }
             }
             .foregroundStyle(.ink).padding(.horizontal, isWriting ? 13 : 0)
             .frame(minWidth: 36).frame(height: 36).background(Color.sunken.opacity(isWriting ? 0.8 : 0), in: .capsule)
@@ -214,6 +223,7 @@ struct Composer: View {
     }
 
     private var chosen: String {
+        if app.personalPlan.selected { return "ChatGPT" }
         let choice = app.choice
         return choice.isAuto ? "Auto" : [choice.model.map(ModelChoice.shortName), choice.depth?.name].compactMap { $0 }.joined(separator: " · ")
     }
@@ -245,6 +255,7 @@ struct Composer: View {
         if fitting.count < found.count || fitting.count > free { tooLarge = true }
         let service = chat.service, before = Set(chat.pending.map(\.id)), sent = Array(fitting.prefix(free))
         await chat.attach(sent)
+        if localDevice { return }
         // The phone already has the picture. No need to load it again for the small view.
         for (file, original) in zip(chat.pending.filter { !before.contains($0.id) }, sent) where file.isImage && !service.isDemo {
             await FileStore.shared.remember(original.data, for: file)
@@ -257,7 +268,7 @@ struct Composer: View {
             for (index, item) in items.enumerated() {
                 guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
                 let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
-                if Photo.isStill(type) || app.isHosted {
+                if Photo.isStill(type) || app.isHosted || localDevice {
                     guard let picture = await Task.detached(operation: { Photo.jpeg(data) }).value else { photoFailed = true; continue }
                     found.append(FileToSend(name: "\(t("Photo", "Foto")) \(index + 1).jpg", mimeType: "image/jpeg", data: picture))
                     continue
@@ -308,7 +319,7 @@ private struct WaitingList: View {
                             ProgressView().controlSize(.small).padding(.trailing, 12)
                                 .accessibilityLabel(t("Lukas reads it after this step", "Lukas liest sie nach diesem Schritt"))
                         } else {
-                            if item.canJoin || !chat.isBusy {
+                            if chat.canQueueFollowUp(), !chat.isPlanTurn, item.canJoin || !chat.isBusy {
                                 Button(t("Send now", "Jetzt senden")) { chat.sendNow(item) }
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(.ink).frame(minHeight: 44).accessibilityIdentifier("send-now")
                             }

@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>digital.hareb.lukas.refresh</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).directplan.*</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
@@ -35,6 +36,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>processing</string>
 		<string>audio</string>
 	</array>
 	<key>UILaunchScreen</key>
