@@ -16,7 +16,8 @@ import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilit
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
 import { compactChat, contextNote, repeated, stepMark, type Progress } from "@workspace/lukas-core/agent/chat-checkpoint";
-import { beginChat, claimChat, confirmedStep, checkpoint, finishChat, key as chatKey, type Claim, type Ticket } from "./chat-recovery";
+import { dispatchChatModel, recoverChatHolds } from "./chat-meter";
+import { pauseBudget, beginChat, claimChat, confirmedStep, checkpoint, finishChat, key as chatKey, type Claim, type Ticket } from "./chat-recovery";
 import { decision, projectPrompt } from "./project-agent";
 import { chain, checkFirst, observeRoute, rankModels, reasoning, standard } from "./dynamic-routing";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
@@ -72,7 +73,7 @@ type Turn = {
   modelStep?:number; toolStep?:number; billingId?:string;
   videoId?: string;
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
-  activity?: ModelActivity; output: number; micros: number; finished: Promise<void>;
+  model?:string; activity?: ModelActivity; output: number; micros: number; finished: Promise<void>;
   /** Nobody waits for it, and it does not take a place from a question. */
   background?: boolean;
   /** Said by the person while he works. Missing: nothing more is taken into this turn. */
@@ -190,6 +191,7 @@ export class Chats {
 
   async resumeChat(){
     const row=await claimChat(this.pool);
+    await recoverChatHolds(this.pool);
     if(!row)return;
     const {account_id:account,conversation_id:conversation,turn_key:id,holder}=row;
     const ticket={account,conversation,id,holder};
@@ -215,7 +217,7 @@ export class Chats {
       await answer.finished;
     }catch(error){
       if(error instanceof Declined && error.status===402){
-        await this.pool.query("UPDATE active_chats SET due=now()+interval '2 minutes' WHERE account_id=$1 AND conversation_id=$2 AND holder=$3",chatKey(ticket));
+        await pauseBudget(this.pool,ticket,row.options.language);
         return;
       }
       if(error instanceof Declined && error.status!==429)await end(pause);
@@ -243,6 +245,10 @@ export class Chats {
         "SELECT a.guest_left AS guest, c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2 AND c.lock_hash IS NULL", [conversation, account]);
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
+      if(!restore && question.turn && (await this.pool.query(
+        "SELECT 1 FROM chat_request_ids WHERE account_id=$1 AND turn_key=$2",[account,turn.id])).rowCount)
+        throw new Declined(409,language==="en"?"Message already received. Reload the conversation."
+          :"Nachricht bereits angenommen. Bitte lade den Chat neu.");
       turn.own = await this.keys?.of(account);
       const found = await standing(this.pool, account, this.config.grants, !turn.own), state = turn.own ? unlimited(found) : found, free = state.plan.name === "free" && !turn.own;
       if (this.running(account).filter((one) => !one.background).length > state.plan.turns) throw new Declined(429, say.busy);
@@ -261,12 +267,21 @@ export class Chats {
         .then(r=>{if(!r.rowCount)turn.controller.abort();},()=>turn.controller.abort(CLOSING)),8000);
       send({ savedMessageId: saved });
       const activity = turn.activity = new ModelActivity();
-      activity.start(saved, send);
+      activity.start(saved,event=>{
+        turn.model=event.modelUse.modell;
+        send(event);
+      });
       const person = own.rows[0];
       return { finished: activity.run(() => this.answer(turn, question, text, person, state, potEmpty, send)).then(() => undefined)
         .catch(async (error) => {
           if(turn.controller.signal.reason===CLOSING){
             await this.pool.query("UPDATE active_chats SET due=now() WHERE account_id=$1 AND conversation_id=$2 AND holder=$3",chatKey(ticket));
+            return;
+          }
+          if(error instanceof Spent && !turn.controller.signal.aborted){
+            clearInterval(beat);
+            const note=await pauseBudget(this.pool,ticket,language);
+            if(note)send({error:note});
             return;
           }
           await inTransaction(this.pool,db=>finishChat(db,ticket,turn.controller.signal.aborted?say.halted:restore ? say.noModel : undefined));
@@ -275,7 +290,6 @@ export class Chats {
           if (metadata) await this.pool.query(
             "UPDATE messages SET modell=$2 WHERE conversation_id=$1 AND role='user' AND id=ANY($3::int[])",
             [conversation, JSON.stringify(metadata), activity.questions]).catch(() => logger.debug("Model history unavailable"));
-          if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
           // Its error can repeat what the person wrote.
           if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
           // No prompt, provider body or document content in logs.
@@ -686,7 +700,7 @@ export class Chats {
         }
         // The strong models have used their part. The small one finishes the work.
         if (!held && way.pot === "strong") { selectionReason = "budget"; way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
-        if (!held && round === 1) throw new Spent();
+        if (!held && (round === 1 || turn.ticket)) throw new Spent();
         // Nothing left in the middle of the work: one closing answer from what is there, without tools.
         const last = (!!job && round >= plan.rounds) || !held || held.pot === "reserve" && round > 1;
         if (!held) { selectionReason = "budget"; way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
@@ -1093,7 +1107,7 @@ export class Chats {
     // The selection uses a smaller output than the normal minimum.
     const reserveFull = turn.conversation === 0 && !tools.length && messages[0]?.content === choose;
     if (reserveFull) longest = Math.min(80, longest);
-    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"modelStep"), model: `${route.provider}:${route.model}`, pot, videoId: turn.videoId, micros: reserveFull || turn.videoId ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { chatHolder:turn.ticket?.holder, attemptKey:nextStep(turn,"modelStep"), model: `${route.provider}:${route.model}`, pot, videoId: turn.videoId, micros: reserveFull || turn.videoId ? most(longest) : expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
     if (!held) return;
     const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
     return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };
@@ -1114,6 +1128,7 @@ export class Chats {
         if(initial){
           initial=false;
           if(held.model===model && (!held.capped || held.micros>=price)){
+            if(turn.ticket && held.id)await dispatchChatModel(this.pool,turn.ticket,held.id);
             reservations.set(attemptId,held);
             return;
           }
@@ -1121,10 +1136,11 @@ export class Chats {
           await held.settle(0);
         }
         const reservation=await hold(this.pool,turn.account,this.config.grants,this.config.freeDailyUsd,{
-          attemptKey:held.attemptKey && `${held.attemptKey}:route:${++sequence}`,
+          chatHolder:turn.ticket?.holder,attemptKey:held.attemptKey && `${held.attemptKey}:route:${++sequence}`,
           model,pot:turn.videoId?"instant":this.potOf(route),micros:price,
           free:!!route.base,videoId:turn.videoId,background:turn.background});
         if(!reservation) throw new Spent();
+        if(turn.ticket && reservation.id)await dispatchChatModel(this.pool,turn.ticket,reservation.id);
         reservations.set(attemptId,reservation);
       };
       try { return await withAttemptObserver(attempt=>{observed.set(attempt.attemptId,attempt);},()=>call(admit)); }

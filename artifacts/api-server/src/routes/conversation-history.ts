@@ -72,13 +72,13 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
     const id = parseInt(req.params.id);
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
-    const [active]=await db.select({at:messages.createdAt}).from(activeChats).innerJoin(messages,eq(activeChats.questionId,messages.id))
+    const [active]=await db.select({at:messages.createdAt,note:activeChats.budgetNote,question:activeChats.questionId}).from(activeChats).innerJoin(messages,eq(activeChats.questionId,messages.id))
       .where(and(eq(activeChats.conversationId,id),eq(activeChats.cancelled,false)));
     const since = runningTurns.get(id)??active?.at.getTime();
     // An open chat asks every few seconds. Every change of a row gives it a new xmin, so no text is read to see that nothing is new.
     const { rows: [state] } = await db.execute<{ state: string }>(sql`
       SELECT concat_ws('-', count(*), max(id), sum(xmin::text::bigint)) AS state FROM lukas_messages WHERE conversation_id = ${id}`);
-    const mark = `"${createHash("sha256").update(JSON.stringify([conv.title, since ?? 0, state.state])).digest("base64url").slice(0, 22)}"`;
+    const mark = `"${createHash("sha256").update(JSON.stringify([conv.title, since ?? 0, state.state,active?.note])).digest("base64url").slice(0, 22)}"`;
     res.setHeader("ETag", mark);
     if (req.headers["if-none-match"] === mark) return void res.status(304).end();
     const msgs = await db
@@ -92,8 +92,11 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
       ...rest,
       title: conversationTitle(conv.title, msgs.find((m) => m.role === "user")?.content),
       createdAt: conv.createdAt.toISOString(),
-      messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString(),
+      budgetPause:active?.note??null,
+      messages: [...msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString(),
         ...(m.noticeId ? { noticeSubject: subjects.get(m.noticeId) ?? null } : {}) })),
+        ...(active?.note?[{id:-active.question,conversationId:id,role:"assistant",content:active.note,
+          temporary:true,createdAt:active.at.toISOString()}]:[])],
       // So that the surface can continue to ask, instead of giving up after two minutes while Lukas
       // is still working.
       laeuft: since !== undefined,

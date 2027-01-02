@@ -14,6 +14,15 @@ CREATE TABLE IF NOT EXISTS active_chats(
  cancelled boolean NOT NULL DEFAULT false,pending text,effect_id integer,progress jsonb NOT NULL DEFAULT '[]',
  FOREIGN KEY(conversation_id,account_id) REFERENCES conversations(id,account_id) ON DELETE CASCADE,
  FOREIGN KEY(question_id,conversation_id) REFERENCES messages(id,conversation_id) ON DELETE CASCADE);
+ALTER TABLE active_chats ADD COLUMN IF NOT EXISTS budget_note text;
+CREATE INDEX IF NOT EXISTS chat_holder_lookup ON active_chats(holder);
+-- Only model reservations of an ordinary chat carry a holder. Other ledgers
+-- (computers, video, scheduled work) have their own recovery boundaries.
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS chat_holder uuid,
+ ADD COLUMN IF NOT EXISTS chat_sent boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS interrupted_owner uuid REFERENCES accounts ON DELETE SET NULL,
+ ADD COLUMN IF NOT EXISTS interrupted_quota bigint REFERENCES quotas ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS chat_open_holds ON charges(chat_holder) WHERE chat_holder IS NOT NULL AND held;
 CREATE INDEX IF NOT EXISTS chat_recovery_due ON active_chats(due);
 CREATE TABLE IF NOT EXISTS chat_request_ids(
  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, turn_key text NOT NULL,
@@ -23,6 +32,15 @@ export type Claim={account_id:string;conversation_id:number;question_id:number;t
  pending:string|null;effect_id?:number;cancelled:boolean;progress:Progress[];content:string;options:Pick<Question,"language"|"zone"|"asks"|"figures">&{own?:string;selection?:string|null}};
 export type Ticket={id:string;account:string;conversation:number;holder:string};
 export const key=(t:Ticket)=>[t.account,t.conversation,t.holder];
+export async function pauseBudget(db:Db,t:Ticket,language:string){
+  const note=language==="en" ? "Budget unavailable. Work will resume automatically when funds are available."
+    : "Kontingent nicht verfügbar. Lukas macht automatisch weiter, sobald wieder Kontingent verfügbar ist.";
+  const result=await db.query(`UPDATE active_chats SET budget_note=$4,
+    due=CASE WHEN cancelled THEN now() ELSE now()+interval '30 seconds' END
+    WHERE account_id=$1 AND conversation_id=$2 AND holder=$3 RETURNING cancelled`,[...key(t),note]);
+  return result.rows[0]?.cancelled===false ? note : undefined;
+}
+
 export async function beginChat(db:Db,t:Ticket,q:Question,message:number,own:string|undefined,turns:number){
   await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[t.account]);
   const count=await db.query("SELECT count(*)::int AS n FROM active_chats WHERE account_id=$1",[t.account]);

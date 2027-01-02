@@ -30,7 +30,7 @@ import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { conversations, messages, attachments as attachmentsTable } from "@workspace/db";
-import { eq, asc, and, isNull, inArray } from "drizzle-orm";
+import { eq, asc, and, isNull, inArray, sql } from "drizzle-orm";
 import { ResearchSources, researchMode, researchGuidance } from "../lib/research-sources";
 import { allLukasTools, executeLukasTool, withPolicyHint } from "../lib/lukas-tools";
 import { connectComputer, computerTool, localComputerTools, type PersonalComputer } from "../lib/cloud-computer";
@@ -68,8 +68,12 @@ import type { ToolStep } from "@workspace/db";
 import { ModelActivity } from "@workspace/lukas-core/model/model-activity";
 import type { Request } from "express";
 import {randomUUID} from "node:crypto";
-import {activeChats} from "@workspace/db";
-import {assertChatSlot, cancelChat, closeChat, privateRecovery, pulseChat, recoverChat, type PersonalClaim} from "../lib/chat-recovery";
+import {checkDailyBudget} from "../lib/daily-budget";
+import {isBillable} from "../lib/daily-usage-gaps";
+import {activeChats,chatRequestIds} from "@workspace/db";
+import {AttemptBudgetDenied} from "@workspace/lukas-core/usage/reservation";
+import {WorkBudgetDenied} from "@workspace/lukas-core/usage/spend-policy";
+import {PersonalBudgetPause, deferChat, seenChat, assertChatSlot, cancelChat, closeChat, privateRecovery, pulseChat, recoverChat, type PersonalClaim} from "../lib/chat-recovery";
 import {compactChat, contextNote, repeated, stepMark, type Progress} from "@workspace/lukas-core/agent/chat-checkpoint";
 import {autoStartBlocked, emergencyStopActive} from "../lib/emergency-stop-state";
 import { ensureResultReader } from "../lib/result-reader";
@@ -249,10 +253,20 @@ type ChatInput=Pick<Request,"body"|"headers"|"path"> & {params:{id:string};setTi
 type ChatSink={writableEnded:boolean;destroyed:boolean;headersSent:boolean;setHeader:(k:string,v:string)=>unknown;
   setTimeout:(ms:number)=>unknown;flushHeaders:()=>unknown;on:(event:"close",fn:()=>void)=>unknown;
   write:(s:string)=>unknown;end:(s?:string)=>unknown;sendStatus:(code:number)=>unknown;status:(code:number)=>{json:(body:unknown)=>unknown}};
-router.post(["/anthropic/conversations/:id/messages","/anthropic/conversations/:id/computer-messages"],(req,res)=>runChat({
+router.post(["/anthropic/conversations/:id/messages","/anthropic/conversations/:id/computer-messages"],async(req,res)=>{
+  // Reject redelivery before creating another usage job. The transactional
+  // receipt below remains authoritative when two servers race.
+  const key=req.headers["x-lukas-turn"],id=Number(req.params.id);
+  if(privateRecovery() && Number.isInteger(id) && id>0 && id<=2147483647 &&
+      typeof key==="string" && /^[a-f0-9-]{36}$/i.test(key) && await seenChat(id,key))
+    return void res.status(409).json({error:req.body?.sprache==="en"
+      ? "Message already received. Reload the conversation."
+      : "Nachricht bereits angenommen. Bitte lade den Chat neu.",code:"turn_already_received"});
+  return runChat({
   body:req.body,headers:req.headers,path:req.path,params:{id:String(req.params.id)},setTimeout:ms=>req.setTimeout(ms),
   acceptsLanguages:(...names)=>req.acceptsLanguages(...names)
-},res));
+  },res);
+});
 const silent=()=>undefined;
 export const resumePersonalChat=()=>recoverChat(async row=>{
   await runChat({headers:{"x-lukas-turn":row.turn_key},path:"/messages",params:{id:String(row.conversation_id)},
@@ -297,6 +311,7 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
       return void res.status(400).json({ error: "Invalid attachment selection." });
     }
     const selected: number[] = attachmentIds ?? [];
+    const durable=privateRecovery() && !req.body.fallstudie;
     // The notice this message asks about. Its text is looked up here, never taken from the browser.
     const noticeId: unknown = req.body.meldung;
     if (noticeId !== undefined && (typeof noticeId !== "number" || !Number.isSafeInteger(noticeId) || noticeId < 1 || noticeId > 2147483647)) {
@@ -423,7 +438,6 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
       } finally { delete req.headers["x-lukas-computer"]; }
     }
     let mediaInterrupted = false;
-    const durable=privateRecovery() && !req.body.fallstudie;
     const ticket=resume?.holder??randomUUID();
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
@@ -489,10 +503,14 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
             return {userMessage:existing,pendingAttachments:selected.map(id=>byId.get(id)!)};
           }
           const userMessage = await saveMessage(tx);
-          if(durable)await tx.insert(activeChats).values({conversationId:convId,questionId:userMessage.id,
-            holder:ticket,turnKey:turnKey??randomUUID(),due:new Date(Date.now()+35000),
-            options:{sprache:req.body.sprache==="en"?"en":"de",attachmentIds:selected,modell:wantedModel,denktiefe:wantedEffort,
-              restricted:!!(req.body.freigabe||noticeId||computer||needsReview||ownerCallGrant)}});
+          if(durable){
+            const requestKey=turnKey?.toLowerCase()??randomUUID();
+            await tx.insert(chatRequestIds).values({conversationId:convId,turnKey:requestKey,questionId:userMessage.id});
+            await tx.insert(activeChats).values({conversationId:convId,questionId:userMessage.id,
+              holder:ticket,turnKey:requestKey,due:new Date(Date.now()+35000),
+              options:{sprache:req.body.sprache==="en"?"en":"de",attachmentIds:selected,modell:wantedModel,denktiefe:wantedEffort,
+                restricted:!!(req.body.freigabe||noticeId||computer||needsReview||ownerCallGrant)}});
+          }
           if(!selected.length)return {userMessage,pendingAttachments:[]};
           const linked = await tx.update(attachmentsTable).set({ messageId: userMessage.id })
             .where(and(pending, inArray(attachmentsTable.id, selected))).returning();
@@ -864,6 +882,12 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
       if (!receiptChecked && correctionPending(convId)) {
         await followAdditions();
         if (replay) continue;
+      }
+      // Only unattended retries use the daily guard. Direct operator chats retain their policy.
+      if(resume && !replay && isBillable(roundsRoute.provider)){
+        if(!(await checkDailyBudget()).weiter)throw new PersonalBudgetPause();
+        await db.update(activeChats).set({budgetNote:null}).where(and(eq(activeChats.conversationId,convId),
+          eq(activeChats.holder,ticket),eq(activeChats.cancelled,false),sql`${activeChats.budgetNote} IS NOT NULL`));
       }
       send({ runde: iteration });
       preview.reset();
@@ -1360,7 +1384,7 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
 
     return true;
-    },durable?{recover:!!resume,verify:()=>assertChatSlot(convId,resume?.holder)}:undefined);
+    },durable?{recover:!!resume,verify:()=>assertChatSlot(convId,resume?.holder,turnKey)}:undefined);
 
     // A client can submit again as soon as it sees "done" or EOF. Keep both
     // behind the journal commit and release of the conversation lease.
@@ -1370,6 +1394,15 @@ const runChat=async(req:ChatInput,res:ChatSink,resume?:PersonalClaim)=>withLocal
     }
     if (finished && !mediaInterrupted) maybeReflect();
   } catch (err: unknown) {
+    if(activeHolder && (err instanceof AttemptBudgetDenied || err instanceof WorkBudgetDenied || err instanceof PersonalBudgetPause)){
+      if(resume)throw new PersonalBudgetPause();
+      if(leaseBeat)clearInterval(leaseBeat);
+      const pausedHolder=activeHolder;
+      activeHolder=undefined; // Leave the journal and the question for the next funded worker.
+      const note=await deferChat(Number(req.params.id),pausedHolder,req.body.sprache==="en");
+      if(note && !res.destroyed && !res.writableEnded)res.end("data: "+JSON.stringify({error:note})+"\n\n");
+      return;
+    }
     jobStatus("fehler");
     const metadata = activity.close();
     if (metadata && activity.questions.length) {

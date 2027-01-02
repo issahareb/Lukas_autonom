@@ -34,16 +34,26 @@ export async function finishLocked(db:Db,id:string,result:Completion,computer?:s
     await db.query("UPDATE pool_receipts SET conflict=true WHERE reservation=$1",[id]);
     return "conflict";
   }
-  const {rows:[h]}=await db.query<{account_id:string|null;plan:string;pot:string;quota_id:string|null;
+  const {rows:[h]}=await db.query<{held:boolean;account_id:string|null;plan:string;pot:string;quota_id:string|null;
     model:string;paid:boolean;operator_computer:boolean;micros:string;service_time:string}>(`
-    SELECT account_id,plan,pot,quota_id,model,paid,operator_computer,micros,at::text service_time
-    FROM charges WHERE id=$1 AND held FOR UPDATE`,[id]);
+    SELECT held,account_id,plan,pot,quota_id,model,paid,operator_computer,micros,at::text service_time
+    FROM charges WHERE id=$1 AND (held OR
+      (chat_holder IS NOT NULL AND chat_sent AND estimated AND reservation IS NULL)) FOR UPDATE`,[id]);
   if(!h || (computer && (h.account_id!==computer || h.model!=="computer"))) throw Error("Missing matching reservation");
+  // Only interrupted chats need the extra write. Reattach under the same
+  // transaction as the unique receipt, including late zero-cost responses.
+  if(!h.held){
+    const original=await db.query(`UPDATE charges SET account_id=interrupted_owner,quota_id=interrupted_quota,
+      interrupted_owner=NULL,interrupted_quota=NULL,held=true,estimated=false,chat_holder=NULL
+      WHERE id=$1 RETURNING account_id,quota_id`,[id]);
+    h.account_id=original.rows[0].account_id;
+    h.quota_id=original.rows[0].quota_id;
+  }
   const actual=clean.real ?? safeAmount(clean.items!.reduce((sum,i)=>sum+(i.paid?i.micros:0),0));
   await db.query(`INSERT INTO pool_receipts(reservation,digest,service_at,reserved,actual)
     VALUES($1,$2,$3,$4,$5)`,[id,digest,h.service_time,h.micros,actual]);
   if(clean.real!==undefined && clean.real>0){
-    await db.query(`UPDATE charges SET micros=$2,held=false,settled_at=clock_timestamp(),
+    await db.query(`UPDATE charges SET micros=$2,held=false,chat_holder=NULL,settled_at=clock_timestamp(),
       reservation=$1,position=0 WHERE id=$1 AND held`,[id,clean.real]);
   }else{
     await db.query("SELECT set_config('cloud.replacing_hold',$1,true)",[id]);

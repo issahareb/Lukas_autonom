@@ -648,12 +648,15 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.get(chat + "/:id", async (req, res) => {
     const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
-    const stored=turn?undefined:(await pool.query("SELECT created FROM active_chats WHERE account_id=$1 AND conversation_id=$2 AND NOT cancelled",[who(req),conversation.id])).rows[0];
+    const stored=turn?undefined:(await pool.query("SELECT created,question_id,budget_note FROM active_chats WHERE account_id=$1 AND conversation_id=$2 AND NOT cancelled",[who(req),conversation.id])).rows[0];
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
     const waiting = !turn && !!await chats.card(conversation.id, who(req));
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || !!stored || waiting, ...(turn || stored ? { laeuftSeit: (turn?.startedAt??stored.created).toISOString() } : {}) });
+    // A transient status for existing clients. It never enters model history.
+    if(stored?.budget_note)messages.rows.push({id:-stored.question_id,conversationId:conversation.id,
+      role:"assistant",temporary:true,content:stored.budget_note,createdAt:stored.created});
+    res.json({ ...conversation, budgetPause:stored?.budget_note??null, messages: messages.rows, laeuft: !!turn || !!stored || waiting, ...(turn || stored ? { laeuftSeit: (turn?.startedAt??stored.created).toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
