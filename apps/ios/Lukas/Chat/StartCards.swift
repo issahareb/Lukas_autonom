@@ -5,7 +5,20 @@ import SwiftUI
 
 /// One thing Lukas offers to do on the start page: an icon, what it is about, and one button.
 struct StartCard: Identifiable, Equatable {
-    enum Step: Equatable { case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job), goals }
+    enum Step: Hashable {
+        case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job), goals
+
+        // Jobs carry mutable display data. Equality still checks the full value.
+        func hash(into hasher: inout Hasher) {
+            switch self {
+            case .ask(let prompt): hasher.combine(0); hasher.combine(prompt)
+            case .open(let id, let draft): hasher.combine(1); hasher.combine(id); hasher.combine(draft)
+            case .inbox: hasher.combine(2)
+            case .job(let job): hasher.combine(3); hasher.combine(job.id)
+            case .goals: hasher.combine(4)
+            }
+        }
+    }
     enum Icon: String {
         case inbox = "tray"
         case alarm = "alarm"

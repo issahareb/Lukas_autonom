@@ -23,8 +23,8 @@ final class Gaze: NSObject {
     /// A place in the window.
     func look(at place: CGPoint, calmly: Bool = false) { for head in heads.allObjects { head.follow(place, calmly: calmly) } }
 
-    func releaseFinger() {
-        for head in heads.allObjects { head.releaseFinger() }
+    func releaseFinger(cancelled: Bool) {
+        for head in heads.allObjects { head.releaseFinger(cancelled: cancelled) }
     }
 
     /// The keyboard keeps its touches to itself, but the new letter tells which key it was. Nothing of it is kept.
@@ -82,16 +82,16 @@ struct FingerWatch: UIViewRepresentable {
             see(touches)
         }
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { see(touches) }
-        private func finish(_ touches: Set<UITouch>) {
+        private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
             fingers.subtract(touches)
             if !fingers.isEmpty { see(fingers); return }
-            Gaze.shared.releaseFinger()
+            Gaze.shared.releaseFinger(cancelled: cancelled)
             state = .failed
         }
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, cancelled: false) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches, cancelled: true) }
         override func reset() {
-            if !fingers.isEmpty { fingers.removeAll(); Gaze.shared.releaseFinger() }
+            if !fingers.isEmpty { fingers.removeAll(); Gaze.shared.releaseFinger(cancelled: true) }
             super.reset()
         }
         // It never wins and never makes anything else wait.

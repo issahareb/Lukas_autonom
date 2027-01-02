@@ -272,16 +272,19 @@ final class HeadModel: @unchecked Sendable {
     }
 
     /// The file has these values too, but not every reader keeps all of them.
-    private static let looks: [(String, @Sendable (SCNMaterial) -> Void)] = [
+    private static let housing: [(String, @Sendable (SCNMaterial) -> Void)] = [
         ("Shell", { surface($0, 0xFBF8F0, roughness: 0.42, coat: 0.55) }),
         ("Rim", { surface($0, 0xE6E2D6, roughness: 0.5) }),
         ("EarLeft", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("EarRight", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("Socket", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("Stem", { surface($0, 0xA3A295, roughness: 0.34, metal: 0.75) }),
+        ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
+    ]
+
+    private static let looks: [(String, @Sendable (SCNMaterial) -> Void)] = housing + [
         // The light of the eyes on the glass is a picture inside the file.
         ("Visor", { surface($0, 0x0A0B09, roughness: 0.16, coat: 1) }),
-        ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
         ("Face", { surface($0, 0xA9C4FF, roughness: 0.3, light: 0.62) }),
     ]
 
@@ -313,12 +316,39 @@ final class HeadModel: @unchecked Sendable {
     // Once published, only the main actor consumes it or creates more rigs.
     private var firstRig: Rig?
 
-    @MainActor func scene() -> Rig {
-        if let firstRig {
-            self.firstRig = nil
-            return firstRig
+    @MainActor func scene(bento: Bool = false) -> Rig {
+        let rig = firstRig ?? makeRig()
+        firstRig = nil
+        if bento { Self.opaqueHousing(in: rig.body) }
+        return rig
+    }
+
+    /// Only the space around the model should reveal the tile. The cloned nodes
+    /// share geometry with other portraits, so replace it locally before assigning
+    /// solid materials. Leave the visor texture and accent-driven face attached.
+    private static func opaqueHousing(in body: SCNNode) {
+        let details: [(String, @Sendable (SCNMaterial) -> Void)] = [
+            ("Dot0", { surface($0, 0x8D8C80, roughness: 0.7) }),
+            ("Dot1", { surface($0, 0x8D8C80, roughness: 0.7) }),
+            ("Dot2", { surface($0, 0x8D8C80, roughness: 0.7) }),
+        ]
+        for (name, finish) in housing + details {
+            guard let part = body.childNode(withName: name, recursively: true) else { continue }
+            part.enumerateHierarchy { node, _ in
+                node.opacity = 1
+                guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
+                let material = SCNMaterial()
+                finish(material)
+                material.transparent.contents = UIColor.white
+                material.transparencyMode = .aOne
+                material.transparency = 1
+                material.blendMode = .replace
+                material.readsFromDepthBuffer = true
+                material.writesToDepthBuffer = true
+                geometry.materials = [material]
+                node.geometry = geometry
+            }
         }
-        return makeRig()
     }
 
     private func makeRig() -> Rig {
@@ -370,7 +400,7 @@ private struct HeadScene: UIViewRepresentable {
 
     func makeCoordinator() -> HeadPlayer {
         StartupProbe.shared.mark(.build)
-        let player = HeadPlayer(model, deferScene: onStage, drawn: drawn)
+        let player = HeadPlayer(model, deferScene: onStage, bento: bento != nil, drawn: drawn)
         StartupProbe.shared.mark(.built)
         return player
     }
@@ -430,7 +460,7 @@ private struct HeadScene: UIViewRepresentable {
     private var trackingFinger = false
     private var bento: BentoAttention?
     private var turnAfterEyes: Task<Void, Never>?
-    private var returnFromTile: Task<Void, Never>?
+    private var returnToCenter: Task<Void, Never>?
     /// Idle motion stays out of the way of typing and recent gestures.
     private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
@@ -466,8 +496,8 @@ private struct HeadScene: UIViewRepresentable {
 
     private var waitingScene: SCNScene?
 
-    init(_ model: HeadModel, deferScene: Bool = false, drawn: @escaping () -> Void) {
-        let made = model.scene()
+    init(_ model: HeadModel, deferScene: Bool = false, bento: Bool = false, drawn: @escaping () -> Void) {
+        let made = model.scene(bento: bento)
         self.drawn = drawn
         head = made.head
         body = made.body
@@ -683,8 +713,8 @@ private struct HeadScene: UIViewRepresentable {
     private func cancelGlance() {
         turnAfterEyes?.cancel()
         turnAfterEyes = nil
-        returnFromTile?.cancel()
-        returnFromTile = nil
+        returnToCenter?.cancel()
+        returnToCenter = nil
     }
 
     private var freeToLook: Bool {
@@ -699,11 +729,19 @@ private struct HeadScene: UIViewRepresentable {
         let left = old.jobs != nil && new.jobs != nil && old.jobs != new.jobs
         guard right || left || old.working != new.working else { return }
         cancelGlance()
-        watchesUntil = .now + .seconds(1.4)
         look(right ? 0.18 : -0.88, -0.96, seconds: 0.42)
-        returnFromTile = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(1040)) } catch { return }
-            guard let self, !self.trackingFinger, !self.isHeld, self.reaction == nil else { return }
+        restGaze(for: .milliseconds(1040))
+    }
+
+    /// Keep idle glances out of the hold and the whole return (eyes, then head).
+    private func restGaze(for duration: Duration) {
+        returnToCenter?.cancel()
+        let deadline = ContinuousClock.now + duration
+        watchesUntil = deadline + .milliseconds(470)
+        returnToCenter = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, self.bento?.active == true, !self.waiting,
+                  !self.still, !self.trackingFinger, !self.isHeld else { return }
             self.look(0, 0, seconds: 0.38)
         }
     }
@@ -751,7 +789,8 @@ private struct HeadScene: UIViewRepresentable {
     func follow(_ place: CGPoint, calmly: Bool) {
         guard follows, !waiting, !still, !isHeld, isOnScreen, let window = view.window else { return }
         if bento != nil {
-            guard !isCovered, reaction == nil else { return }
+            // Tap reactions animate the body independently. A new finger still owns the gaze.
+            guard !isCovered, reaction == nil || !calmly else { return }
             cancelGlance()
         }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
@@ -765,9 +804,13 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
-    func releaseFinger() {
+    func releaseFinger(cancelled: Bool) {
         guard trackingFinger else { return }
         trackingFinger = false
+        if !cancelled, bento?.active == true, !waiting, !still, !isHeld, isOnScreen, !isCovered {
+            restGaze(for: .milliseconds(1600))
+            return
+        }
         watchesUntil = .now + .milliseconds(450)
         // The pan recognizer owns the head during a drag. look() still centres the eyes.
         look(0, 0, seconds: still ? 0 : 0.26)
@@ -836,7 +879,14 @@ private struct HeadScene: UIViewRepresentable {
         case .began, .changed:
             cancelGlance()
             isHeld = true
-            if pull.state == .began { hand = StrokeSense(); purr.prepare() }
+            if pull.state == .began {
+                if bento != nil {
+                    trackingFinger = false
+                    animate(0.16) { turnEyes(0, 0); leanInTile(0, 0) }
+                }
+                hand = StrokeSense()
+                purr.prepare()
+            }
             let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
             let isNew = hand.move(to: way.x / size, at: CACurrentMediaTime())
             if isNew { purr.impactOccurred(intensity: 0.5) }
@@ -892,8 +942,6 @@ private struct HeadScene: UIViewRepresentable {
         taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
         let next: HeadMove
         if bento != nil {
-            cancelGlance()
-            look(0, 0, seconds: still ? 0 : 0.25)
             let choices: [HeadMove] = [.wink, .shy, .nods, .giggle]
             next = choices.filter { $0.name != played.last }.randomElement() ?? .wink
         } else {

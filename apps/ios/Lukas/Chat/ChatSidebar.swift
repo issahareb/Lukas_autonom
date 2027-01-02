@@ -12,7 +12,7 @@ struct ChatSidebar: View {
 
     var body: some View {
         GeometryReader { space in
-            let width = max(1, space.size.width)
+            let width = max(1, CGFloat(SidePull.width(on: space.size.width)))
             let share = app.showsChats ? max(0, 1 + pull / width) : CGFloat(app.chatsPull ?? 0)
             ZStack(alignment: .leading) {
                 if app.showsChats || app.chatsPull != nil {

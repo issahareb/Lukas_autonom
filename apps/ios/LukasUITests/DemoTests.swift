@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import Metal
+import UIKit
 import XCTest
 
 /// Walks through the demo like the App Store review will. It keeps a picture of every screen.
@@ -96,7 +97,11 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(stack.isHittableAtRest)
         XCTAssertLessThanOrEqual(stack.frame.maxY, home.frame.maxY + 1)
         stack.tap()
-        return find(app.scrollViews["bento-all"])
+        _ = find(home.buttons["bento-collapse"])
+        XCTAssertFalse(app.scrollViews["bento-all"].exists)
+        XCTAssertFalse(app.sheets.firstMatch.exists)
+        XCTAssertTrue(find(app.buttons["tab-goals"]).isHittableAtRest)
+        return home
     }
 
     private func openCard(_ title: String) {
@@ -129,9 +134,11 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "tab-tools").count, 1)
         XCTAssertFalse(app.scrollViews["bento-all"].exists)
         let list = expandStack()
-        // The promoted card moves to the back when there are no counters.
-        let first = find(list.buttons.firstMatch)
+        let first = find(list.buttons[t("Build up our social media", "Bau unser Social Media auf")])
         XCTAssertTrue(first.isHittableAtRest)
+        XCTAssertEqual(heading.frame.midY, headingY, accuracy: 1)
+        XCTAssertEqual(field.frame.minY, inputY, accuracy: 1)
+        XCTAssertTrue(field.isHittableAtRest)
         let firstY = first.frame.minY
         let last = list.buttons[t("Build a new page for our website", "Bau eine neue Seite für unsere Website")]
         let needsScroll = !last.exists || !list.frame.contains(last.frame)
@@ -144,10 +151,84 @@ final class DemoTests: XCTestCase {
         if needsScroll, first.exists, first.isHittableAtRest { XCTAssertLessThan(first.frame.minY, firstY) }
         XCTAssertGreaterThan(list.frame.minY, 0)
         snap("home-suggestions-scrolled")
-        find(app.buttons["bento-collapse"]).tap()
-        XCTAssertTrue(list.waitForNonExistence(timeout: 3))
+        let collapse = find(list.buttons["bento-collapse"])
+        for _ in 0..<6 {
+            if collapse.isHittableAtRest && list.frame.contains(collapse.frame) { break }
+            list.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(collapse.isHittableAtRest)
+        collapse.tap()
+        XCTAssertTrue(collapse.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(find(home.buttons["bento-stack"]).isHittableAtRest)
+        XCTAssertFalse(first.exists)
         XCTAssertEqual(find(heading).frame.midY, headingY, accuracy: 1)
         XCTAssertEqual(find(field).frame.minY, inputY, accuracy: 1)
+    }
+
+    func testGreetingOpensPendingApprovals() {
+        enterDemo()
+        _ = find(app.buttons["bento-decisions"])
+        let hint = find(app.buttons["bento-hint"])
+        XCTAssertTrue(hint.label.contains(t("3 approvals pending", "3 Freigaben warten")))
+        XCTAssertTrue(hint.isHittableAtRest)
+        hint.tap()
+        _ = find(app.buttons["allow"].firstMatch)
+        XCTAssertFalse(app.buttons["bento-collapse"].exists)
+    }
+
+    func testHomePortraitOnLime() throws {
+        enterDemo()
+        let heading = find(app.staticTexts["start-heading"])
+        let feed = find(app.scrollViews["start-suggestions"])
+        XCTAssertTrue(find(app.buttons["bento-hint"]).isHittableAtRest)
+        keep("home-portrait")
+        // Tap the title, then the date. Both targets are outside the head and have no navigation action.
+        let left = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: heading.frame.midY / app.frame.height))
+        let gap = feed.frame.minY - heading.frame.maxY
+        let area = CGRect(x: app.frame.width * 0.52, y: heading.frame.maxY + gap * 0.20,
+                          width: app.frame.width * 0.39, height: gap * 0.62)
+        left.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        try checkPortrait(area, name: "home-looking-left")
+        right.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        try checkPortrait(area, name: "home-looking-right")
+        Thread.sleep(forTimeInterval: 1.2)
+        snap("home-after-release")
+        XCTAssertTrue(heading.isHittableAtRest)
+    }
+
+    /// Sample the interior of the lime tile, excluding its text and the white page around it.
+    /// Both the static fallback and the live portrait must contain the shell and the dark visor.
+    private func checkPortrait(_ area: CGRect, name: String) throws {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let scale = CGFloat(image.width) / app.frame.width
+        let crop = try XCTUnwrap(image.cropping(to: area.applying(CGAffineTransform(scaleX: scale, y: scale))))
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: side, height: side,
+                bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        var shell = 0, visor = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let low = min(pixels[i], pixels[i + 1], pixels[i + 2])
+            let high = max(pixels[i], pixels[i + 1], pixels[i + 2])
+            if low > 140 && high - low < 50 { shell += 1 }
+            if high < 70 { visor += 1 }
+        }
+        // Isolated highlights and edge antialiasing cannot stand in for the housing.
+        XCTAssertGreaterThan(shell, side * side / 20, name)
+        XCTAssertGreaterThan(visor, side * side / 10, name)
     }
 
     func testComposerRetapKeepsEditing() {
@@ -464,6 +545,14 @@ final class DemoTests: XCTestCase {
     func testConversationList() {
         enterDemo()
         find(app.buttons["conversations"]).tap()
+        let close = find(app.buttons["close-conversations"])
+        XCTAssertTrue(close.isHittableAtRest)
+        let expectedWidth = min(app.frame.width * 0.86, 360)
+        // The 44 pt close button sits 10 pt inside the trailing edge.
+        XCTAssertEqual(close.frame.maxX + 10, app.frame.minX + expectedWidth, accuracy: 2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+        find(app.buttons["conversations"]).tap()
         // The empty chat behind the list offers the same question, so the row is found by its name.
         let row = find(app.buttons.matching(NSPredicate(format: "identifier == 'conversation' AND label CONTAINS %@", t("How much revenue", "Wie viel Umsatz"))).firstMatch)
         keep("15-conversations")
@@ -494,6 +583,8 @@ final class DemoTests: XCTestCase {
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.62))
         middle.press(forDuration: 0.02, thenDragTo: middle.withOffset(CGVector(dx: app.frame.width * 0.55, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(app.buttons["close-conversations"].waitForExistence(timeout: 15), "a swipe opens the side bar")
+        XCTAssertTrue(close.isHittableAtRest)
+        XCTAssertEqual(close.frame.maxX + 10, app.frame.minX + expectedWidth, accuracy: 2)
         find(app.buttons["open-settings"]).tap()
         _ = find(app.descendants(matching: .any)["colour"].firstMatch)
         keep("15a-settings")

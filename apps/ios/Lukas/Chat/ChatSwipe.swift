@@ -62,7 +62,7 @@ struct ChatSwipe: UIViewRepresentable {
 
         @objc private func pulled() {
             guard let window else { return }
-            let width = max(1, window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right)
+            let width = SidePull.width(on: window.bounds.width - window.safeAreaInsets.left - window.safeAreaInsets.right)
             let share = SidePull.share(moved: pull.translation(in: window).x, width: width)
             switch pull.state {
             case .began, .changed: app.chatsPull = share
