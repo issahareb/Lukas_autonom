@@ -53,11 +53,13 @@ Zwölf Aufgaben, Beispielunterlagen, Lösungen und einen Erfassungsbogen enthäl
 
 Die [Messwerte und Rückgabecodes](results/v0.9.0-2027-01-02.json) stammen vom Projektteam. Sie gelten für den oben genannten Commit. Eine unabhängige Prüfung steht aus. Eine Bestätigung oder Zertifizierung durch Fraunhofer FIT liegt uns nicht vor.
 
-### A · Lokale Wiederholung der Kurztests
+### A · Ubuntu-Kurztest bestanden
 
-Der unveränderte Ubuntu-Starter meldete `HOLD POSTGRES` (Exitcode 2). PostgreSQL 16 fehlte am vorgeschriebenen Systempfad. Auch Ubuntu 24.04 mit systemd, das dedizierte Systemkonto und die geforderten 10 GiB freier Platz standen hier nicht zur Verfügung. Es gibt deshalb kein formales `PASS` für den Ubuntu-Auftrag.
+Am 2. Januar 2027 bestand der [unveränderte Tag v0.9.0](https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887561824) den formalen Kurztest von 03:53:11 bis 03:53:57 UTC. Ein eigener unprivilegierter Nutzer führte das unveränderte Prüfskript in einer isolierten systemd-Unit auf Ubuntu 24.04.5 LTS mit Node 24.22.3 und PostgreSQL 16.16 aus. Die Unit endete mit Exitcode 0. `status.json` bestätigte Commit, Modus `smoke` und `PASS`. Alle zehn Prüfsummen stimmten. Beide Auswertungen wurden am selben Build wiederholt.
 
-Wir haben die Prüfschritte separat mit den unveränderten Skripten von v0.9.0 ausgeführt. Die Testumgebung lief unter Debian 13 mit Node 24.24.0, npm 11.21.3 und lokal entpacktem PostgreSQL 16.16. Der unprivilegierte Prozess nutzte nur Loopback, eine bereinigte Umgebung, `NoNewPrivileges` und drei leere Testcluster. Die Vorbereitung erfolgte mit `npm ci --ignore-scripts --no-audit --no-fund` und der lokalen Vorbereitung von Bibliotheken, Enterprise und API-Server gemäß Ubuntu-Auftrag.
+Der [separate Lauf für den Korrekturentwurf](https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887562218) auf Commit `b34ef515d73d` bestand auf einem zweiten Rechner mit denselben Prüfkriterien. Die [Ergebnisse und Prüfsummen beider Läufe](results/ubuntu-smoke-2027-01-02.json) sind nach Commit getrennt. Der Ubuntu-Kurztest umfasst weder die npm-Sicherheitsprüfung noch die Enterprise-Browserprüfung aus Teil B.
+
+Beim früheren lokalen Versuch auf Debian 13 meldete der Starter `HOLD POSTGRES` (Exitcode 2). Die dort mit lokal entpacktem PostgreSQL 16.16 wiederholten Einzelprüfungen bleiben im ursprünglichen Protokoll erhalten. Die folgende Tabelle fasst die Ergebnisse des Ubuntu-Laufs für v0.9.0 zusammen.
 
 | Messung | Beobachtung |
 |---|---|
@@ -65,9 +67,9 @@ Wir haben die Prüfschritte separat mit den unveränderten Skripten von v0.9.0 a
 | Firmenkonten | 50 Konten in fünf Gruppen, 170 Anfragen, sieben erwartete Ablehnungen, ein Neustart. |
 | Dokumente, Rollen und Personal | Drei Kurzläufe mit je drei Zyklen. Zusammen 144 Anfragen, 48 Ablehnungen und drei Neustarts. Keine gemeinsame Mindestdauer gefordert oder nachgewiesen. |
 | Wiederherstellung | Im zweiten Cluster auf demselben Rechner 20.019 Datensätze in 22 Tabellen, vier Sequenzen und vier Aktionen geprüft. Zwei Starts blockiert, kein automatischer Neuversand. Eine nach der Sicherung angelegte Zeile fehlte erwartungsgemäß. |
-| Gegenprüfung | Semantischer Speicher, `verify-readiness.mjs` im Modus `smoke` und `soak-review.mjs` mit Mindestdauer 0 erfolgreich. Alle zehn lokalen SHA-256-Prüfsummen stimmten. |
+| Gegenprüfung | Semantischer Speicher, `verify-readiness.mjs` im Modus `smoke` und `soak-review.mjs` mit Mindestdauer 0 erfolgreich. Alle zehn SHA-256-Prüfsummen stimmten. |
 
-### B · Sicherheit und Wiederanlauf
+### B · Lokale Prüfung von Sicherheit und Wiederanlauf
 
 | Teilprüfung | Beobachtung |
 |---|---|
@@ -77,9 +79,11 @@ Wir haben die Prüfschritte separat mit den unveränderten Skripten von v0.9.0 a
 | Wiederherstellung | `fresh-recovery.sh` entfernte den Quellcluster vor der Wiederherstellung. Personal prüfte 69 Tabellen und erkannte einen falschen Prüfwert sowie einen gekürzten Verlauf. Enterprise bestätigte die 20.019 Datensätze im neuen Cluster. |
 | Weitere Prüfungen | Zeitzonen für Zustellungen und Aufträge, SMS-Abbruch, Auftragsneustart, MCP-Rechte, lokaler SSH-Transport, Hostregeln und instanzübergreifender Not-Stopp liefen erfolgreich durch. |
 
-**Wiederholungen.** Der vorinstallierte Chromium-Starter fand die Programmdatei nicht. Mit Chromium 153 bestanden die Freigabedemo und der SSO-Test. Bei der Enterprise-Prüfung war der Dienst nach der festen Wartezeit von 1,6 Sekunden einmal nicht erreichbar. Bei der Wiederholung mit einer leeren Datenbank und ohne parallele Prüfläufe bestand derselbe Test. Die Ursache bleibt offen.
+**Wiederholungen.** Der vorinstallierte Chromium-Starter fand die Programmdatei nicht. Mit Chromium 153 bestanden die Freigabedemo und der SSO-Test. Bei der Enterprise-Prüfung war der Dienst nach der festen Wartezeit von 1,6 Sekunden einmal nicht erreichbar. Bei der Wiederholung mit einer leeren Datenbank und ohne parallele Prüfläufe bestand derselbe Test. Der ursprüngliche Test fragte den Status nach einer festen Wartezeit ab. Wie lange der Dienst im Fehlerfall tatsächlich brauchte, wurde nicht gemessen.
 
 **Abhängigkeiten.** Die strenge npm-Prüfung schlug fehl. Der gesamte Paketbaum enthielt drei hoch und drei mittel eingestufte Pakete. Im Laufzeitumfang lag ein hoher Befund vor, der in diesen sechs bereits enthalten ist. Im separaten Browserdienst meldete npm keinen Befund. Diese Momentaufnahme belegt keine konkrete Ausnutzung. `npm ls --all` meldete zusätzlich acht bereits dokumentierte Abweichungen bei Peer-Abhängigkeiten. Die lokalen Kompatibilitätsprüfungen liefen durch. Vor einer Freigabe müssen die Befunde bewertet und nachgeprüft werden.
+
+**Nachprüfung außerhalb des Tags.** [Entwurf #326](https://github.com/issahareb/Lukas_autonom/pull/326) legt die bereits auf `main` aufgelösten Paketversionen als Mindeststände fest. Die strenge npm-Prüfung sowie die Prüfung des Browserdienstes meldeten dort null Befunde. Der Neustarttest wartet auf das Ende des vorherigen Prozesses und eine gültige Bereitschaftsantwort. Die lokale Wiederholung mit PostgreSQL und Chromium bestand. Der ursprüngliche Tag bleibt unverändert.
 
 Offen bleiben der 24-Stunden- und der 30-Tage-Lauf, die Prüfung der Docker-Isolation auf einem eigenen Testrechner, eine Produktionswiederherstellung und die unabhängige Sicherheitsbewertung. Für diese Wiederholung wurden weder Testabdeckung noch Mutationsrate erhoben.
 

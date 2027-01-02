@@ -53,11 +53,13 @@ The [participant guide](USER-STUDY.md) contains twelve tasks, sample documents, 
 
 The project team recorded these [measurements and exit codes](results/v0.9.0-2027-01-02.json) for the commit above. No independent review or certification by Fraunhofer FIT is claimed.
 
-### A · Local repetition of the smoke checks
+### A · Ubuntu smoke test passed
 
-The unchanged Ubuntu launcher returned `HOLD POSTGRES` (exit 2). PostgreSQL 16 was absent from the required system path. Ubuntu 24.04 with systemd, the dedicated system account and 10 GiB of free space were also unavailable. There is no formal Ubuntu `PASS`.
+On 2 January 2027 the [unmodified v0.9.0 tag](https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887561824) passed the formal smoke test from 03:53:11 to 03:53:57 UTC. A dedicated unprivileged user ran the unchanged review script in an isolated systemd unit on Ubuntu 24.04.5 LTS with Node 24.22.3 and PostgreSQL 16.16. The unit exited with code 0. The status file confirmed the revision, `smoke` mode and `PASS`. All ten checksums matched. Both verifiers ran again against the original build.
 
-We ran the individual checks separately using the unchanged v0.9.0 test scripts. The environment used Debian 13, Node 24.24.0, npm 11.21.3 and locally extracted PostgreSQL 16.16. The unprivileged process used loopback only, a clean environment, `NoNewPrivileges` and three empty test clusters. Preparation used `npm ci --ignore-scripts --no-audit --no-fund` and the local compilation steps in the Ubuntu assignment.
+A [separate run of the proposed correction](https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887562218) at commit `b34ef515d73d` passed the same checks on another host. The [results and checksums for both runs](results/ubuntu-smoke-2027-01-02.json) are recorded separately by commit. The Ubuntu smoke test excludes the npm audit and the Enterprise browser regression from part B.
+
+The earlier local attempt on Debian 13 returned `HOLD POSTGRES` (exit 2). Its separate component checks using locally extracted PostgreSQL 16.16 remain in the original record. The table below summarizes the v0.9.0 Ubuntu run.
 
 | Measurement | Observation |
 |---|---|
@@ -65,9 +67,9 @@ We ran the individual checks separately using the unchanged v0.9.0 test scripts.
 | Company accounts | 50 accounts across five groups, 170 requests, seven expected denials and one restart. |
 | Documents, roles and Personal | Three short tracks of three cycles each. A total of 144 requests, 48 denials and three restarts. No minimum shared interval required or demonstrated. |
 | Recovery | Verified 20,019 rows across 22 tables, four sequences and four actions in a second cluster on the same host. Two blocked starts, no automatic resend. One row created after the snapshot was missing as expected. |
-| Verification | Semantic storage, `verify-readiness.mjs` in `smoke` mode and `soak-review.mjs` with a zero minimum duration passed. All ten local SHA-256 checksums matched. |
+| Verification | Semantic storage, `verify-readiness.mjs` in `smoke` mode and `soak-review.mjs` with a zero minimum duration passed. All ten SHA-256 checksums matched. |
 
-### B · Security and recovery
+### B · Local security and recovery checks
 
 | Check | Observation |
 |---|---|
@@ -77,9 +79,11 @@ We ran the individual checks separately using the unchanged v0.9.0 test scripts.
 | Recovery | `fresh-recovery.sh` removed the source cluster before restoration. Personal checked 69 tables and detected both a wrong digest and a truncated history. Enterprise verified the 20,019 rows in the new cluster. |
 | Other checks | Delivery and order time zones, SMS interruption, order restart, MCP permissions, local SSH transport, host policies and the cross-instance emergency stop passed. |
 
-**Repeated checks.** The original browser executable was missing. The approval demo and SSO test passed with Chromium 153. During the Enterprise regression the service was unreachable once after the fixed 1.6-second restart wait. An unchanged run on a clean database with no parallel tests passed. The cause remains open.
+**Repeated checks.** The original browser executable was missing. The approval demo and SSO test passed with Chromium 153. During the Enterprise regression the service was unreachable once after the fixed 1.6-second restart wait. An unchanged run on a clean database with no parallel tests passed. The original test used a fixed delay. Actual startup time on the failed attempt was not measured.
 
 **Dependencies.** The strict npm check failed. The complete graph contained three high and three moderate package findings. The runtime graph had one high finding, already included in the six. The separate browser service returned none. This snapshot does not establish exploitability. Separately, `npm ls --all` reported eight previously documented peer dependency issues. Local compatibility checks passed. Assess and retest the findings before approval.
+
+**Follow-up outside the tag.** [Draft #326](https://github.com/issahareb/Lukas_autonom/pull/326) requires the package versions already resolved on `main` as minimum versions. The strict npm audit and separate browser service audit returned zero findings there. The restart test waits for the old process to exit and for a valid readiness response. The local PostgreSQL and Chromium regression passed. The original tag remains unchanged.
 
 **Outstanding checks** include the 24-hour and 30-day runs, the Docker boundary on a dedicated test host, production recovery and independent security assessment. This repetition measured neither code coverage nor mutation score.
 

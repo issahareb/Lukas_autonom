@@ -19,6 +19,6 @@
 
 **2 January 2027 edition** for [v0.9.0 · `f7daea40697ecd02d0e4272cc83f7d9dca680018`](https://github.com/issahareb/Lukas_autonom/tree/f7daea40697ecd02d0e4272cc83f7d9dca680018). Only self-hosted Personal and Enterprise installations are in scope. The iPhone app, L.U.K.A.S. Cloud and subsequent changes are excluded.
 
-The [2 January internal checks](START.md#internal-checks-on-2-january-2027) distinguish the local tests from the requirements of a complete Ubuntu run. The feedback check measures only which notes reach the model context. These are project results. No assessment or certification by Fraunhofer FIT is claimed.
+The [2 January internal checks](START.md#internal-checks-on-2-january-2027) include the successful [Ubuntu smoke test](results/ubuntu-smoke-2027-01-02.json). The npm findings for the tag and the follow-up on the proposed fix are recorded separately. The feedback check measures only which notes reach the model context. These are project results. No assessment or certification by Fraunhofer FIT is claimed.
 
 Use the [sample files from this edition](material/en) for the tasks. The previous [review-rc.1 kit](https://github.com/issahareb/Lukas_autonom/releases/tag/review-rc.1) and its checksums cover an older revision.

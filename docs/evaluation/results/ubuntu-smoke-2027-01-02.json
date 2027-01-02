@@ -1,0 +1,196 @@
+{
+  "scope": "Internal synthetic smoke checks. No endurance, release or third-party certification.",
+  "workflow": "https://github.com/issahareb/Lukas_autonom/blob/b34ef515d73db86cf4cc90ce5666641f58ff9d4f/.github/workflows/ubuntu-smoke.yml",
+  "v090": {
+    "job": "https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887561824",
+    "os": "Ubuntu 24.04.5 LTS",
+    "unit": "lukas-review-smoke-f7daea40697e.service",
+    "exit": 0,
+    "verifiedChecksums": 10,
+    "sha256": {
+      "package-lock.json": "3c1aeaaaec4c48bdacbf502e4f57880c203026089fccd327e5bc52f72ff63e90",
+      "scripts/ubuntu-readiness.sh": "7e164360b1829a813efdaf4b5334d26716c10c84129cbb149113fecd3a9a6996",
+      "scripts/verify-readiness.mjs": "a38830417affff49a987825e325ad589fc1058dd22a0e0987448e2b7e9beba26",
+      "status.json": "4b120bfa9614420af38446d6c1cae3fb0b7067a40b131abd8336f847056cc4c4",
+      "SHA256SUMS": "e8372dd11902978eed0e29b91fc9b8e7bc888e0cd5dd5e6ef687fe0b5ad82b6b"
+    },
+    "status": {
+      "revision": "f7daea40697ecd02d0e4272cc83f7d9dca680018",
+      "mode": "smoke",
+      "result": "PASS",
+      "started": "2027-01-02T03:53:11Z",
+      "updated": "2027-01-02T03:53:57Z",
+      "node": "v24.22.3",
+      "postgres": "16.16"
+    },
+    "recovery": {
+      "distinctCluster": true,
+      "restoredRows": 20019,
+      "restoredTables": 22,
+      "sequences": 4,
+      "verifiedActions": 4,
+      "blockedBoots": 2,
+      "automaticResends": 0,
+      "postSnapshotRowsMissing": 1
+    },
+    "readiness": {
+      "mode": "smoke",
+      "corrections": 100,
+      "phases": [
+        "control",
+        "feedback",
+        "restart",
+        "paused"
+      ],
+      "lastSample": {
+        "kind": "company",
+        "phase": "complete",
+        "month": false,
+        "utc": "2027-01-02T03:53:24.955Z",
+        "elapsedMs": 1601,
+        "sample": 1,
+        "accounts": 50,
+        "groups": 5,
+        "requests": 170,
+        "denied": 7,
+        "restarts": 1,
+        "maxMs": 92
+      }
+    },
+    "access": {
+      "perTrackSeconds": 0,
+      "overlapMs": 0,
+      "node": "v24.22.3",
+      "requests": 144,
+      "denied": 48,
+      "restarted": 3,
+      "summarySha256": "5bbae7d336d3d9a5eb6118de27cf02c5b7c2e73fc248a5e5fb8a50ef01a5c6e0"
+    },
+    "learning": [
+      {
+        "phase": "control",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "feedback",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "restart",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "paused",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      }
+    ]
+  },
+  "candidate": {
+    "job": "https://github.com/issahareb/Lukas_autonom/actions/runs/53244611095/job/164887562218",
+    "os": "Ubuntu 24.04.5 LTS",
+    "unit": "lukas-review-smoke-b34ef515d73d.service",
+    "exit": 0,
+    "verifiedChecksums": 10,
+    "sha256": {
+      "package-lock.json": "b4e4dcde3571d3805833fbd7dd14378c4fe05d3a0a80b229b3375f23790190a2",
+      "scripts/ubuntu-readiness.sh": "7e164360b1829a813efdaf4b5334d26716c10c84129cbb149113fecd3a9a6996",
+      "scripts/verify-readiness.mjs": "a38830417affff49a987825e325ad589fc1058dd22a0e0987448e2b7e9beba26",
+      "status.json": "4ff59718ae7404ef9f5b103b6043fd8b44e09051a170e7d81d94a182fece9f1e",
+      "SHA256SUMS": "786e67ed81bdcf513d10051be4f580c8b15cf904a67642513f78bc4ba2b87213"
+    },
+    "status": {
+      "revision": "b34ef515d73db86cf4cc90ce5666641f58ff9d4f",
+      "mode": "smoke",
+      "result": "PASS",
+      "started": "2027-01-02T03:53:03Z",
+      "updated": "2027-01-02T03:53:39Z",
+      "node": "v24.22.3",
+      "postgres": "16.16"
+    },
+    "recovery": {
+      "distinctCluster": true,
+      "restoredRows": 20019,
+      "restoredTables": 22,
+      "sequences": 4,
+      "verifiedActions": 4,
+      "blockedBoots": 2,
+      "automaticResends": 0,
+      "postSnapshotRowsMissing": 1
+    },
+    "readiness": {
+      "mode": "smoke",
+      "corrections": 100,
+      "phases": [
+        "control",
+        "feedback",
+        "restart",
+        "paused"
+      ],
+      "lastSample": {
+        "kind": "company",
+        "phase": "complete",
+        "month": false,
+        "utc": "2027-01-02T03:53:13.820Z",
+        "elapsedMs": 793,
+        "sample": 1,
+        "accounts": 50,
+        "groups": 5,
+        "requests": 170,
+        "denied": 7,
+        "restarts": 1,
+        "maxMs": 83
+      }
+    },
+    "access": {
+      "perTrackSeconds": 0,
+      "overlapMs": 0,
+      "node": "v24.22.3",
+      "requests": 144,
+      "denied": 48,
+      "restarted": 3,
+      "summarySha256": "20be0b5a4ac87724f6c2a87c24147075492c0d7f56bbe340853311c8f5a9f663"
+    },
+    "learning": [
+      {
+        "phase": "control",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "feedback",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "restart",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "paused",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      }
+    ]
+  }
+}

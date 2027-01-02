@@ -19,6 +19,6 @@
 
 **Ausgabe vom 2. Januar 2027** für [v0.9.0 · `f7daea40697ecd02d0e4272cc83f7d9dca680018`](https://github.com/issahareb/Lukas_autonom/tree/f7daea40697ecd02d0e4272cc83f7d9dca680018). Gegenstand sind ausschließlich selbst gehostete Installationen von Personal und Enterprise. Die iPhone-App, L.U.K.A.S. Cloud und spätere Änderungen sind ausgeschlossen.
 
-Die [Eigenprüfung vom 2. Januar](START.de.md#eigenprüfung-am-2-januar-2027) trennt die lokal wiederholten Tests von den Voraussetzungen für einen vollständigen Ubuntu-Lauf. Die Korrekturprüfung misst nur die Auswahl der Hinweise im Modellkontext. Die Messwerte stammen vom Projektteam. Eine Bewertung, Bestätigung oder Zertifizierung durch Fraunhofer FIT liegt uns nicht vor.
+Die [Eigenprüfung vom 2. Januar](START.de.md#eigenprüfung-am-2-januar-2027) belegt den bestandenen [Ubuntu-Kurztest](results/ubuntu-smoke-2027-01-02.json). Die npm-Befunde des Tags und die gesonderte Nachprüfung des Korrekturentwurfs sind getrennt ausgewiesen. Die Korrekturprüfung misst nur die Auswahl der Hinweise im Modellkontext. Die Messwerte stammen vom Projektteam. Eine Bewertung, Bestätigung oder Zertifizierung durch Fraunhofer FIT liegt uns nicht vor.
 
 Verwendet für die Aufgaben die [Beispieldateien dieser Ausgabe](material/de). Das frühere [Prüfkit zu review-rc.1](https://github.com/issahareb/Lukas_autonom/releases/tag/review-rc.1) und seine Prüfsummen gehören zu einem älteren Stand.
