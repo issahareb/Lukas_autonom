@@ -558,6 +558,12 @@ public final class ChatModel {
         if let rows = try? await service.approvals(conversation: id), conversationId == id { approvals = rows }
     }
 
+    public func refreshActionReviews() async {
+        guard let id = conversationId, let rows = try? await service.actionReviews(in: id),
+              id == conversationId else { return }
+        takeReviews(rows)
+    }
+
     private func takeReviews(_ rows: [ActionReview]) {
         actionReviews = rows.filter { $0.conversation == conversationId && !settledReviews.contains($0.id) }
     }

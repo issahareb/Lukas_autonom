@@ -353,6 +353,25 @@ public final class HTTPLukas: LukasService {
     }
 
     // MARK: Decisions
+    public func openExecutions() async throws -> [OpenExecution] {
+        try await get("/lukas/aktionen/offen")
+    }
+
+    public func observe(_ action: OpenExecution, as outcome: ReviewOutcome) async throws {
+        guard action.id.range(of: #"^(personal|chat|project|news):[a-fA-F0-9-]{1,36}$"#, options: .regularExpression) != nil else {
+            throw LukasError.notLukas
+        }
+        struct Confirmation: Decodable { let id: String; let outcome: ReviewOutcome }
+        var body: [String: Any] = ["revision": action.revision, "tool": action.tool, "outcome": outcome.rawValue]
+        if action.tool == "send_sms" {
+            if let sms = action.smsId { body["reviewedSmsId"] = sms }
+            else { body["reviewedSmsId"] = NSNull() }
+        }
+        let data = try await call("POST", "/lukas/aktionen/offen/\(action.id)", body: body)
+        let saved = try decoded(Confirmation.self, data)
+        guard saved.id == action.id, saved.outcome == outcome else { throw LukasError.notLukas }
+    }
+
 
     public func actionReviews(in conversation: Int) async throws -> [ActionReview] {
         guard conversation > 0 else { return [] }

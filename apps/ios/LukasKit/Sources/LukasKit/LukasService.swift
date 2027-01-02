@@ -11,6 +11,16 @@ public struct ActionReview: Decodable, Identifiable, Equatable, Sendable {
     public let smsId: Int?
 }
 
+public struct OpenExecution: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let tool: String
+    public let revision: String
+    public let level: String
+    public let reference: String?
+    public let smsId: Int?
+    public let createdAt: Date
+}
+
 public enum ReviewOutcome: String, Codable, Sendable { case done, absent }
 
 /// Everything the app asks of Lukas. The real server and the demo both answer it,
@@ -49,6 +59,8 @@ public protocol LukasService: AnyObject, Sendable {
     func frontierCard(in conversation: Int) async throws -> FrontierCard?
     func decideFrontier(_ card: FrontierCard, in conversation: Int, allow: Bool, model: String?, language: String) async throws -> FrontierCard?
 
+    func openExecutions() async throws -> [OpenExecution]
+    func observe(_ action: OpenExecution, as outcome: ReviewOutcome) async throws
     func actionReviews(in conversation: Int) async throws -> [ActionReview]
     func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws
     func approvals(conversation: Int?) async throws -> [Approval]
@@ -99,6 +111,8 @@ public protocol LukasService: AnyObject, Sendable {
 }
 
 extension LukasService {
+    public func openExecutions() async throws -> [OpenExecution] { [] }
+    public func observe(_ action: OpenExecution, as outcome: ReviewOutcome) async throws { throw LukasError.notLukas }
     public func actionReviews(in conversation: Int) async throws -> [ActionReview] { [] }
     public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws { throw LukasError.notLukas }
     public func wear(accent hex: UInt32) async throws {}

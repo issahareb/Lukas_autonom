@@ -16,7 +16,7 @@ import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilit
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
 import { compactChat, contextNote, repeated, stepMark, type Progress } from "@workspace/lukas-core/agent/chat-checkpoint";
-import { beginChat, claimChat, confirmedStep, checkpoint, finishChat, key as chatKey, type Claim, type Ticket } from "./chat-recovery";
+import { beginChat, claimChat, confirmedStep, waitingForProject, checkpoint, finishChat, key as chatKey, type Claim, type Ticket } from "./chat-recovery";
 import { decision, projectPrompt } from "./project-agent";
 import { chain, checkFirst, observeRoute, rankModels, reasoning, standard } from "./dynamic-routing";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
@@ -27,7 +27,8 @@ import type pg from "pg";
 import { formAddress, formTool, FormTurn } from "./forms";
 import { enabled } from "./modules";
 import { requestsFormFill } from "@workspace/lukas-core/model/task-demand";
-import { ActionBook } from "./action-book";
+import { evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
+import { ActionBook,activeExecution } from "./action-book";
 import { onlyTextModel } from "@workspace/lukas-core/model/media";
 import { ModelActivity } from "@workspace/lukas-core/model/model-activity";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
@@ -203,6 +204,7 @@ export class Chats {
     if(this.turns.has(conversation))return;
     await this.pool.query(`DELETE FROM cards WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM active_chats
       WHERE account_id=$1 AND conversation_id=$2 AND holder=$3)`,chatKey(ticket));
+    if(await waitingForProject(this.pool,row))return;
     if(row.pending && await confirmedStep(this.pool,row)){
       row.progress.push(stepMark(row.pending,"","Action receipt confirmed. Check current status before any further changes.",true));
       await checkpoint(this.pool,ticket,null,row.progress);
@@ -341,7 +343,14 @@ export class Chats {
     const { language, account } = question, { signal } = turn.controller, { plan, saving } = state, { own } = turn, free = plan.name === "free" && !own, say = texts(language);
     const history = await this.history(account, question.conversation, saving ? 6_000 : job ? 12_000 : free ? 24_000 : 80_000);
     // The question of a job is only kept together with its answer.
-    if (job) history.messages.push({ role: "user", content: text });
+    if (job) {
+      history.messages.push({ role: "user", content: text });
+      if(job.tries>1){
+        const {rows:[done]}=await this.pool.query("SELECT count(*)::int AS n FROM chat_actions WHERE account_id=$1 AND task_key=$2 AND state='done'",
+          [account,evidenceHash(["job",account,job.run])]);
+        if(done.n)history.messages.push({role:"assistant",content:"Recovered "+done.n+" committed memory writes. Read memory before planning any additional writes."});
+      }
+    }
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
@@ -532,7 +541,7 @@ export class Chats {
             tools.externalSkillData();
             await dispatch();
             const r=await projectService.projectRun({pool:this.pool,config:this.config,machines:desk.computers,web:this.web,account},
-              {...args,project:project.name,requestID:randomUUID()},cancel,{direct:false,live:active});
+              {...args,project:project.name,requestID:activeExecution.getStore()!.action},cancel,{direct:false,live:active});
             // A confirmed non-zero exit is a completed invocation. Keep the
             // receipt and report the failed command separately to the model.
             return {ok:r.code!==null&&!r.lost&&!r.timedOut,micros:r.micros,text:JSON.stringify({
@@ -542,6 +551,10 @@ export class Chats {
         });
         if(attempt.ok && JSON.parse(attempt.text).code!==0) return {...attempt,ok:false};
         return attempt;
+      }
+      if(job && name==="save_memory"){
+        const { saveJobMemory }=await import("./job-evidence");
+        return saveJobMemory(this.pool,job,args,signal,db=>tools.run(name,args,signal,undefined,db));
       }
       if (job || !["plan_job","delete_job","save_memory","forget_memory",
           "computer_install","computer_run","computer_write","computer_download"].includes(name)) {
@@ -569,7 +582,7 @@ export class Chats {
           if (!await decideOnce("chat-action",detail,name+":"+id)) return {ok:false,text:"Deletion not approved. Do not retry."};
         }
         return tools.run(name,args,signal,dispatch);
-      });
+      },args,identity);
     };
     let thought = "", draft = "", content = "", stopped = false;
     const recent:Progress[]=turn.restore?.progress??[];

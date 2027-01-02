@@ -5,6 +5,9 @@
 // the operator must check the outcome before another attempt. The approval
 // still covers the full input, including a recipient's display name.
 import { APPROVAL_REVISION } from "./approval-revision";
+import { execution, executions } from "./execution";
+import { observed,evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
+import type { ConnectorReview } from "./mcp-contract";
 import { randomUUID } from "node:crypto";
 import { db, pool, actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -25,6 +28,7 @@ const WITH_EXTERNAL_EFFECT = new Set([
   "telefon_hinweis",
   "browser_do",
   "execute_on_host",
+  "cloud_computer",
   "mcp_call",
 ]);
 export function needsActionLedger(tool: string): boolean {
@@ -110,7 +114,7 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
   return result.rows[0] ?? null;
 }
 
-function sqlStore(lease: ActionLease, order?: Purchase, priorMailKey?: string): ActionStore {
+function sqlStore(lease: ActionLease, binding:ReturnType<typeof execution>, order?: Purchase, priorMailKey?: string): ActionStore {
   return {
     async findUnresolved(tool, fp) {
       return db
@@ -148,12 +152,13 @@ function sqlStore(lease: ActionLease, order?: Purchase, priorMailKey?: string): 
           }
         }
         const result = await client.query<{ id: number }>(
-          `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess, dispatch_phase)
-         SELECT $1,$2,'reserviert',$3,$4,'reserved'
+          `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess, dispatch_phase,
+           execution_id,attempt_nonce,effect_key,target_digest,input_digest,callback_id)
+         SELECT $1,$2,'reserviert',$3,$4,'reserved',$6,$7,$8,$9,$10,$11
          WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=ANY($5::text[])
                            AND status IN ('reserviert','unklar'))
-         RETURNING id`,
-          [tool, fp, conversation ?? null, lease.owner, keys],
+         ON CONFLICT DO NOTHING RETURNING id`,
+          [tool, fp, conversation ?? null, lease.owner, keys,binding.action,binding.attempt,binding.effect,binding.target,binding.input,binding.callback??null],
         );
         if (intent && result.rows[0]) {
           await client.query("INSERT INTO lukas_action_attempts(intent_id,action_id,ordinal) VALUES($1,$2,$3)", [
@@ -176,18 +181,15 @@ function sqlStore(lease: ActionLease, order?: Purchase, priorMailKey?: string): 
       }
     },
     async complete(id, status, resultValue) {
-      const updated = await db
-        .update(actionsTable)
-        .set({ status, ergebnis: resultValue.slice(0, 2000), updatedAt: new Date() })
-        .where(
-          and(
-            eq(actionsTable.id, id),
-            eq(actionsTable.prozess, lease.owner),
-            eq(actionsTable.status, "reserviert"),
-          ),
-        )
-        .returning({ id: actionsTable.id });
-      if (updated.length !== 1) throw Error("Action no longer owned by this session");
+      const {action,attempt,tool,target,input,level,reference,actual}=binding;
+      const receipt=observed({action,attempt,tool,target,input},level??(status==="erfolgreich"?"tool_returned":status),
+        {resultValue,actual},reference);
+      const checkpoint={...receipt,checkpoint:evidenceHash([action,attempt,input,target,status,resultValue.slice(0,2000),receipt.seal])};
+      const updated=await pool.query(`UPDATE lukas_aktionen SET status=$1,ergebnis=$2,updated_at=now(),evidence=$3
+        WHERE id=$4 AND prozess=$5 AND status='reserviert' AND execution_id=$6
+        AND attempt_nonce=$7 AND target_digest=$8 AND input_digest=$9`,
+        [status,resultValue.slice(0,2000),checkpoint,id,lease.owner,action,attempt,target,input]);
+      if (updated.rowCount !== 1) throw Error("Action no longer owned by this session");
     },
   };
 }
@@ -202,12 +204,14 @@ export async function withActionLedger(
   storage?: ActionStore | Book,
   approval?: PurchaseAuthorization,
   step?: StepBinding,
+  context?: {connector?:ConnectorReview;callback?:string},
 ): Promise<string> {
   const effect = purchaseEffect(tool, input);
   const ledgerTool = effect ? "mcp_call" : tool;
   const mail = tool === "email_send" ? emailReservation(input.to, input.subject, input.body) : undefined;
   const fingerprint = mail?.key ?? effect?.key ?? actionFingerprint(tool, input);
-  const prior = step?.previous(ledgerTool, fingerprint) ??
+  const binding=execution(tool,input,fingerprint,context);
+  const prior = step?.previous("effect",binding.effect) ?? step?.previous(ledgerTool, fingerprint) ??
     (mail?.legacy ? step?.previous(ledgerTool, mail.legacy) : undefined);
   if (prior) return JSON.stringify({
     status: prior === "completed" ? "blocked" : "uncertain",
@@ -217,18 +221,18 @@ export async function withActionLedger(
   const invoke = async (target: ActionStore, lease?: ActionLease) => {
     const guarded = async (actionId: number) => {
       if (lease) {
-        await step?.link({ id: actionId, tool: ledgerTool, fingerprint, conversation: conversation ?? null });
+        await step?.link({ id: actionId, execution:binding.action,effect:binding.effect, tool: ledgerTool, fingerprint, conversation: conversation ?? null });
         lease.assertLive();
         const marked = await pool.query(
           `UPDATE lukas_aktionen SET dispatch_phase='handed_off', updated_at=now()
            WHERE id=$1 AND prozess=$2 AND status='reserviert' AND dispatch_phase='reserved'
-             AND werkzeug=$3 AND fingerabdruck=$4`,
-          [actionId, lease.owner, ledgerTool, fingerprint],
+             AND werkzeug=$3 AND fingerabdruck=$4 AND execution_id=$5 AND attempt_nonce=$6`,
+          [actionId, lease.owner, ledgerTool, fingerprint,binding.action,binding.attempt],
         );
         if (marked.rowCount !== 1) throw Error("Dispatch reservation changed before handoff");
       }
       lease?.assertLive();
-      return work({ actionId, owner: lease?.owner ?? "", assertLive: () => lease?.assertLive() });
+      return executions.run(binding,()=>work({ actionId, owner: lease?.owner ?? "", assertLive: () => lease?.assertLive() }));
     };
     if (tool !== "email_send") return withCoreLedger(tool, input, conversation, guarded, target, { log: logger });
     const key = fingerprint;
@@ -247,13 +251,51 @@ export async function withActionLedger(
   };
   if (storage === undefined) {
     const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
-    return leases.run((lease) => invoke(sqlStore(lease, order, mail?.legacy), lease));
+    return leases.run((lease) => invoke(sqlStore(lease, binding, order, mail?.legacy), lease));
   }
   return invoke(bindActionStore(storage));
 }
 
+// Never contact a provider or acquire dispatch authority here. Only native,
+// durable observations from the very same handoff can settle an orphan.
+async function reconcileAcknowledgements(){
+  const {rows}=await pool.query(`SELECT a.id,a.prozess,a.execution_id AS action,a.attempt_nonce AS attempt,
+    a.target_digest AS target,a.input_digest AS input,a.werkzeug AS tool,a.status,
+    p.nummer,p.provider_sid,p.kontext_id,d.envelope_proof AS mail,a.callback_id
+    FROM lukas_aktionen a
+    LEFT JOIN lukas_telefon_anrufe p ON p.execution_id=a.execution_id AND p.richtung='ausgehend'
+    LEFT JOIN lukas_versand d ON d.action_id=a.id AND d.fingerabdruck=a.fingerabdruck AND d.art='email'
+    WHERE a.dispatch_phase='handed_off' AND a.execution_id IS NOT NULL AND
+    ((a.status IN ('reserviert','unklar') AND ((a.werkzeug='ruf_an' AND p.provider_sid IS NOT NULL)
+       OR (a.werkzeug='email_send' AND d.envelope_proof->>'level'='smtp_accepted')))
+     OR (a.status='erfolgreich' AND p.provider_sid IS NOT NULL AND EXISTS
+        (SELECT FROM lukas_rueckrufe c WHERE c.id=a.callback_id AND c.status IN ('startet','unklar'))))`);
+  for(const r of rows){
+    const {action,attempt,target,input,tool}=r;
+    const dial=tool==="ruf_an";
+    if(dial && (!r.provider_sid || !r.kontext_id || evidenceHash("+"+r.nummer)!==target))continue;
+    if(!dial && (!r.mail?.accepted?.length || r.mail.rejected?.length!==0))continue;
+    const level=dial?"dial_accepted":"smtp_accepted";
+    const receipt=observed({action,attempt,target,input,tool},level,dial?r.kontext_id:r.mail,r.provider_sid??r.mail?.id);
+    await pool.query(`WITH fixed AS (
+      UPDATE lukas_aktionen SET status='erfolgreich',evidence=$4,updated_at=now(),ergebnis=$5
+      WHERE execution_id=$1 AND attempt_nonce=$2 AND prozess=$3 AND status IN ('reserviert','unklar')
+        AND dispatch_phase='handed_off' AND pg_try_advisory_xact_lock(hashtextextended(prozess,73))
+      RETURNING id,callback_id
+    ), mail AS (
+      UPDATE lukas_versand SET erledigt=true,ergebnis=$5 WHERE action_id IN (SELECT id FROM fixed)
+        AND art='email' AND NOT erledigt AND envelope_proof->>'level'='smtp_accepted'
+    ) UPDATE lukas_rueckrufe SET status='gestartet',anruf_id=$6,updated_at=now(),ergebnis=$5
+      WHERE id=$7 AND status IN ('startet','unklar') AND nummer=$8 AND
+      (EXISTS (SELECT FROM fixed WHERE callback_id=$7) OR EXISTS
+        (SELECT FROM lukas_aktionen WHERE execution_id=$1 AND status='erfolgreich' AND callback_id=$7))`,
+      [action,attempt,r.prozess,receipt,JSON.stringify({status:level,recovered:true}),r.kontext_id,r.callback_id,r.nummer]);
+  }
+}
+
 /** A rolling deploy may outlive the startup sweep. Mark and notify exactly once. */
 export async function markOrphanedActions(): Promise<number> {
+  await reconcileAcknowledgements();
   const r = await pool.query(
     `WITH abandoned AS (
       SELECT w.id, CASE
@@ -352,7 +394,16 @@ export async function chatReviews(conversation: number) {
   return result.rows;
 }
 
-type ChatReview = { conversation: number; tool: string; revision: string; outcome: "done" | "absent" };
+export async function openEvidence(){
+  return (await pool.query(`SELECT 'personal:'||a.id AS id,a.werkzeug AS tool,a.updated_at::text AS revision,
+    a.created_at AT TIME ZONE 'UTC' AS "createdAt",coalesce(a.evidence->>'level','unconfirmed') AS level,
+    coalesce(left(a.execution_id::text,12),a.id::text) AS reference,
+    (SELECT s.id FROM lukas_sms s WHERE a.werkzeug='send_sms' AND s.action_id=a.id AND s.richtung='raus'
+      ORDER BY s.id DESC LIMIT 1) AS "smsId" FROM lukas_aktionen a WHERE a.status='unklar'
+    ORDER BY a.created_at LIMIT 200`)).rows;
+}
+
+type ChatReview = { conversation: number|null; tool: string; revision: string; outcome: "done" | "absent" };
 
 /** Undefined is a normal non-SMS review. Null means the operator explicitly
  * checked a historical or interrupted SMS without a linked provider record. */
@@ -361,11 +412,11 @@ export async function reviewOutcome(id: number, reviewedSmsId?: number | null, c
     `WITH pending AS (
       SELECT a.id FROM lukas_aktionen a
       WHERE a.id=$1 AND a.status='unklar'
-        AND ($4::integer IS NULL OR (a.unterhaltung=$4 AND a.werkzeug=$5 AND a.updated_at::text=$6
-          AND EXISTS (SELECT 1 FROM lukas_conversations c WHERE c.id=a.unterhaltung)))
+        AND ($5::text IS NULL OR (a.werkzeug=$5 AND a.updated_at::text=$6 AND
+          ($4::integer IS NULL OR (a.unterhaltung=$4 AND EXISTS (SELECT 1 FROM lukas_conversations c WHERE c.id=a.unterhaltung)))))
       FOR UPDATE
     ), reviewed AS (
-      UPDATE lukas_aktionen a SET status='geklaert', updated_at=now(),
+      UPDATE lukas_aktionen a SET status='geklaert', observation=$7, updated_at=now(),
         ergebnis=CASE WHEN $7::text IS NULL THEN a.ergebnis
           ELSE jsonb_build_object('operatorReview',$7::text,'original',a.ergebnis)::text END
       FROM pending p
@@ -380,7 +431,7 @@ export async function reviewOutcome(id: number, reviewedSmsId?: number | null, c
     ), released AS (
       UPDATE lukas_versand d SET erledigt=true, ergebnis='reviewed', created_at=now()
       FROM reviewed a WHERE a.status='geklaert' AND a.werkzeug='email_send' AND d.art='email'
-      AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
+      AND d.fingerabdruck=a.fingerabdruck AND (d.action_id IS NULL OR d.action_id=a.id) AND NOT d.erledigt
     ) SELECT EXISTS (SELECT 1 FROM pending) AS matched,
       EXISTS (SELECT 1 FROM reviewed WHERE id=$1 AND status='geklaert') AS done`,
     [id, reviewedSmsId !== undefined, reviewedSmsId ?? null,

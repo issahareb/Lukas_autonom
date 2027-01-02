@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {finishProject,projectBinding} from "./project-evidence";
 import {windowSeconds} from "./project-session";
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
@@ -82,9 +83,13 @@ export async function control(pool:pg.Pool,account:string,b:Record<string,unknow
     if(action==="resumeTask" || action==="acceptTask"){
       const resumed=await pool.query(`UPDATE project_tasks t SET state='queued',worker=NULL,next_at=now(),claim_until=NULL,changed=now(),
         instruction=CASE WHEN $4 AND $3<>'' THEN t.instruction||chr(10)||$3 ELSE t.instruction END,
-        selection=p.selection,session_digest=$5,result='',last_id=NULL
+        selection=p.selection,session_digest=$5,result='',last_id=t.last_id
         FROM computer_projects p WHERE t.account_id=$1 AND t.id=$2 AND p.account_id=t.account_id
-        AND p.name=t.project AND p.selection IS NOT NULL AND (NOT $4 OR $3='' OR length(t.instruction)+length($3)<32000) AND (coalesce(t.pending->>'kind','') NOT IN ('install','download') OR (t.selection=p.selection AND t.session_digest=$5)) AND (($4 AND t.state IN ('blocked','budget')) OR
+        AND p.name=t.project AND p.selection IS NOT NULL
+         AND (t.last_id IS NULL OR (t.selection=p.selection AND EXISTS (SELECT FROM project_runs r
+           WHERE r.account_id=t.account_id AND r.task=t.id AND r.id=t.last_id AND
+             (r.phase IN ('done','failed') OR r.observation IS NOT NULL))))
+         AND (NOT $4 OR $3='' OR length(t.instruction)+length($3)<32000) AND (coalesce(t.pending->>'kind','') NOT IN ('install','download') OR (t.selection=p.selection AND t.session_digest=$5)) AND (($4 AND t.state IN ('blocked','budget')) OR
          (NOT $4 AND t.state='approval' AND t.result=$3 AND t.selection=p.selection))`,
         [account,id,value,action==="resumeTask",digest(session)]);
       if(!resumed.rowCount) invalid("Task or project changed");
@@ -113,7 +118,7 @@ export async function control(pool:pg.Pool,account:string,b:Record<string,unknow
 }
 
 export async function projectRun(ctx:Context, b:Record<string,unknown>, cancel:AbortController,
-  caller:{direct:true;session:string;token:string;live:()=>Promise<boolean>;accepted:()=>void}|{direct:false;live:()=>Promise<boolean>;turn?:string;task?:string;lane?:string;approved?:boolean;accepted?:()=>void}) {
+  caller:{direct:true;session:string;token:string;live:()=>Promise<boolean>;accepted:()=>void}|{direct:false;live:()=>Promise<boolean>;turn?:string;bridge?:{input:string;attempt:string};task?:string;lane?:string;approved?:boolean;accepted?:()=>void}) {
   const {pool,account,config,machines,web}=ctx;
   const {kind,requestID:id,project,source="",name="",sha=""}=b;
   if(!projectName(project)||!uuid(id)||typeof kind!=="string"||
@@ -199,12 +204,15 @@ export async function projectRun(ctx:Context, b:Record<string,unknown>, cancel:A
   } else if(kind==="changes" && origin) args.push(origin.commit);
   const ids=[account,id];
   const waiting=!!approval && !caller.direct && !caller.approved;
-  const inserted=await pool.query("INSERT INTO project_runs(account_id,id,project,kind,phase,proposal,turn_id,selection,owner_session,task,holder,lane) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING",
-    [...ids,project,kind,waiting?"waiting":"active",waiting?{detail:approval}:null,caller.direct?null:caller.turn??null,current?.selection??null,caller.direct?digest(caller.session):null,task??null,holder,lane??null]);
+  const binding=projectBinding(account,project,lane??null,current?.selection??null,task??null,{kind,name,source,sha});
+  const inserted=await pool.query("INSERT INTO project_runs(account_id,id,project,kind,phase,proposal,turn_id,selection,owner_session,task,holder,lane,input_digest,target_digest,effect_key,bridge_digest,bridge_nonce) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING",
+    [...ids,project,kind,waiting?"waiting":"active",waiting?{detail:approval}:null,caller.direct?null:caller.turn??null,current?.selection??null,caller.direct?digest(caller.session):null,task??null,holder,lane??null,binding.input,binding.target,binding.effect,caller.direct?null:caller.bridge?.input??null,caller.direct?null:caller.bridge?.attempt??null]);
   if(!inserted.rowCount) throw new WorkspaceError(409,"duplicate","Check the previous run");
   caller.accepted?.();
   const live=async()=>{
     if(cancel.signal.aborted || !await caller.live() || !await allowed(pool,config,account)) return false;
+    if(task && !(await pool.query(`SELECT FROM project_tasks WHERE account_id=$1 AND id=$2 AND last_id=$3
+      AND state='executing' AND selection=$4 AND claim_until>now()`,[account,task,id,current?.selection])).rowCount)return false;
     const active=await pool.query("SELECT 1 FROM project_runs r JOIN accounts a ON a.id=r.account_id WHERE r.account_id=$1 AND r.id=$2 AND r.holder=$3 AND phase IN ('waiting','authorized','active') AND a.stopped_at IS NULL AND a.guest_left IS NULL",[...ids,holder]);
     return !!active.rowCount && (await selection(pool,account))?.selection===current?.selection;
   };
@@ -277,14 +285,14 @@ export async function projectRun(ctx:Context, b:Record<string,unknown>, cancel:A
     phase=effect?"unknown":"failed";
     output=phase==="unknown"?"Check the computer and remote branch before resubmitting.":"Request expired or unavailable.";
     if(e instanceof WorkspaceError) {
-      if(e.reason!=="unknown") phase="failed";
+      if(e.reason!=="unknown" && code===null) phase="failed";
       output=e.message; throw e;
     }
     throw new WorkspaceError(503,"unknown",output);
   } finally {
     clearInterval(flush);clearInterval(heartbeat);
     if(cancel.signal.aborted && phase!=="done") output="Stopped. Verify partial effects before retrying.\n"+output;
-    await pool.query("UPDATE project_runs SET phase=$3,output=$4,code=$5,truncated=$6,input='',proposal=NULL,heartbeat=now() WHERE account_id=$1 AND id=$2 AND holder=$7",
-      [...ids,phase,output.replaceAll("\0","").slice(0,kind==="preview"?2000000:512*1024),code,truncated,holder]);
+    await finishProject(pool,account,id,holder,{phase,code,truncated,
+      output:output.replaceAll("\0","").slice(0,kind==="preview"?2000000:512*1024)});
   }
 }

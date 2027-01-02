@@ -84,3 +84,25 @@ node artifacts/api-server/bench/regression/crash-matrix.mjs
 ```
 
 The full matrix stops a child with SIGKILL at ten Personal and eleven Enterprise barriers under five recovery schedules. One additional Enterprise stop occurs after the handoff marker is written inside its transaction but before commit. A separate worker inspects a deliberately non-idempotent synthetic target and the persisted decisions. CI runs the 21-case concurrent subset with `--smoke`. These internal checks use no provider accounts.
+
+## Cloud and Personal execution journal
+
+Cloud stores chat and scheduled memory actions in `chat_actions`, computer operations in `project_runs` and newsletter handoffs in `news_sent`. Personal extends `lukas_aktionen` with execution and attempt identifiers, target and input digests, the effect key and an observation. Neither the model's call ID nor the wording of a progress message is a credential. The logical task and step refer to durable work. A separate, newly authorized operation gets a fresh execution and attempt. A model change does not clear an outstanding reservation.
+
+The record is owned by the account or the single Personal installation. Removing a Cloud conversation detaches the pointer and preserves the hold. Use the iOS action journal or authenticated `GET /api/lukas/aktionen/offen` for pending decisions. The resolution request must include the displayed revision, tool and one of `done` or `absent`. Leave undecided items open. Manual observations are distinct from provider evidence. Recording one never dispatches an operation or grants consent. Locked conversations stay private. Newsletter review is restricted to the operator.
+
+| Channel | Meaning of the evidence |
+| --- | --- |
+| Outbound call and callback | The provider accepted a specific call for the matching execution and destination. Connection, conversation and business outcome require separate evidence. |
+| Email and newsletter | SMTP acceptance concerns a particular submission. A partial response, a lost reply and confirmed rejection must not be counted as full acceptance. Legacy newsletter rows lack this distinction. |
+| Browser and MCP | A service envelope authenticates a browser response. A trace or connector return alone cannot establish that an external business operation succeeded. Keep ambiguous effects on hold. |
+| Computer | Match the account, selected workspace, project, operation and run. A recorded process exit describes the command. Neither an exit code nor terminal output proves a remote change succeeded. Reattach only to the same live terminal when possible. |
+| Autonomous work | Link each handoff to the durable step before dispatch. Restore matching receipts and wait for an active project. Scheduled Cloud memory writes and their receipts share the run lock and database transaction. |
+
+The journal hashes support matching and consistency within a trusted database. Browser and computer transport authentication uses the existing service secret. Protect database access and service credentials separately. Equivalent free-form scripts and arbitrarily rewritten requests cannot in general be identified as the same effect. There is no universal exactly-once guarantee.
+
+### Rollout and external reads
+
+Personal needs migration `0061_action_evidence` after `0060_active_chats`. Cloud needs the updated startup schema, including the account foreign key and nullable conversation pointer. Upgrade the browser service before enabling clients that require execution envelopes. Keep older ambiguous records on hold when a typed outcome is unavailable.
+
+Routine recovery uses stored acknowledgements. A pinned purchase contract may additionally opt into `LUKAS_AUTO_ORDER_EVIDENCE=true` on Personal. The default is off. This uses the first of the existing three status lookups after at least one minute, within the original 24-hour window. The other lookups remain manual. Enabling this may contact an external service. No recovery path may infer permission to resend from a missing acknowledgement.

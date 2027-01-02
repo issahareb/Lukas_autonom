@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPhoneMessages, libPhoneStatusMessages as localizedCopy } from "../locales/de";
+import { executions } from "./execution";
 import { randomUUID } from "node:crypto";
 import { db, phoneCalls, messages, conversations, type PhoneCall } from "@workspace/db";
 import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
@@ -41,7 +42,7 @@ export async function newTrackedCall(numberValue: string, trigger: string, conve
   recording?: Pick<PhoneCall, "aufnahmeZustimmung" | "aufnahmeQuelle" | "aufnahmeBestaetigtAm">,
   monitor?: Pick<PhoneCall, "mithoerenZustimmung" | "mithoerenQuelle" | "mithoerenBestaetigtAm">): Promise<string> {
   const contextId = randomUUID();
-  await db.insert(phoneCalls).values({ kontextId: contextId, nummer: numberValue, anlass: trigger, richtung: "ausgehend",
+  await db.insert(phoneCalls).values({ executionId:executions.getStore()?.action, kontextId: contextId, nummer: numberValue, anlass: trigger, richtung: "ausgehend",
     ergebnis: "gewaehlt", zielStatus: "queued", conversationId: conversationId && conversationId > 0 ? conversationId : null,
     ...recording, ...monitor, aufnahmeStatus: recording?.aufnahmeZustimmung ? "angefordert" : "aus" });
   return contextId;
@@ -52,6 +53,7 @@ export async function updateCall(contextId: string, patch: Partial<Pick<PhoneCal
   "providerSid" | "sipSid" | "zielStatus" | "sipStatus" | "liveBereit" | "dauer" | "detail" | "stufe">>): Promise<void> {
   await db.transaction(async tx => {
     const [old] = await tx.select().from(phoneCalls).where(eq(phoneCalls.kontextId, contextId)).for("update");
+    if (!old && executions.getStore() && patch.providerSid)throw Error("Lost phone reservation");
     if (!old) return; // Old calls and incoming sessions have no tracked row.
     const newValue = { ...old, ...patch,
       zielStatus: nextStatus(old.zielStatus, patch.zielStatus ?? ""),

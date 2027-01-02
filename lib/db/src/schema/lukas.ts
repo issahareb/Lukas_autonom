@@ -228,6 +228,7 @@ export const versandTable = pgTable(
     art: text("art").notNull(),
     fingerabdruck: text("fingerabdruck").notNull(),
     actionId: integer("action_id"),
+    envelopeProof: jsonb("envelope_proof"),
     /** What came out the first time - is returned on a repetition. */
     ergebnis: text("ergebnis").notNull().default(""),
     erledigt: boolean("erledigt").notNull().default(false),

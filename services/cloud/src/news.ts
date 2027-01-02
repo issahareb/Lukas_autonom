@@ -10,6 +10,7 @@
  * Asked is only when Lukas has already been useful, and at most twice. A no is a no: afterwards the
  * question only stands in the settings.
  */
+import { evidenceHash,observed } from "@workspace/lukas-core/agent/execution-evidence";
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import type { Config } from "./config";
@@ -132,32 +133,49 @@ export class News {
     return this.enabled && !!(await this.pool.query("UPDATE news_mails SET state='sending', next_at=now() WHERE id=$1 AND state='draft' AND tested", [id])).rowCount;
   }
 
-  /**
-   * One pass. Whoever is noted as reached never gets the same letter twice, also when the service
-   * goes down in the middle. If the mail service refuses, the rest waits for an hour.
-   */
   async tick(): Promise<number> {
     if (!this.enabled) return 0;
+    // A worker still before the handoff cannot pass its CAS after losing this claim.
+    await this.pool.query(`DELETE FROM news_sent WHERE stage='reserved' AND at<now()-interval '15 minutes'`);
+    await this.pool.query(`UPDATE news_sent SET stage='uncertain' WHERE stage='running' AND at<now()-interval '15 minutes'`);
     const { rows: [mail] } = await this.pool.query<NewsMail>(
       `UPDATE news_mails m SET next_at=now()+interval '2 minutes' WHERE id=(SELECT id FROM news_mails WHERE state='sending' AND next_at<=now() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${COLUMNS}`);
     if (!mail) return 0;
     let sent = 0;
     for (; sent < BATCH; sent++) {
-      const { rows: [next] } = await this.pool.query<{ reader: Consent }>(
-        `INSERT INTO news_sent(mail_id,account_id) SELECT $1, account_id FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id)
-         ORDER BY confirmed_at, account_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING (SELECT row_to_json(n) FROM news_consents n WHERE n.account_id=news_sent.account_id) AS reader`, [mail.id]);
+      const { rows: [next] } = await this.pool.query<{ reader: Consent; execution_id:string;nonce:string }>(
+        `INSERT INTO news_sent(mail_id,account_id,stage) SELECT $1, account_id,'reserved' FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id)
+         ORDER BY confirmed_at, account_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING execution_id,nonce,(SELECT row_to_json(n) FROM news_consents n WHERE n.account_id=news_sent.account_id) AS reader`, [mail.id]);
       if (!next) {
         // Nobody left, or another pass took the same reader at this moment. Then the letter is not finished yet.
-        await this.pool.query("UPDATE news_mails SET state='sent' WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id))", [mail.id]);
+        await this.pool.query(`UPDATE news_mails SET state='sent' WHERE id=$1 AND NOT EXISTS (SELECT FROM news_sent WHERE mail_id=$1 AND stage IN ('reserved','running'))
+          AND NOT EXISTS (SELECT 1 FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id))`, [mail.id]);
         return sent;
       }
-      try { await this.send!({ ...this.letter(mail, next.reader), key: `news/${mail.id}/${next.reader.account_id}` }); }
-      catch (error) {
-        // One wrong address must not hold up everybody behind it.
-        if (error instanceof Undeliverable) { await this.pool.query("UPDATE news_sent SET refused=true WHERE mail_id=$1 AND account_id=$2", [mail.id, next.reader.account_id]); continue; }
-        await this.pool.query("DELETE FROM news_sent WHERE mail_id=$1 AND account_id=$2", [mail.id, next.reader.account_id]);
-        await this.pool.query("UPDATE news_mails SET state='sending', next_at=now()+interval '1 hour' WHERE id=$1", [mail.id]);
-        throw error;
+      const letter=this.letter(mail,next.reader),action=next.execution_id,attempt=next.nonce;
+      const key=[mail.id,next.reader.account_id,action,attempt];
+      const binding={action,attempt,tool:"newsletter",input:evidenceHash(letter),
+        target:evidenceHash([next.reader.account_id,letter.to])};
+      const started=await this.pool.query(`UPDATE news_sent s SET stage='running',at=now(),evidence=$5
+        FROM news_consents c WHERE s.mail_id=$1 AND s.account_id=$2 AND s.execution_id=$3 AND s.nonce=$4
+        AND s.stage='reserved' AND c.account_id=s.account_id AND c.email=$6 AND c.state='on' AND c.off_token=$7`,
+        [...key,binding,letter.to,next.reader.off_token]);
+      if(!started.rowCount)continue;
+      let reference="",stage="uncertain";
+      try {
+        await this.send!({...letter,key:"news/"+mail.id+"/"+next.reader.account_id,
+          messageId:"<"+action+"@news.lukas.invalid>",receipt:id=>{reference=id;}});
+        if(reference)stage="accepted";
+      }catch(error){
+        if(error instanceof Undeliverable)stage="refused";
+      }
+      const saved=await this.pool.query(`UPDATE news_sent SET stage=$5,refused=($5='refused'),evidence=$6
+        WHERE mail_id=$1 AND account_id=$2 AND execution_id=$3 AND nonce=$4 AND stage='running'`,
+        [...key,stage,{...binding,...observed(binding,stage,stage,reference)}]);
+      if(stage==="uncertain" || !saved.rowCount){
+        // Keep the hold even when SMTP lost its final reply. Do not retry this address.
+        await this.pool.query("UPDATE news_mails SET next_at=now()+interval '1 hour' WHERE id=$1",[mail.id]);
+        return sent;
       }
     }
     await this.pool.query("UPDATE news_mails SET next_at=now() WHERE id=$1", [mail.id]);
@@ -171,7 +189,7 @@ export class News {
       headers: { "List-Unsubscribe": `<${off}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } };
   }
 }
-const COLUMNS = `m.id, m.subject, m.text, m.subject_en AS "subjectEn", m.text_en AS "textEn", m.state, m.tested, (SELECT count(*)::int FROM news_sent s WHERE s.mail_id=m.id AND NOT s.refused) AS reached, m.created_at AS "createdAt"`;
+const COLUMNS = `m.id, m.subject, m.text, m.subject_en AS "subjectEn", m.text_en AS "textEn", m.state, m.tested, (SELECT count(*)::int FROM news_sent s WHERE s.mail_id=m.id AND s.stage='accepted') AS reached, m.created_at AS "createdAt"`;
 
 /** The page behind a link. Opening it changes nothing: mail programs look at links before people do. */
 export function newsPage(way: "confirm" | "off", code: string, language: Language, done: boolean | undefined): string {

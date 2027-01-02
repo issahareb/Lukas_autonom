@@ -3,6 +3,8 @@
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type { Config } from "./config";
+import { activeExecution,recordNative } from "./action-book";
+import { unpack } from "@workspace/lukas-core/agent/execution-evidence";
 import type { ActionBook } from "./action-book";
 import type { ToolResult } from "./tools";
 import { SECRET } from "./memory-input";
@@ -36,6 +38,10 @@ export function formAddress(text:string) {
 
 // The preview only lives inside this answer. Nothing on the wire or in a
 // saved tool step can supply a replacement URL, session or submission body.
+function browserTicket(){
+  const active=activeExecution.getStore();
+  return active?{action:active.action,attempt:active.attempt}:undefined;
+}
 export class FormTurn {
   private snapshot?: {plan:Plan;revision:string};
   private preview?: {values:string[];detail:string};
@@ -47,8 +53,12 @@ export class FormTurn {
     private book:ActionBook, private decide:(kind:"form-fill"|"form-submit"|"form-live",detail:string,key:string)=>Promise<boolean>,
     private transport:typeof fetch = fetch) {}
 
-  private async read(response:Response):Promise<Result> {
-    const result=await response.json() as Result;
+  private async read(response:Response,route:string,input:unknown):Promise<Result> {
+    const active=activeExecution.getStore();
+    const raw=await response.json();
+    const result=active ? unpack<Result>(this.service.token,active,[route,input],raw) : raw as Result;
+    if(active)recordNative(result.receipt===true && result.ok && result.dispatched?"site_confirmation":
+      result.ok?"form_preview_or_entry":"unconfirmed",result);
     if (result.blocked==="verification") {
       this.closed=true;
       this.blocked=true;
@@ -58,13 +68,14 @@ export class FormTurn {
   }
 
   private async interactive(phase:string,values:string[]=[]):Promise<Result> {
+    const input={phase,key:this.session,url:this.url,revision:this.snapshot?.revision,values};
     const response=await this.transport(this.service.origin+"/cloud/v1/live",{
       method:"POST",headers:{authorization:"Bearer "+this.service.token,"content-type":"application/json"},
       redirect:"error",signal:phase==="close" ? AbortSignal.timeout(3000) : AbortSignal.any([this.signal,AbortSignal.timeout(60_000)]),
-      body:JSON.stringify({phase,key:this.session,url:this.url,revision:this.snapshot?.revision,values}),
+      body:JSON.stringify({...input,executionTicket:browserTicket()}),
     });
     if (!response.ok) throw Error("Interactive browser unavailable");
-    return this.read(response);
+    return this.read(response,"/cloud/v1/live",input);
   }
 
   async close() {
@@ -80,13 +91,14 @@ export class FormTurn {
   }
 
   private async request(phase:string,values:string[]=[]):Promise<Result> {
+    const input={phase,url:this.url,revision:this.snapshot?.revision,values};
     const response=await this.transport(this.service.origin+"/cloud/v1/form",{
       method:"POST",headers:{authorization:"Bearer "+this.service.token,"content-type":"application/json"},
       redirect:"error",signal:AbortSignal.any([this.signal,AbortSignal.timeout(55_000)]),
-      body:JSON.stringify({phase,url:this.url,revision:this.snapshot?.revision,values}),
+      body:JSON.stringify({...input,executionTicket:browserTicket()}),
     });
     if (!response.ok) throw Error("Form service unavailable");
-    return this.read(response);
+    return this.read(response,"/cloud/v1/form",input);
   }
 
   async run(args:Record<string,unknown>|undefined):Promise<ToolResult> {
@@ -141,7 +153,7 @@ export class FormTurn {
         return validated?.ok && validated.revision===current.revision
           ? {ok:true,text:"Preview validated, not submitted. Stop here for a fill-only request."}
           : {ok:false,noEffect:true,text:"Preview failed or form changed. Nothing submitted."};
-      });
+      },{revision:current.revision,values,live},current.plan.action);
       if (result.ok) this.preview={detail,values};
       else this.closed=true;
       return result;
@@ -161,6 +173,6 @@ export class FormTurn {
       if (result?.dispatched===true && result.ok===true && result.receipt===true)
         return {ok:true,text:"The site returned a submission confirmation."};
       return failure("Submission unconfirmed.");
-    });
+    },{revision:current.revision,values:preview.values,source:this.url},current.plan.action);
   }
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { recordNative } from "./action-book";
 import { createHash } from "node:crypto";
 import { type Recipe, type Remote, skillRecipe, unchanged, toolId, serverId } from "@workspace/lukas-core/agent/skill-mcp";
 import { readingTools } from "@workspace/lukas-core/plugin-apps";
@@ -135,6 +136,7 @@ export class SkillConnections {
           if (Object.keys(req.args).length) await dispatch?.();
           const result=await client.callTool({name:req.name,arguments:req.args},undefined,{signal,timeout:6000});
           if (result.isError || !Array.isArray(result.content)) throw Error("Unconfirmed MCP result");
+          recordNative("read_response",[recipe.url,req.name,current.definition,req.args,result.content]);
           return result.content.filter(t=>t.type==="text" && typeof t.text==="string").map(t=>t.text).join("\n");
         });
       } else {

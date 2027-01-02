@@ -9,6 +9,9 @@
  */
 import { mailboxRoutes, gmailReturn } from "./mailbox";
 import { hasPersonalHistory, historyPage } from "./personal-history";
+import { envelope,evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
+import { validExit } from "./project-evidence";
+import { actionCenter,observeAction } from "./action-center";
 import { chatReviews, reviewAction } from "./action-book";
 import { inTransaction } from "./db";
 import { capacity, vaultRoutes } from "./vault";
@@ -193,13 +196,22 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (req.body.action === "status") { const {standing}=await import("./plans");
       const state=await standing(pool,grant.account,config.grants);
       res.json({ state: await machine.status(grant.account), funded:!state.saving && state.left.strong>0 }); return; }
+    const attempt=req.get("x-lukas-attempt");
+    const id=req.body.action==="progress"?req.body.operation:req.body.operation?.requestID;
+    if(attempt!==undefined && (!/^[0-9a-f-]{36}$/i.test(attempt)||typeof id!=="string"))throw missing(req);
+    const frame=(result:unknown,input:string)=>attempt ? {result,proof:envelope(key!,{action:id,attempt},
+      [req.body.turn,req.body.conversation,input],result)}:result;
+    res.locals.frame=(value:unknown)=>frame(value,evidenceHash(req.body.operation));
     if (req.body.action==="progress") {
-      const row=(await pool.query("SELECT phase,code,output,truncated FROM project_runs WHERE account_id=$1 AND turn_id=$2 AND id=$3",
+      const row=(await pool.query("SELECT * FROM project_runs WHERE account_id=$1 AND turn_id=$2 AND id=$3",
         [grant.account,req.body.turn,req.body.operation])).rows[0];
-      if(!row) throw missing(req);
+      if(!row || (row.bridge_nonce??undefined)!==attempt) throw missing(req);
       if(["waiting","authorized","active","stopping"].includes(row.phase)) res.status(202).json({pending:true});
-      else res.json({output:row.output,code:row.phase==="done"?0:row.phase==="unknown"?null:row.code||1,
-        truncated:row.truncated,timedOut:row.code===124,lost:row.phase==="unknown"});
+      else {
+        const confirmed=validExit(row);
+        res.json(frame({output:confirmed?row.output:"Execution unconfirmed",code:confirmed?row.code:null,
+          truncated:row.truncated,timedOut:row.code===124,lost:!confirmed},row.bridge_digest));
+      }
       return;
     }
     Object.assign(req, { account: grant.account });
@@ -213,15 +225,16 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       try {
         const receipt=await projectRun({pool,config,machines:computers,web,account:who(req)},req.body.operation,cancel,{
           direct:false,live:active,turn:req.body.turn,
+          bridge:req.get("x-lukas-attempt")?{input:evidenceHash(req.body.operation),attempt:req.get("x-lukas-attempt")!}:undefined,
           accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({pending:true}); }
         });
-      if(!accepted && !res.destroyed)res.json(receipt);
+      if(!accepted && !res.destroyed)res.json(res.locals.frame(receipt));
       } catch(error) { if(!accepted) throw error; }
       return;
     }
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
-    res.json(await runInWorkspace(pool, config, computers, who(req), req.body.operation, cancel,
-      async () => await active() && await allowed(pool, config, who(req))));
+    res.json(res.locals.frame(await runInWorkspace(pool, config, computers, who(req), req.body.operation, cancel,
+      async () => await active() && await allowed(pool, config, who(req)))));
   });
 
   app.use("/api", async (req, _res, next) => {
@@ -621,6 +634,17 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     return found;
   };
   // Same operator-facing contract as Personal. A review can never grant a tool or enqueue work.
+  app.get("/api/lukas/aktionen/offen",async(req,res)=>{
+    if(!bearer(req))throw missing(req);
+    const account=who(req);
+    res.set("Cache-Control","no-store").json(await actionCenter(pool,account,await invites.isOwner(account)));
+  });
+  app.post("/api/lukas/aktionen/offen/:key",async(req,res)=>{
+    if(!bearer(req))throw missing(req);
+    const account=who(req);
+    if(!await observeAction(pool,account,await invites.isOwner(account),req.params.key,req.body))throw new Declined(409,"Refresh action history");
+    res.set("Cache-Control","no-store").json({id:req.params.key,outcome:req.body.outcome});
+  });
   const reviews = "/api/lukas/aktionen/chat/:conversation";
   app.get(reviews, async (req, res) => {
     const { id } = await conversationOf(req, req.params.conversation);

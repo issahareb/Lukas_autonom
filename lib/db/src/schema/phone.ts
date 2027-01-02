@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { boolean, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { uuid, boolean, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -64,6 +64,7 @@ export const telefonAnrufe = pgTable("lukas_telefon_anrufe", {
   /** Why Lukas called — only for outgoing calls. */
   anlass: text("anlass").notNull().default(""),
   detail: text("detail").notNull().default(""),
+  executionId: uuid("execution_id").unique(),
   kontextId: text("kontext_id").unique(),
   providerSid: text("provider_sid").unique(),
   sipSid: text("sip_sid"),

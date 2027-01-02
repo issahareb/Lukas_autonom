@@ -87,6 +87,13 @@ ALTER TABLE project_runs ADD COLUMN IF NOT EXISTS heartbeat timestamptz NOT NULL
   ADD COLUMN IF NOT EXISTS work_lease uuid, ADD COLUMN IF NOT EXISTS bill bigint,
   ADD COLUMN IF NOT EXISTS exhausted boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS units bigint NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS lane text;
+ALTER TABLE project_runs ADD COLUMN IF NOT EXISTS attempt_nonce uuid NOT NULL DEFAULT gen_random_uuid(),
+ ADD COLUMN IF NOT EXISTS input_digest text, ADD COLUMN IF NOT EXISTS target_digest text,
+ ADD COLUMN IF NOT EXISTS bridge_digest text, ADD COLUMN IF NOT EXISTS bridge_nonce uuid,
+ ADD COLUMN IF NOT EXISTS effect_key text, ADD COLUMN IF NOT EXISTS evidence jsonb,
+ ADD COLUMN IF NOT EXISTS observation text, ADD COLUMN IF NOT EXISTS dispatched boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX IF NOT EXISTS project_effect_hold ON project_runs(account_id,effect_key)
+ WHERE effect_key IS NOT NULL AND phase IN ('waiting','authorized','active','stopping','unknown') AND observation IS NULL;
 CREATE INDEX IF NOT EXISTS project_recover ON project_runs(heartbeat) WHERE phase='active';
 CREATE TABLE IF NOT EXISTS project_tasks (
   id uuid PRIMARY KEY,account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
@@ -288,6 +295,11 @@ CREATE TABLE IF NOT EXISTS news_mails (
 CREATE TABLE IF NOT EXISTS news_sent (
   mail_id int NOT NULL REFERENCES news_mails ON DELETE CASCADE, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   at timestamptz NOT NULL DEFAULT now(), refused boolean NOT NULL DEFAULT false, PRIMARY KEY (mail_id, account_id));
+ALTER TABLE news_sent ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'legacy',
+ ADD COLUMN IF NOT EXISTS execution_id uuid NOT NULL DEFAULT gen_random_uuid(),
+ ADD COLUMN IF NOT EXISTS nonce uuid NOT NULL DEFAULT gen_random_uuid(),
+ ADD COLUMN IF NOT EXISTS evidence jsonb, ADD COLUMN IF NOT EXISTS observation text;
+CREATE UNIQUE INDEX IF NOT EXISTS news_execution ON news_sent(execution_id);
 CREATE INDEX IF NOT EXISTS news_sent_account ON news_sent(account_id);
 CREATE TABLE IF NOT EXISTS computers (
   account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
@@ -358,7 +370,7 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
-  await db.query("DELETE FROM project_runs r WHERE heartbeat<now()-interval '30 days' AND phase IN ('failed','done','unknown') AND NOT EXISTS (SELECT FROM project_tasks t WHERE t.last_id=r.id AND t.state NOT IN ('done','stopped'))");
+  await db.query("DELETE FROM project_runs r WHERE heartbeat<now()-interval '30 days' AND (phase IN ('failed','done') OR phase='unknown' AND observation IS NOT NULL) AND NOT EXISTS (SELECT FROM project_tasks t WHERE t.last_id=r.id AND t.state NOT IN ('done','stopped'))");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "computer_delegations", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.
@@ -373,8 +385,9 @@ export async function sweep(db: Db): Promise<void> {
   await db.query(`DELETE FROM cards WHERE created_at<now()-interval '1 day' OR
     (card->>'grund' IN ('form-submit','form-fill','form-live','skill-transfer','chat-action','skill-install')
       AND created_at<now()-interval '5 minutes')`);
+  await (await import("./project-evidence")).reconcileProjects(db);
   await db.query(`UPDATE chat_actions SET state=CASE state WHEN 'waiting' THEN 'skipped' ELSE 'uncertain' END,
-    changed_at=now() WHERE state IN ('waiting','running') AND changed_at<now()-interval '15 minutes'`);
+    changed_at=now() WHERE state IN ('waiting','running') AND changed_at<now()-interval '15 minutes' AND NOT EXISTS(SELECT FROM project_runs r WHERE r.account_id=chat_actions.account_id AND r.id=chat_actions.execution_id AND r.phase IN ('active','waiting','authorized','stopping'))`);
   await db.query(`DELETE FROM chat_actions WHERE state IN ('skipped','done','reviewed')
     AND changed_at<now()-interval '90 days'`);
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.

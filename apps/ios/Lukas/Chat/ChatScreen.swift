@@ -19,6 +19,7 @@ enum BentoPalette {
 struct ChatScreen: View {
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
+    @State private var showsJournal = false
 
     var body: some View {
         NavigationStack {
@@ -31,6 +32,12 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
+                if !app.isDemo, !app.isSignedOut, app.service != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showsJournal = true } label: { Image(systemName: "list.bullet.clipboard") }
+                            .accessibilityLabel(t("Action journal", "Aktionsjournal"))
+                    }
+                }
                 if app.isDemo {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { app.isConnecting = true } label: {
@@ -49,6 +56,13 @@ struct ChatScreen: View {
                     }
                 }
 
+            }
+        }
+        .sheet(isPresented: $showsJournal, onDismiss: {
+            Task { await app.chat?.refreshActionReviews() }
+        }) {
+            if let service = app.service, !app.isLocked, !app.isSignedOut {
+                OpenExecutionsView(service: service).id(ObjectIdentifier(service))
             }
         }
         // An answer counts as read only while somebody can see it.
@@ -962,5 +976,72 @@ private struct ActionReviewCard: View {
                 Text(t("This releases the hold. Nothing runs now. A later repeat will be possible.",
                        "Du hebst die Sperre auf. Jetzt wird nichts ausgeführt. Eine spätere Wiederholung ist möglich."))
             }
+    }
+}
+
+private struct OpenExecutionsView: View {
+    let service: any LukasService
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [OpenExecution] = []
+    @State private var pending: OpenExecution?
+    @State private var busy = false
+    @State private var failed = false
+
+    private func update(_ item: OpenExecution? = nil, _ outcome: ReviewOutcome? = nil) async {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            if let item, let outcome { try await service.observe(item, as: outcome) }
+            items = try await service.openExecutions()
+        } catch { failed = true }
+    }
+
+    private func detail(_ item: OpenExecution) -> String {
+        switch item.level {
+        case "smtp_partial": return t("Some recipients accepted", "Teilweise vom Mailserver angenommen")
+        case "connector_returned": return t("Tool replied, effect unconfirmed", "Werkzeug hat geantwortet. Wirkung unklar.")
+        case "browser_trace": return t("Browser input recorded", "Browsereingabe protokolliert")
+        default: return t("Outcome unknown", "Ausgang unklar")
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if failed {
+                    Button(t("Could not update. Reload", "Aktualisierung fehlgeschlagen. Neu laden")) {
+                        Task { await update() }
+                    }
+                } else if busy { ProgressView() }
+                else if items.isEmpty { Text(t("No unresolved actions", "Keine ungeklärten Aktionen")) }
+                ForEach(items) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(ToolLabels.label(item.tool, .request, language: AppLanguage.code)).font(.headline)
+                        Text(item.createdAt.full).foregroundStyle(.secondary)
+                        Text(detail(item))
+                        Text(verbatim: item.reference ?? item.id).font(.caption.monospaced()).textSelection(.enabled)
+                        if let sms = item.smsId { Text(verbatim: "SMS #\(sms)") }
+                        Button(t("Record outcome", "Ergebnis festhalten")) { pending = item }
+                            .buttonStyle(.bordered)
+                    }.padding(.vertical, 5)
+                }
+            }
+            .disabled(busy)
+            .task { await update() }
+            .refreshable { await update() }
+            .navigationTitle(t("Action journal", "Aktionsjournal"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Close", "Schließen")) { dismiss() } } }
+            .confirmationDialog(t("Check with the provider first. This decision never repeats the action.",
+                                   "Prüfe zuerst den tatsächlichen Stand. Die Entscheidung löst keine Wiederholung aus."),
+                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                titleVisibility: .visible, presenting: pending) { item in
+                Button(t("Already happened", "Bereits erfolgt")) { Task { await update(item, .done) } }
+                Button(t("Definitely did not happen", "Sicher nicht erfolgt")) { Task { await update(item, .absent) } }
+                Button(t("Still unclear", "Noch unklar"), role: .cancel) {}
+            }
+        }
     }
 }

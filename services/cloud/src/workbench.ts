@@ -118,6 +118,12 @@ export async function runPrepared(pool:pg.Pool, config:Config, machines:Computer
           AND a.guest_left IS NULL AND NOT r.cancelled AND NOT r.executing AND r.until_at>now()`, [account,requestID]);
       if (!started.rowCount || (stillAuthorized && !await stillAuthorized())) throw new Halted("Stopped");
       signal.throwIfAborted();
+      if(job.continuous){
+        const durable=await pool.query(`UPDATE project_runs SET dispatched=true,heartbeat=now()
+          WHERE account_id=$1 AND id=$2 AND holder=$3 AND phase='active' AND NOT dispatched
+          AND input_digest IS NOT NULL AND target_digest IS NOT NULL`,[account,requestID,job.continuous.holder]);
+        if(!durable.rowCount)throw new Halted("Project claim lost");
+      }
       dispatched = true;
     });
     return { micros:ran.micros, code: ran.code, timedOut: ran.late || ran.code === 124, lost: ran.lost,

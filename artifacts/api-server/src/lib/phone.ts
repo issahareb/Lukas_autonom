@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { attest, executions } from "./execution";
 import { moduleEnabled } from "./modules";
 import { libPhoneMessages as localizedCopy } from "../locales/de";
 /*
@@ -391,7 +392,8 @@ export async function startCallWithStatus(number: string, trigger: string, owner
     try {
       const sid = await dialTelnyx(`+${goal}`, trigger, id, recording, monitor);
       if(!sid) throw Object.assign(new Error("Missing dial reference"),{name:"UnconfirmedDial"});
-      await updateCall(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
+      await updateCall(id, { providerSid: sid }).catch(()=>{throw Object.assign(Error("Dial receipt storage unavailable"),{name:"UnconfirmedDial"});});
+      attest("dial_accepted",sid,["+"+goal,id]);
       return { status: "started", message: localizedCopy.startCallWithMCallingRightNowCall(`${entry?.name || "+" + goal}`, `${id}`, ""), callId: id,providerReference:sid,destination:"+"+goal };
     } catch (err) {
       const detail = err instanceof Error ? err.message : localizedCopy.detailStartCallTelnyxCallFailed;
@@ -407,6 +409,7 @@ export async function startCallWithStatus(number: string, trigger: string, owner
   const sipGoal = `sip:${project}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
   const twiml = `<Response><Dial answerOnBridge="true"><Sip>${sipGoal}</Sip></Dial></Response>`;
 
+  const callId=executions.getStore() ? await newTrackedCall(goal,trigger,conversationId) : undefined;
   parkTrigger(goal, trigger);
 
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
@@ -438,8 +441,12 @@ export async function startCallWithStatus(number: string, trigger: string, owner
   if(typeof reply?.sid!=="string" || !/^[\w-]{1,160}$/.test(reply.sid) ||
     (reply.to!==undefined && reply.to!=="+"+goal) || reply.error_code || ["failed","canceled"].includes(String(reply.status)))
     return ambiguous;
-  await log({ richtung: "ausgehend", nummer: goal, ergebnis: "gewaehlt", anlass: trigger });
-  return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an.`,providerReference:reply.sid,destination:"+"+goal };
+  if(callId) {
+    try { await updateCall(callId,{providerSid:reply.sid}); }
+    catch {return {...ambiguous,callId};}
+  } else await log({ richtung: "ausgehend", nummer: goal, ergebnis: "gewaehlt", anlass: trigger });
+  attest("dial_accepted",reply.sid,["+"+goal,callId]);
+  return { status: "started", callId,message: `Ich rufe ${entry?.name || "+" + goal} gerade an.`,providerReference:reply.sid,destination:"+"+goal };
 }
 
 /** The last calls for the dashboard. */

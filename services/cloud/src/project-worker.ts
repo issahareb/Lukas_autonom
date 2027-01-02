@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {finishProject,matchesTask,validExit} from "./project-evidence";
 import {randomUUID} from "node:crypto";
 import type {Chats} from "./chat";
 import type {Push} from "./push";
@@ -12,7 +13,7 @@ import {WorkspaceError} from "./workbench";
 import {windowSeconds} from "./project-session";
 
 type Host=Omit<Context,"account">;
-type Task={account_id:string;id:string;worker:string;project:string;lane:string;step:number;
+type Task={selection:string;account_id:string;id:string;worker:string;project:string;lane:string;step:number;
   last_id:string|null;instruction:string;pending:Decision|null;checkpoint:string};
 
 export class ProjectWorker {
@@ -54,18 +55,23 @@ export class ProjectWorker {
     };
     try{
       if(!await live())return await save("blocked","Zugang oder Projektauswahl prüfen.",
-        !t.last_id && t.pending?.kind==="worktree"?t.pending:null);
+        t.last_id || t.pending?.kind==="worktree"?t.pending:null,0,t.last_id);
       if(t.last_id){
-        const {rows:[r]}=await pool.query("SELECT phase,code,output,exhausted FROM project_runs WHERE account_id=$1 AND task=$2 AND id=$3",[account,t.id,t.last_id]);
-        if(r?.phase==="active")return await save("executing","",t.pending,5,t.last_id);
-        if(r?.exhausted && t.pending?.kind==="terminal"){
-          // Never resubmit the interrupted command. Inspect the partial workspace on the next funded step.
-          t.checkpoint+="\nExecution stopped at quota boundary. Inspect files and logs, do not replay uncertain effects.";
-          return await save("budget","Kontingent erschöpft. Der letzte Schritt kann Teiländerungen enthalten.",null,120,
-            null,JSON.stringify({kind:t.pending?.kind,partial:true,output:r.output.slice(-4000)}));
+        const {rows:[r]}=await pool.query("SELECT * FROM project_runs WHERE account_id=$1 AND task=$2 AND id=$3",[account,t.id,t.last_id]);
+        if(!r){
+          // Preserve the original pointer even if a run was removed after dispatch.
+          return await save("blocked","Kein Ausführungsbeleg. Auftrag prüfen.",t.pending,0,t.last_id);
         }
-        if(!r || r.code==null || !["done","failed"].includes(r.phase))
-          return await save("blocked","Ausführung unklar. Dateien und Verlauf vor dem Fortsetzen prüfen.");
+        if(!matchesTask(r,t))return await save("blocked","Auftrag und Ausführung stimmen nicht überein.",t.pending,0,t.last_id);
+        if(["waiting","authorized","active","stopping"].includes(r.phase))return await save("executing","",t.pending,5,t.last_id);
+        if(r.observation==="done" || r.observation==="absent"){
+          t.checkpoint+="\nOperator reviewed the previous step: "+r.observation+". Inspect the workspace. No retry grant.";
+          return await save("queued","",null,0,null,JSON.stringify({kind:r.kind,operatorReview:r.observation}));
+        }
+        if(!validExit(r)){
+          if(!r.dispatched && r.phase==="failed")return await save("blocked","Vor Übergabe beendet. Freigabe prüfen.",t.pending?.kind==="worktree"?t.pending:null);
+          return await save("blocked","Ausführung unklar. Im Aktionsjournal klären.",t.pending,0,t.last_id);
+        }
         const d=t.pending!;
         if(d.kind==="worktree" && r.code!==0)return await save("blocked",r.output.slice(-2000),d);
         let setup:Decision|null=null;
@@ -104,6 +110,8 @@ export class ProjectWorker {
           {direct:false,task:t.id,lane:t.lane,approved:true,live});
       }catch(e){
         if(e instanceof WorkspaceError){
+          const committed=await pool.query("SELECT dispatched FROM project_runs WHERE account_id=$1 AND id=$2",[account,requestID]);
+          if(committed.rows[0]?.dispatched)return await save("executing","",d,0,requestID);
           if(["shared","monthly"].includes(e.reason))return await save("budget",e.message,d,90);
           if(e.reason==="busy")return await save("queued","",d,8);
           if(e.reason!=="unknown")return await save("blocked",e.message);
@@ -111,7 +119,12 @@ export class ProjectWorker {
       }
       await save("executing","",d,0,requestID);
     }catch{
-      await save("blocked","Unterbrochen. Verlauf und Arbeitskopie vor dem Fortsetzen prüfen.");
+      // Keep any durable last_id, even when dispatch committed just before a
+      // database disconnect. A stale worker cannot detach its successor.
+      await pool.query(`UPDATE project_tasks SET worker=NULL,claim_until=NULL,
+        state=CASE WHEN last_id IS NULL THEN 'blocked' ELSE 'executing' END,
+        result='Unterbrochen. Ausführungsbeleg wird abgeglichen.',next_at=now()+interval '10 seconds'
+        WHERE account_id=$1 AND id=$2 AND worker=$3`,key);
     }finally{clearInterval(beat);}
   }
 
@@ -136,7 +149,7 @@ export class ProjectWorker {
       && await allowed(pool,config,account) && (await planOf(pool,account,config.grants)).plan.computer;
     const watch=setInterval(()=>void live().then(ok=>{if(!ok)c.abort();},()=>c.abort()),3000);
     try{
-      if(!r.shell || !r.bill || !r.machine || !r.work_lease || !["terminal","interactive"].includes(r.kind) || !await live())return;
+      if(!r.dispatched || !r.input_digest || !r.target_digest || !r.shell || !r.bill || !r.machine || !r.work_lease || !["terminal","interactive"].includes(r.kind) || !await live())return;
       const run=await machines.reattach(account,r.machine,r.work_lease,r.bill,{
         seconds:windowSeconds,signal:c.signal,continuous:{id:r.id,holder:r.holder,freeDailyUsd:config.freeDailyUsd,background:!!r.task,attach:r.shell},
         terminal:{output:chunk=>{tail=(tail+chunk).slice(-32768);},input:r.kind!=="interactive"?undefined:async()=>{
@@ -150,8 +163,8 @@ export class ProjectWorker {
     }catch{phase="unknown";}
     finally{
       clearInterval(watch);
-      await pool.query(`UPDATE project_runs SET phase=$4,output=$5,code=$6,heartbeat=now(),input='',proposal=NULL
-        WHERE account_id=$1 AND id=$2 AND holder=$3`,[...key,phase,tail.replaceAll("\0",""),code]);
+      if(!r.dispatched && code===null && r.input_digest)phase="failed";
+      await finishProject(pool,account,r.id,r.holder,{phase,code,output:tail.replaceAll("\0",""),truncated:r.truncated});
       if(phase!=="unknown"){
         await pool.query("UPDATE ide_runs SET until_at=now() WHERE account_id=$1 AND request_id=$2",[account,r.id]);
         await pool.query("DELETE FROM computer_work WHERE account_id=$1 AND id=$2 AND machine=$3",[account,r.work_lease,r.machine]);

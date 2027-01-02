@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { executions,attest } from "./execution";
+import { unpack } from "@workspace/lukas-core/agent/execution-evidence";
 import { sensitiveProfile } from "./sensitive-profile";
 import { moduleEnabled } from "./modules";
 import { createHash } from "node:crypto";
@@ -52,14 +54,20 @@ export async function browserServiceCall<T>(operation: "render" | "operate" | "s
     }
     // An address an older browser does not know: it refuses instead of working without the checks.
     const route = protectedCall ? "/wallet/v2/" + operation : payload?.schutz ? "/guarded/v1/" + operation : "/" + operation;
+    const execution=operation==="operate"?executions.getStore():undefined;
+    const executionTicket=execution && {action:execution.action,attempt:execution.attempt};
     const response = await fetch(new URL(route, base), {
       method: operation === "healthz" ? "GET" : "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      ...(operation === "healthz" ? {} : { body: JSON.stringify(input) }),
+      ...(operation === "healthz" ? {} : { body: JSON.stringify(executionTicket?{...(input as object),executionTicket}:input) }),
       signal: controller, redirect: "error",
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json() as T;
+    const raw=await response.json();
+    if(!executionTicket)return raw as T;
+    const result=unpack<T>(token,executionTicket,[route,input],raw);
+    attest("browser_trace",undefined,result);
+    return result;
   } catch {
     // Never retry a form submission or silently route it through SSH.
     const failure = new Error(localizedCopy.browserServiceCallRailwayBrowserUnavailableJobInterrupted);

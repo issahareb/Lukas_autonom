@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {evidenceHash} from "@workspace/lukas-core/agent/execution-evidence";
+import {validExit} from "./project-evidence";
 import type {Progress} from "@workspace/lukas-core/agent/chat-checkpoint";
 import {randomUUID} from "node:crypto";
 import type pg from "pg";
@@ -62,10 +64,34 @@ export async function finishChat(db:Db,t:Ticket,notice?:string){
 // bridge the gap after the effect and before the next checkpoint.
 export async function confirmedStep(db:Db,r:Claim){
   if(!r.pending||r.pending==='file-handover'||!r.effect_id)return false;
-  const receipt=await db.query(`SELECT 1 FROM chat_actions a JOIN active_chats t
+  const receipt=await db.query(`SELECT a.* FROM chat_actions a JOIN active_chats t
     ON t.effect_id=a.id AND t.question_id=a.question_id AND a.account_id=t.account_id AND t.conversation_id=a.conversation_id
-    WHERE a.account_id=$1 AND a.conversation_id=$2 AND a.question_id=$3 AND a.id=$4 AND a.state='done'
-    AND t.holder=$5 AND NOT t.cancelled AND t.pending=$6`,
+    WHERE a.account_id=$1 AND a.conversation_id=$2 AND a.question_id=$3 AND a.id=$4
+    AND t.holder=$5 AND NOT t.cancelled AND t.pending=$6 AND (a.tool=$6 OR (a.tool='form_fill' AND $6='browser_do'))`,
     [r.account_id,r.conversation_id,r.question_id,r.effect_id,r.holder,r.pending]);
-  return receipt.rowCount===1;
+  const a=receipt.rows[0];
+  if(!a || !a.execution_id || !a.input_digest || !a.target_digest)return false;
+  if(a.state==="reviewed")return a.observation==="done";
+  if(a.tool==="computer_project"){
+    const run=(await db.query("SELECT * FROM project_runs WHERE account_id=$1 AND id=$2",[r.account_id,a.execution_id])).rows[0];
+    if(run){
+      if(!validExit(run) || run.selection!==r.options.selection || run.code!==0)return false;
+      await db.query(`UPDATE chat_actions SET state='done',evidence=$4,changed_at=now()
+        WHERE account_id=$1 AND id=$2 AND revision=$3 AND state IN ('uncertain','running')`,
+        [r.account_id,a.id,a.revision,run.evidence]);
+      return ["running","uncertain","done"].includes(a.state);
+    }
+  }
+  const e=a.evidence;
+  return a.state==="done" && !!e && e.checkpoint===evidenceHash([r.account_id,r.conversation_id,r.question_id,
+    a.execution_id,a.revision,a.tool,a.input_digest,a.target_digest,a.state,e.level,e.output,e.ref,e.seal]);
+}
+
+export async function waitingForProject(db:Db,r:Claim){
+  if(r.pending!=="computer_project" || !r.effect_id)return false;
+  const found=await db.query(`SELECT FROM chat_actions a JOIN project_runs p ON p.account_id=a.account_id
+    AND p.id=a.execution_id WHERE a.account_id=$1 AND a.conversation_id=$2 AND a.question_id=$3
+      AND a.id=$4 AND p.phase IN ('active','stopping') AND p.heartbeat>now()-interval '2 minutes'`,
+    [r.account_id,r.conversation_id,r.question_id,r.effect_id]);
+  return !!found.rowCount;
 }
