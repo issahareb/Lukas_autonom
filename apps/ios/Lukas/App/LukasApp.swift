@@ -77,6 +77,7 @@ struct LukasApp: App {
 struct RootView: View {
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
+    @AppStorage("feedback.edge") private var feedbackEdge = true
     /// The welcome is over and Lukas stands at his place in the app.
     @State private var hasLanded = AppState.shared.service != nil
 
@@ -95,6 +96,12 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.5), value: app.service == nil)
         .onChange(of: app.service == nil) { _, isOut in if isOut { hasLanded = false } else if !hasLanded { app.isArriving = true } }
+        .background {
+            FeedbackAnchor(app: app, visible: phase == .active && hasLanded && !app.isArriving &&
+                !app.isLocked && !app.isSignedOut && !app.isConnecting && !app.isMeeting &&
+                app.newProviders.isEmpty && app.signIn == nil && !app.feedbackOpen && !app.feedbackPicker, enabled: feedbackEdge)
+                .frame(width: 0, height: 0).accessibilityHidden(true)
+        }
         .statusBarHidden(app.brain.hidesHead)
         .sheet(isPresented: .constant(!app.newProviders.isEmpty && !app.isLocked)) { NewProvidersView() }
         .sheet(isPresented: Binding(get: { app.isConnecting && app.service != nil }, set: { app.isConnecting = $0 })) {

@@ -20,7 +20,7 @@ struct SettingsView: View {
                     if let cloud = app.cloud, app.account?.isLoose == false {
                         Section(t("Plugins", "Plugins")) {
                             NavigationLink {
-                                CloudMailboxView(cloud: cloud)
+                                CloudMailboxView(cloud: cloud).feedbackPage(.mail)
                             } label: {
                                 Label(t("Mailbox", "E-Mail-Postfach"), systemImage: "envelope.fill")
                                     .foregroundStyle(.ink).tint(.blue)
@@ -30,7 +30,7 @@ struct SettingsView: View {
                 }
                 Group {
                     Section {
-                        NavigationLink { ColourPage() } label: {
+                        NavigationLink { ColourPage().feedbackPage(.appearance) } label: {
                             HStack(spacing: 14) {
                                 Image(uiImage: HeadPicture.of(.happy, Look.shared.accent)).resizable()
                                     .frame(width: 56, height: 56).accessibilityHidden(true)
@@ -72,9 +72,10 @@ struct SettingsView: View {
                             NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
                         }
                     }
+                    FeedbackSettings()
                     Section(t("About the app", "Über die App")) {
                         if !app.isDemo {
-                            NavigationLink(t("Diagnostics", "Diagnose")) { DiagnosticsView(journal: app.diagnostics) }
+                            NavigationLink(t("Diagnostics", "Diagnose")) { DiagnosticsView(journal: app.diagnostics).feedbackPage(.diagnostics) }
                         }
                         link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
                         link(t("Privacy", "Datenschutz"), Links.privacy)

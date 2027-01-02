@@ -21,6 +21,7 @@ import multer from "multer";
 import type pg from "pg";
 import { allowed, ownProvider, recipients, scope } from "./permission";
 import { logger } from "@workspace/lukas-core/logger";
+import { appFeedback } from "@workspace/lukas-core/app-feedback";
 import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-content";
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
@@ -179,6 +180,28 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if(typeof request!=="string"||!validId(request)||!await saveComparison(pool,config,who(req),request,service,result))
       throw missing(req);
     res.status(204).end();
+  });
+  app.post("/api/lukas/app-feedback",limit(8,MINUTE,"feedback-note"),async(req,res)=>{
+    const note=appFeedback(req.body);
+    if(!note)throw missing(req);
+    const {request,body,screen,action,build}=note;
+    const saved=await pool.query(`INSERT INTO app_feedback(account_id,request_id,body,screen,action,build)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(account_id,request_id) DO NOTHING RETURNING id`,
+      [who(req),request,body,screen,action,build]);
+    if(!saved.rowCount && !(await pool.query(`SELECT 1 FROM app_feedback WHERE account_id=$1 AND request_id=$2
+      AND body=$3 AND screen=$4 AND action=$5 AND build=$6`,[who(req),request,body,screen,action,build])).rowCount)
+      throw new Declined(409,"Feedback conflict");
+    res.status(204).end();
+  });
+  app.get("/api/lukas/app-feedback",limit(45,MINUTE,"feedback-inbox"),async(req,res)=>{
+    if(!await invites.isOwner(who(req)))throw missing(req);
+  const before=String(req.query.before??"");
+  if(before&&!/^[1-9][0-9]{0,18}$/.test(before)){ res.sendStatus(400); return; }
+  const {rows}=await pool.query(`SELECT id::text AS id,body,screen,action,build,at,account_id AS account,
+      (SELECT subject FROM identities WHERE account_id=app_feedback.account_id AND provider='email' LIMIT 1) AS email
+    FROM app_feedback WHERE ($1::numeric IS NULL OR id<$1::numeric) AND at>=now()-interval '365 days'
+    ORDER BY app_feedback.id DESC LIMIT 31`,[before||null]);
+  res.set("Cache-Control","private, no-store").json({items:rows.slice(0,30),next:rows.length>30?rows[29].id:null});
   });
   const stats="/api/cloud/operator";
   const days=(req:Request)=>[1,7,30,90].includes(Number(req.query.days))?Number(req.query.days):30;
@@ -468,6 +491,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      appFeedback: await list("SELECT at,body,screen,action,build FROM app_feedback WHERE account_id=$1 ORDER BY id"),
       activity: await list("SELECT day,kind,n,failures,last_at FROM operator_activity WHERE account_id=$1 ORDER BY day,kind"),
       comparisons: await list("SELECT at,plan,build,service,result,resets FROM operator_comparisons WHERE account_id=$1 ORDER BY at"),
       quotaResets: await list("SELECT at,plan,build,remaining_before,remaining_after,searches_before,searches_after,period_end FROM operator_resets WHERE account_id=$1 ORDER BY at"),

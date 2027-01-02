@@ -62,6 +62,8 @@ public final class ChatModel {
     /// The words of the running answer, in an even flow.
     public let writing = WritingText()
 
+    public enum FeedbackIntent: String, Sendable { case approval, rating, followup, removeFile }
+    @ObservationIgnored public var onFeedbackAction: ((FeedbackIntent) -> Void)?
     @ObservationIgnored public var onFlow: ((FlowEvent) -> Void)?
     /// Asked right before a message goes out. false: it stays in the field.
     @ObservationIgnored public var mayAsk: () -> Bool = { true }
@@ -98,6 +100,7 @@ public final class ChatModel {
 
     public func wait() {
         guard canWait else { return }
+        onFeedbackAction?(.followup)
         let newest = max(messages.map(\.id).max() ?? 0, live?.savedMessageId ?? 0, joined.last?.id ?? 0)
         var item = WaitingMessage(draft.trimmingCharacters(in: .whitespacesAndNewlines), after: newest)
         draft = ""
@@ -541,6 +544,7 @@ public final class ChatModel {
     public func review(_ action: ActionReview, as outcome: ReviewOutcome) async {
         guard !isBusy, reviewingAction == nil, conversationId == action.conversation,
               actionReviews.contains(action) else { return }
+        onFeedbackAction?(.approval)
         reviewingAction = action.id
         defer { reviewingAction = nil }
         do {
@@ -559,6 +563,7 @@ public final class ChatModel {
 
     public func decide(_ approval: Approval, _ decision: ApprovalDecision) async {
         do {
+            onFeedbackAction?(.approval)
             let saved = try await service.decide(approval.id, decision)
             approvals = approvals.map { $0.id == saved.id ? saved : $0 }
             if decision != .deny {
@@ -593,6 +598,7 @@ public final class ChatModel {
     public func decideFrontier(_ card: FrontierCard, allow: Bool, model: String? = nil) async {
         guard let id = conversationId else { return }
         do {
+            onFeedbackAction?(.approval)
             let updated = try await service.decideFrontier(card, in: id, allow: allow, model: model, language: language)
             if recoveredCard?.id == card.id { recoveredCard = nil }
             if live?.frontier?.id == card.id { live?.update(frontier: updated) }
@@ -609,6 +615,7 @@ public final class ChatModel {
     public func rate(_ message: Message, good: Bool, note: String = "") async -> Bool {
         do {
             try await service.rate(message: message.id, in: message.conversationId, good: good, note: note)
+            onFeedbackAction?(.rating)
             ratings[message.id] = good
             return true
         } catch { return false }
@@ -632,6 +639,7 @@ public final class ChatModel {
     }
 
     public func detach(_ attachment: ChatFile) async {
+        onFeedbackAction?(.removeFile)
         pending.removeAll { $0.id == attachment.id }
         try? await service.removeAttachment(attachment.id)
     }

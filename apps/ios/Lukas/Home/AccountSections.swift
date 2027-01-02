@@ -36,7 +36,7 @@ struct AccountSections: View {
                     if account.name.isEmpty && account.email.isEmpty { Text(account.guest != nil ? t("Guest", "Als Gast hier") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : account.signIn.first == "x" ? t("Signed in with X", "Mit X angemeldet") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
                 }
                 if let cloud = app.cloud, !account.isLoose {
-                    NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
+                    NavigationLink { LearnedSkills(cloud: cloud).feedbackPage(.skills) } label: { Label("Skills", systemImage: "graduationcap") }
                 }
                 if account.personalHistory == true, let cloud = app.cloud {
                     NavigationLink {
@@ -87,20 +87,20 @@ struct AccountSections: View {
                         .accessibilityIdentifier("temporary-plans")
                 }
                 if account.invited == true || account.temporaryPlan == true, let cloud = app.cloud {
-                    NavigationLink { ComparisonForm(cloud: cloud, accountID: account.id).id(account.id) } label: {
+                    NavigationLink { ComparisonForm(cloud: cloud, accountID: account.id).id(account.id).feedbackPage(.comparison) } label: {
                         Label(t("Compare subscriptions", "Abo-Vergleich"), systemImage: "chart.bar.xaxis")
                     }.accessibilityIdentifier("tester-comparison")
                 }
                 if account.owner == true, let cloud = app.cloud {
-                    NavigationLink { OperatorAnalytics(cloud: cloud).id(account.id) } label: {
+                    NavigationLink { OperatorAnalytics(cloud: cloud).id(account.id).feedbackPage(.operatorPanel) } label: {
                         Label(t("Operator analytics", "Betreiber · Analyse"), systemImage: "chart.xyaxis.line")
                     }.accessibilityIdentifier("operator-analytics")
                 }
-                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
+                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView().feedbackPage(.invites) }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
                 if let cloud = app.cloud, let maximum = account.storage.maxFile {
-                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id) } label: {
+                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id).feedbackPage(.files) } label: {
                         Label(t("Manage files", "Dateien verwalten"), systemImage: "folder")
                     }
                 }
@@ -931,6 +931,7 @@ private struct ComparisonForm: View {
         defer { pending = false }
         do {
             try await cloud.compare(service: service, result: result, request: request)
+            app.feedback.mark(.comparison, in: app)
             sent = true
         } catch { self.error = true }
     }
@@ -1020,6 +1021,13 @@ private struct OperatorAnalytics: View {
                 if error { Button(t("Retry", "Neu laden")) { Task { await load() } } }
                 if let data {
                     summary(data.summary)
+                    if let api = app.service as? HTTPLukas {
+                        NavigationLink {
+                            FeedbackInbox(service: api).feedbackPage(.feedbackInbox)
+                        } label: {
+                            Label(t("Feedback inbox", "Feedback-Eingang"), systemImage: "tray")
+                        }
+                    }
                     if !data.comparisons.isEmpty { OpinionSummary(rows: data.comparisons) }
                     Section(t("Daily charges · UTC", "Tageskosten · UTC")) { UsageList(rows: data.daily) }
                     Section(t("Models and services", "Modelle und Dienste")) { UsageList(rows: data.models) }
@@ -1145,7 +1153,7 @@ private struct OperatorCustomer: View {
         busy = true; failed = false
         defer { busy = false }
         do {
-            if let reset { try await cloud.resetQuota(person.id, version: reset) }
+            if let reset { try await cloud.resetQuota(person.id, version: reset); app.feedback.mark(.reset, in: app) }
             let updated = try await cloud.operatorDetail(person.id, days: days)
             if allowed, !Task.isCancelled { info = updated }
         } catch { failed = true; info = nil }

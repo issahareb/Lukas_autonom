@@ -93,6 +93,25 @@ public final class HTTPLukas: LukasService {
         line = ServerLine(address: address, code: code, language: language, zone: zone)
     }
 
+    public struct FeedbackPage: Decodable, Sendable {
+        public struct Note: Decodable, Identifiable, Sendable {
+            public let id, body, screen, action, build: String
+            public let at: Date
+            public let account: UUID?
+            public let email: String?
+        }
+        public let items: [Note]
+        public let next: String?
+    }
+    public func writeFeedback(_ body: String, request: UUID, screen: String, action: String, build: String) async throws {
+        let response = try await line.answer("POST", "/lukas/app-feedback",
+            body: ["request": request.uuidString.lowercased(), "body": body, "screen": screen, "action": action, "build": build])
+        guard response.0.statusCode == 204 else { throw LukasError.notLukas }
+    }
+    public func feedbackInbox(before: String?) async throws -> FeedbackPage {
+        try await line.get("/lukas/app-feedback", query: before.map { ["before": $0] } ?? [:])
+    }
+
     // MARK: Requests
 
     private func request(_ method: String, _ path: String) -> URLRequest { line.request(method, path) }

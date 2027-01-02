@@ -10,7 +10,8 @@ import { NoticeUnavailable } from "../lib/notification-policy";
 import { noticeIsStale } from "../lib/notification-status";
 import { usageReport } from "../lib/usage-report";
 import { Router, type Request, type RequestHandler } from "express";
-import { db, usageReports } from "@workspace/db";
+import { db, usageReports, pool } from "@workspace/db";
+import { appFeedback } from "@workspace/lukas-core/app-feedback";
 import {
   memoriesTable,
   goalsTable,
@@ -54,6 +55,37 @@ for (const [group, paths] of [
   };
   router.use(moduleGuard);
 }
+
+// The private server is single-owner. These routes run behind lukasAuth.
+let feedbackReady: Promise<void> | undefined;
+function prepareFeedback(){
+  return feedbackReady ??= pool.query(`CREATE TABLE IF NOT EXISTS personal_app_feedback (
+    id bigserial PRIMARY KEY,request_id uuid NOT NULL UNIQUE,body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 12000),
+    screen text NOT NULL, action text NOT NULL, build text NOT NULL, at timestamptz NOT NULL DEFAULT clock_timestamp())`)
+    .then(()=>{}).catch(error=>{ feedbackReady=undefined; throw error; });
+}
+router.post("/lukas/app-feedback",async(req,res)=>{
+  const note=appFeedback(req.body);
+  if(!note){ res.sendStatus(400); return; }
+  const {request,body,screen,action,build}=note;
+  await prepareFeedback();
+  await pool.query("DELETE FROM personal_app_feedback WHERE at<now()-interval '365 days'");
+  const saved=await pool.query(`INSERT INTO personal_app_feedback(request_id,body,screen,action,build)
+    VALUES($1,$2,$3,$4,$5) ON CONFLICT(request_id) DO NOTHING RETURNING id`,[request,body,screen,action,build]);
+  if(!saved.rowCount && !(await pool.query(`SELECT 1 FROM personal_app_feedback WHERE request_id=$1
+    AND body=$2 AND screen=$3 AND action=$4 AND build=$5`,[request,body,screen,action,build])).rowCount)
+    { res.sendStatus(409); return; }
+  res.status(204).end();
+});
+router.get("/lukas/app-feedback",async(req,res)=>{
+  await prepareFeedback();
+  const before=String(req.query.before??"");
+  if(before&&!/^[1-9][0-9]{0,18}$/.test(before)){ res.sendStatus(400); return; }
+  const {rows}=await pool.query(`SELECT id::text AS id,body,screen,action,build,at
+    FROM personal_app_feedback WHERE ($1::numeric IS NULL OR id<$1::numeric) AND at>=now()-interval '365 days'
+    ORDER BY personal_app_feedback.id DESC LIMIT 31`,[before||null]);
+  res.set("Cache-Control","private, no-store").json({items:rows.slice(0,30),next:rows.length>30?rows[29].id:null});
+});
 
 // ── STATUS ─────────────────────────────────────────────────────────────────
 router.get("/lukas/status", async (req, res) => {
