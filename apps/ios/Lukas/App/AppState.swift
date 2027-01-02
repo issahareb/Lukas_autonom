@@ -160,7 +160,10 @@ final class AppState {
         reminds = defaults.bool(forKey: "remind")
         ringsAtOnce = defaults.bool(forKey: "ringsAtOnce")
         agreedToVoice = defaults.bool(forKey: "voiceAgreed")
-        if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
+        if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) {
+            // A choice saved before the disclosure switch must not pin an invisible model.
+            choice = defaults.bool(forKey: "advancedModelSelection") ? known : ModelChoice(depth: known.depth)
+        }
         if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
         newColour = defaults.bool(forKey: "colourIsNew") ? colour : nil
         FileStore.shared.clear()

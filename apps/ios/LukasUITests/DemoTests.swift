@@ -179,6 +179,34 @@ final class DemoTests: XCTestCase {
     }
 
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
+    func testAdvancedModelsAreOptIn() {
+        enterDemo()
+        find(app.buttons["model"]).tap()
+        let toggle = app.switches["advanced-model-selection"].firstMatch
+        let option = app.buttons["model-option-demo:large"]
+        let depth = app.buttons["depth-high"]
+        _ = find(toggle)
+        if toggle.value as? String == "1" { toggle.tap() }
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(option.exists)
+        find(depth).tap()
+        if !toggle.isHittable { app.swipeUp() }
+        toggle.tap()
+        if !option.isHittable { app.swipeUp() }
+        find(option).tap()
+        if !toggle.isHittable { app.swipeDown() }
+        toggle.tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(find(depth).isSelected)
+        XCTAssertTrue(find(app.buttons["model-auto"]).isSelected)
+        find(app.buttons["close-models"]).tap()
+        find(app.buttons["model"]).tap()
+        XCTAssertEqual(find(toggle).value as? String, "0")
+        XCTAssertFalse(option.exists)
+        XCTAssertTrue(find(depth).isSelected)
+        find(app.buttons["model-auto"]).tap()
+    }
+
     func testFirstStart() {
         snap("40-hello")
         tapWelcomeButton("connect")
