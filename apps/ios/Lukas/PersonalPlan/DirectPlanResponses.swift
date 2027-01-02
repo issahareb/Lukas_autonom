@@ -8,6 +8,11 @@ struct DirectPlanReply: Sendable {
     let calls: [DirectPlanCall]
     let inputTokens: Int?
     let outputTokens: Int?
+    #if DEBUG && LUKAS_PLAN_COMPARISON
+    var cachedTokens: Int? = nil
+    var reasoningTokens: Int? = nil
+    var effort: String? = nil
+    #endif
 }
 
 struct DirectPlanCall: Sendable {
@@ -230,7 +235,23 @@ enum DirectPlanResponses {
                   let integer = Int(exactly: value), (0...Int(Int32.max)).contains(integer) else { return nil }
             return integer
         }
-        return DirectPlanReply(text: text, calls: calls, inputTokens: count("input_tokens"), outputTokens: count("output_tokens"))
+        let basic = DirectPlanReply(text: text, calls: calls, inputTokens: count("input_tokens"), outputTokens: count("output_tokens"))
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        func detail(_ name: String, _ key: String, _ maximum: Int?) -> Int? {
+            guard let maximum, let value = (usage?[name] as? Object)?[key] as? NSNumber,
+                  CFGetTypeID(value) != CFBooleanGetTypeID(), let amount = Int(exactly:value),
+                  (0...maximum).contains(amount) else { return nil }
+            return amount
+        }
+        var measured = basic
+        measured.cachedTokens = detail("input_tokens_details","cached_tokens",basic.inputTokens)
+        measured.reasoningTokens = detail("output_tokens_details","reasoning_tokens",basic.outputTokens)
+        if let effort = (result["reasoning"] as? Object)?["effort"] as? String,
+           ["none","minimal","low","medium","high","xhigh","max"].contains(effort) { measured.effort = effort }
+        return measured
+        #else
+        return basic
+        #endif
     }
 
     private nonisolated static func failure(_ code: String?, _ status: Int) -> DirectPlanError {

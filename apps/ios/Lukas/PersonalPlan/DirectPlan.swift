@@ -51,6 +51,32 @@ final class DirectPlan: Identifiable {
     var memories: [DirectPlanMemory] { archive.memories }
     var usage: DirectPlanUsage { archive.usage }
 
+    #if DEBUG && LUKAS_PLAN_COMPARISON
+    private(set) var comparisonRuns: [PlanMeasurement] = []
+    var comparisonNotes: [UUID:PlanPair] = [:]
+    private var comparisonTokens: [(cached:Int?,thinking:Int?,effort:String?)] = []
+    private func resetComparison() {
+        comparisonRuns.removeAll()
+        comparisonNotes.removeAll()
+        comparisonTokens.removeAll()
+    }
+    private func finishComparison(number: Int, date: Date, previous: Int, model: String, completed: Bool) {
+        let details = comparisonTokens
+        defer { comparisonTokens.removeAll() }
+        let measured = usage.unmeasured == 0 && usage.calls > 0 && details.count == usage.calls
+        let input = measured ? usage.inputTokens : nil
+        let output = measured ? usage.outputTokens : nil
+        let cached = measured && details.allSatisfy({ $0.cached != nil }) ? details.compactMap { $0.cached }.reduce(0,+) : nil
+        let thinking = measured && details.allSatisfy({ $0.thinking != nil }) ? details.compactMap { $0.thinking }.reduce(0,+) : nil
+        let effort = details.first?.effort
+        let metrics = PlanUsage(model:model, effort:details.allSatisfy({ $0.effort == effort }) ? effort : nil,
+                                input:input, output:output, cached:cached, thinking:thinking,
+                                total:measured ? usage.inputTokens + usage.outputTokens : nil)
+        comparisonRuns.append(PlanMeasurement(started:date,model:model,context:previous,task:number,
+                                              seconds:usage.seconds,usage:completed ? metrics : nil))
+    }
+    #endif
+
     private static func preference(_ scope: String) -> String { "Lukas.directPlan.v2." + scope }
     static func wasSelected(_ scope: String) -> Bool { UserDefaults.standard.bool(forKey: preference(scope)) }
     static func clearSelection(_ scope: String) {
@@ -168,6 +194,9 @@ final class DirectPlan: Identifiable {
     }
 
     private func detach(_ account: DirectPlanIdentity, expired: Bool) {
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        resetComparison()
+        #endif
         identity = nil
         localChat?.close()
         localChat = nil
@@ -290,6 +319,11 @@ final class DirectPlan: Identifiable {
         let turn = message.turn
         running = true
         currentTurn = turn
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        let comparisonNumber = message.attachments.isEmpty ? PlanComparison.number(for:message.text) : nil
+        let comparisonStart = Date()
+        comparisonTokens.removeAll()
+        #endif
         let started = ProcessInfo.processInfo.systemUptime
         if options.background {
             background = DirectPlanBackground(turn: turn) { [weak self] in self?.stop(turn) }
@@ -297,6 +331,9 @@ final class DirectPlan: Identifiable {
         let task = Task { @MainActor in
             var failure: DirectPlanError?
             var delivered = false
+            #if DEBUG && LUKAS_PLAN_COMPARISON
+            var priorTurns: Int?
+            #endif
             do {
                 try self.check(turn, options)
                 let context: DirectAccountContext
@@ -307,6 +344,9 @@ final class DirectPlan: Identifiable {
                 } else {
                     context = try await localContext(message)
                 }
+                #if DEBUG && LUKAS_PLAN_COMPARISON
+                priorTurns = context.history.dropLast().filter { ($0["role"] as? String) == "user" }.count
+                #endif
                 emit(.saved(messageId: context.savedMessageId))
                 try self.check(turn, options)
                 emit(.model(name: "ChatGPT · " + options.model, depth: nil, ownServer: false))
@@ -338,6 +378,13 @@ final class DirectPlan: Identifiable {
             work = nil
             running = false
             archive.usage.seconds = max(0, ProcessInfo.processInfo.systemUptime - started)
+            #if DEBUG && LUKAS_PLAN_COMPARISON
+            if let number = comparisonNumber, let previous = priorTurns, current,
+               self.identity?.session == options.session {
+                finishComparison(number:number,date:comparisonStart,previous:previous,model:options.model,completed:delivered)
+            }
+            comparisonTokens.removeAll()
+            #endif
             archive.unfinished = !delivered
             notice = failure?.explanation
             save()
@@ -394,6 +441,9 @@ final class DirectPlan: Identifiable {
     }
 
     func measured(_ reply: DirectPlanReply) {
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        comparisonTokens.append((reply.cachedTokens, reply.reasoningTokens, reply.effort))
+        #endif
         if let input = reply.inputTokens { archive.usage.inputTokens += input }
         if let output = reply.outputTokens { archive.usage.outputTokens += output }
         if reply.inputTokens != nil && reply.outputTokens != nil { archive.usage.unmeasured -= 1 }
@@ -458,6 +508,9 @@ final class DirectPlan: Identifiable {
         localChat?.close()
         closed = true
         selected = false
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        resetComparison()
+        #endif
         identity = nil
         archive = DirectPlanArchive(binding: "")
     }
