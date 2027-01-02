@@ -17,6 +17,7 @@ export type ConnectorReview = Readonly<{
   slug: string;
   tool: string;
   destination: string;
+  reading?:boolean;
   riskTier: "R1" | "R2" | "R3";
 }>;
 
@@ -123,7 +124,7 @@ export function reviewTool(row: McpServer, name: string): ConnectorReview {
   if (!tool) throw Error("MCP tool unavailable or permission withdrawn");
   const riskTier = level === "R2" && directTools(row).includes(name) ? "R1" : level;
   return Object.freeze({
-    serverId: row.id, slug: row.slug, tool: name, riskTier,
+    serverId: row.id, slug: row.slug, tool: name, riskTier, reading:new Set(readingTools(row.tools)).has(name),
     destination: new URL(row.url).origin,
     scope: digest([destinationHash(row), row.accessContract?.generation ?? "legacy", riskTier, definition(tool)]),
   });

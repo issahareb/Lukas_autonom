@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { attest,executions } from "./execution";
+import { evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
 import { moduleEnabled } from "./modules";
 import { libEmailMessages as localizedCopy } from "../locales/de";
 import { ImapFlow } from "imapflow";
@@ -254,7 +256,21 @@ export async function sendEmail(to: string, subject: string, body: string, recor
   });
 
   try {
-    const info = await transport.sendMail({ from: user, to, subject, text: body });
+    const ticket=executions.getStore();
+    const messageId=ticket ? "<"+ticket.action+"@"+user.split("@").at(-1)+">" : undefined;
+    const saveEnvelope=async(level:string,yes:Set<string>,no:Set<string>)=>{
+      if(!ticket)return;
+      const proof={level,id:evidenceHash(messageId),accepted:[...yes].map(evidenceHash).sort(),rejected:[...no].map(evidenceHash).sort()};
+      const {pool}=await import("@workspace/db");
+      const saved=await pool.query(`UPDATE lukas_versand d SET envelope_proof=$3
+        FROM lukas_aktionen a WHERE a.execution_id=$1 AND a.attempt_nonce=$2 AND a.status='reserviert'
+        AND a.id=d.action_id AND d.art='email' AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt`,
+        [ticket.action,ticket.attempt,proof]);
+      if(saved.rowCount!==1)throw Error("Lost SMTP reservation");
+      attest(level,messageId,proof);
+    };
+    if(ticket)await saveEnvelope("smtp_pending",new Set(),new Set());
+    const info = await transport.sendMail({ from: user, to, subject, text: body,...(messageId?{messageId}:{}) });
     const accepted = Array.isArray(info.accepted) ? info.accepted.map(String) : [];
     const rejected = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
 
@@ -263,17 +279,19 @@ export async function sendEmail(to: string, subject: string, body: string, recor
     if(actual.size && refused.size && actual.size+refused.size===expected.size &&
         [...actual].every(a=>expected.has(a) && !refused.has(a)) &&
         [...refused].every(a=>expected.has(a))) {
+      await saveEnvelope("smtp_partial",actual,refused);
       throw Object.assign(new Error("SMTP accepted only some recipients"),{
         code:"EPARTIALDELIVERY",acceptedCount:actual.size,rejectedCount:refused.size,
       });
     }
     if (rejected.length > 0 || accepted.length === 0 || accepted.length !== actual.size || expected.size!==actual.size ||
-      [...actual].some(a=>!expected.has(a)) || !info.messageId) {
+      [...actual].some(a=>!expected.has(a)) || !info.messageId || (messageId && messageId!==info.messageId)) {
       throw new Error(
         localizedCopy.sendEmailMailserverDidNotConfirmComplete(`${accepted.join(", ") || "keine"}`, `${rejected.join(", ") || localizedCopy.unspecified}`),
       );
     }
 
+    await saveEnvelope("smtp_accepted",actual,refused);
     record?.({kind:"email",status:"accepted",destination:accepted.join(", "),reference:String(info.messageId)});
     return (
       localizedCopy.sendEmailEmailAcceptedMailServer(`${accepted.join(", ")}`) +

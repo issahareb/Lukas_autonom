@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { attest } from "./execution";
 import { libMcpMessages as localizedCopy } from "../locales/de";
 import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
 import { checkWorkspaceReceipt, mcpOutput } from "./mcp-images";
@@ -420,7 +421,10 @@ export async function callMcpTool(
     const path = row.slug === "workspace" && typeof adaptedArgs.path === "string" ? adaptedArgs.path : undefined;
     if (path && toolName === "write_file") revokeWorkspaceEvidence(path);
     const version = evidenceVersion();
-    const result = await client.callTool({ name: toolName, arguments: adaptedArgs }, undefined, {timeout,signal});
+    const result = await client.callTool({ name: toolName, arguments: adaptedArgs }, undefined, {timeout,signal})
+      .catch(()=>{throw Object.assign(Error("Unconfirmed MCP invocation"),{name:"UnconfirmedAction"});});
+    if(result.isError && !isolated)throw Object.assign(Error("MCP outcome requires review"),{name:"UnconfirmedAction"});
+    attest("connector_returned",undefined,[review.scope,toolName,adaptedArgs,result.content]);
     signal?.throwIfAborted();
 
     if (isolated && !result.isError)

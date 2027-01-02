@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libCallbacksMessages as localizedCopy } from "../locales/de";
 /** Durable user-requested calls. No model runs in the scheduler. */
+import { withActionLedger } from "./action-ledger";
 import { emergencyStopActive } from "./emergency-stop-state";
 import { randomUUID } from "node:crypto";
 import { calendarInstant } from "@workspace/lukas-core/agent/calendar-instant";
@@ -99,8 +100,18 @@ export async function runCallbacks(dial = startCallWithStatus) {
       if (!contact || !contact.darf_angerufen_werden || contact.stufe === "gesperrt" || normalize(contact.nummer) !== row.nummer) {
         await finish(row.id,"blockiert",localizedCopy.executeCallbacksOffCallBackNotStartedContact); continue;
       }
-      const result = await dial("+"+row.nummer,row.anlass,undefined,row.conversation_id ?? undefined);
-      await finish(row.id, result.status === "started" ? "gestartet" : result.status === "uncertain" ? "unklar" : "blockiert",result.message,result.callId);
+      const phone="+"+row.nummer;
+      const output=await withActionLedger("ruf_an",{nummer:phone,anlass:row.anlass},row.conversation_id??undefined,async ref=>{
+        const linked=await pool.query(`UPDATE lukas_rueckrufe SET updated_at=now()
+          WHERE id=$1 AND status='startet' AND nummer=$2 RETURNING id`,[row.id,row.nummer]);
+        if(!linked.rowCount || emergencyStopActive())return JSON.stringify({status:"blocked",message:"Rückruf angehalten."});
+        ref.assertLive();
+        const {providerReference,destination,...visible}=await dial(phone,row.anlass,undefined,row.conversation_id??undefined);
+        return JSON.stringify(visible);
+      },undefined,undefined,undefined,{callback:row.id});
+      const result=JSON.parse(output);
+      await finish(row.id, result.status==="started"?"gestartet":result.status==="blocked"?"blockiert":"unklar",
+        result.message??"Rückruf unklar. Anbieterstatus prüfen.",result.callId);
     } catch {
       // A network failure can occur AFTER the provider accepted the call.
       await finish(row.id,"unklar",localizedCopy.executeCallbacksOffCheckRecallExecutionNotConfirmed);

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import http from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, statfs } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { startProxy } from './proxy.mjs';
@@ -43,8 +43,16 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
           if (!merchants.includes(entry.domain) || name.includes('PRUEFZIFFER')) return reply(403,{ok:false});
         }
       }
+      const ticket=input.executionTicket;
+      delete input.executionTicket;
+      if(ticket!==undefined && (!ticket || !["operate","cloud-live","cloud-form"].includes(operation) ||
+         ![ticket.action,ticket.attempt].every(x=>typeof x==="string" && /^[0-9a-f-]{36}$/i.test(x))))return reply(400,{ok:false});
+      const original=ticket?JSON.parse(JSON.stringify(input)):null;
       const result=await engine.run(operation,input);
-      reply(200,result);
+      if(!ticket)return reply(200,result);
+      const proof=createHmac("sha256",token).update(JSON.stringify(["lukas.execution.v2",ticket.action,ticket.attempt,
+        [req.url,original],result])).digest("hex");
+      reply(200,{proof,result});
     } catch {reply(400,{ok:false,fehler:'Ungültiger oder derzeit nicht ausführbarer Browserauftrag.'});}
   });
   server.requestTimeout=180000;

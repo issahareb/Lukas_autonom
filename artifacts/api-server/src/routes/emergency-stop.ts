@@ -5,7 +5,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { loadEmergencyStop, setEmergencyStop } from "../lib/emergency-stop";
 import { startupLockReason } from "../lib/emergency-stop-state";
-import { chatReviews, listActions, reviewOutcome } from "../lib/action-ledger";
+import { openEvidence, chatReviews, listActions, reviewOutcome } from "../lib/action-ledger";
 import { logger } from "../lib/logger";
 import { checkOutcome } from "../lib/order-resolution";
 import { orderChannel } from "../lib/mcp";
@@ -39,6 +39,25 @@ router.post("/lukas/notstopp", async (req, res) => {
 
 // Operator-only, like dashboard review. Recording an observation cannot
 // grant a tool, run a retry, or submit anything on the operator's behalf.
+router.get("/lukas/aktionen/offen",async(_req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  res.json(await openEvidence());
+});
+router.post("/lukas/aktionen/offen/:key",async(req,res)=>{
+  const key=/^personal:([1-9]\d{0,9})$/.exec(req.params.key);
+  const review=z.object({revision:z.string().min(1).max(64),tool:z.string().min(1).max(256),
+    outcome:z.enum(["done","absent"]),reviewedSmsId:z.number().int().positive().nullable().optional()}).strict().safeParse(req.body);
+  if(!key || Number(key[1])>2147483647 || !review.success ||
+     (review.data.tool==="send_sms")!==(review.data.reviewedSmsId!==undefined)){
+    res.status(400).json({error:localizedCopy.badReview});return;
+  }
+  const {reviewedSmsId,...choice}=review.data;
+  if(await reviewOutcome(Number(key[1]),reviewedSmsId,{...choice,conversation:null})!=="reviewed"){
+    res.status(409).json({error:localizedCopy.reviewConflict});return;
+  }
+  res.json({id:req.params.key,outcome:choice.outcome});
+});
+
 router.get("/lukas/aktionen/chat/:conversation", async (req, res) => {
   const chat = actionId.safeParse(req.params.conversation);
   res.setHeader("Cache-Control", "no-store");

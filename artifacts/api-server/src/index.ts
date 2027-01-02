@@ -101,6 +101,8 @@ async function recoverActions() {
   sweepingActions = true;
   try {
     const count = await markOrphanedActions();
+    if(process.env.LUKAS_AUTO_ORDER_EVIDENCE==="true" && !(await loadEmergencyStop()).aktiv)
+      await (await import("./lib/order-resolution")).recoverOrderEvidence();
     if (count) logger.warn({ count }, "Interrupted actions marked as unclear");
   } catch {
     logger.warn("Action ledger could not be checked");

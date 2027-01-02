@@ -176,6 +176,16 @@ export async function executeLukasTool(
   const plan = currentPlan();
   if (plan && (name === "create_goal" || name === "schedule_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
+  if(name==="ruf_an"){
+    const raw=String(input.nummer??"").trim();
+    let number=/^[+()\d\s./-]+$/.test(raw)?phoneNumber(raw):"";
+    if(!number && raw && !/^[+()\d\s./-]+$/.test(raw)){
+      const matches=await (await import("./phone-contacts")).findPhoneContacts(raw);
+      if(matches.length===1)number=phoneNumber(matches[0]!.nummer);
+    }
+    if(!number) return JSON.stringify({status:"blocked",reason:"Specify one unambiguous telephone contact."});
+    input={...input,nummer:"+"+number};
+  }
   const connector = await connectorFor(name,input);
   // Resolving a registration can wait for storage. Do not create an approval
   // if the caller cancelled while we were loading the connector.
@@ -227,7 +237,7 @@ export async function executeLukasTool(
     });
   }
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
-  if (needsActionLedger(name)) {
+  if (needsActionLedger(name) && !(name==="cloud_computer" && input.kind==="status")) {
     invalidateReads();
     try {
       const completed=await withActionLedger(name, input, ctx.conversationId, async (ref) => {
@@ -236,12 +246,17 @@ export async function executeLukasTool(
         if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
         if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal,stage?.record);
         const output=await runToolImplementation(name, input, ctx, ref?.actionId,stage?.record,connector);
+        if(connector && !decision.authorization && !connector.reading &&
+          process.env.LUKAS_ISOLATED_WORKSPACE!=="workspace"){
+          return JSON.stringify({status:"uncertain",actionId:ref.actionId,
+            reason:"Only the connector response is available. Verify the effect before repeating.",untrustedResult:output.slice(0,6000)});
+        }
         // A generic MCP server has no trusted proof format. Preserve the
         // operator's original action but never promote its prose to success.
         if (decision.authorization) return JSON.stringify({status:"uncertain",actionId:ref.actionId,
           reason:"No configured order evidence contract. Verify with the merchant before repeating."});
         return output;
-      }, undefined, decision.authorization, ctx.workStep);
+      }, undefined, decision.authorization, ctx.workStep,{connector});
       return publish(completed);
     } finally { invalidateReads(); }
   }

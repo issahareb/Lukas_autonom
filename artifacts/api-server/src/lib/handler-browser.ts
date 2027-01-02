@@ -7,7 +7,7 @@ import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { moduleEnabled } from "./modules";
 import { type ConnectorReview } from "./mcp-contract";
 import type { RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
-import { notePage } from "./browser-plan";
+import { notePage,ordinaryWork,onlyLooks } from "./browser-plan";
 import { ambiguousFirstTarget, completedBrowserPlan, hasApplicationQuestion } from "./browser-receipt";
 import { operatePage, type Step } from "./browser";
 import { browserServiceConfigured } from "./browser-service";
@@ -115,7 +115,11 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
       }
       // Nothing is uncertain when the browser stopped before a step that needs its own yes.
       if (!complete && e.einzeln === true && ctx.browserGuard) return JSON.stringify({ status: "blocked", reason: localizedCopy.browserStepAlone, detail });
-      return complete ? detail : JSON.stringify({ status: "unklar", detail });
+      const consequential=!onlyLooks(input) && !ordinaryWork(input) && !ctx.browserGuard;
+      return complete && !consequential ? detail : JSON.stringify({
+        status:"unklar",traceComplete:complete,detail,
+        reason:complete?"Browser input recorded. Verify the target before repeating.":"Incomplete browser trace."
+      });
     }
     case "browser_uebergabe": {
       if (input.art==="captcha" || /captcha|turnstile|cloudflare|sicherheitsabfrage|human verification/i.test(String(input.grund)))

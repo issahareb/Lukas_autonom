@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { setTimeout as pause } from "node:timers/promises";
-import { randomUUID } from "node:crypto";
+import { executions,attest } from "./execution";
+import { unpack,evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
 import type OpenAI from "openai";
 
 // No URL, credentials or account selector from model arguments or headers.
@@ -55,7 +56,8 @@ export async function connectComputer(ticket: unknown, turn: unknown, conversati
   const url = endpoint();
   const post = (key:string, action:string, signal:AbortSignal, operation?: unknown) =>
     transport(url, { method: "POST", redirect: "error", signal,
-      headers: { authorization: "Computer " + key, "content-type": "application/json" },
+      headers: { authorization: "Computer " + key, "content-type": "application/json",
+        ...(executions.getStore() && ["run","progress"].includes(action)?{"x-lukas-attempt":executions.getStore()!.attempt}:{}) },
       body: JSON.stringify({ action, turn, conversation, operation }) });
   const result = await post(ticket, "claim", AbortSignal.timeout(10_000));
   if (!result.ok) throw Error("Cannot connect the selected computer");
@@ -109,10 +111,13 @@ export async function connectComputer(ticket: unknown, turn: unknown, conversati
       const status = job.kind === "status";
       const signal = scoped ? stop : AbortSignal.any([stop,AbortSignal.timeout(status ? 10_000 : 315_000)]);
       let response: Response;
+      const binding=executions.getStore();
+      if(!status && !binding)throw Error("Missing durable execution");
       try {
-        const requestID=randomUUID();
+        const requestID=binding?.action;
+        const request={...job,...(scoped?{project}:{}),requestID};
         response = await post(lease, status ? "status" : "run", signal,
-          status ? undefined : { ...job, ...(scoped?{project}:{}), requestID });
+          status ? undefined : request);
         // Only poll a receipt. Once accepted, never resend a command on timeout.
         while(scoped && response.status===202) {
           await response.body?.cancel();
@@ -120,20 +125,26 @@ export async function connectComputer(ticket: unknown, turn: unknown, conversati
           response=await post(lease,"progress",signal,requestID);
         }
         if (response.ok) {
-          const r = await response.json() as Record<string,unknown>;
+          const raw=await response.json();
+          const r=status?raw as Record<string,unknown>:unpack<Record<string,unknown>>(lease,binding!,
+            [turn,conversation,evidenceHash(request)],raw);
           if (status && typeof r.state === "string") return JSON.stringify({state:r.state});
           if (!status && typeof r.output === "string" && (r.code === null || Number.isInteger(r.code)) &&
               typeof r.timedOut === "boolean" && typeof r.truncated === "boolean" && typeof r.lost === "boolean") {
             if (r.timedOut || r.lost || r.code == null) uncertain = true;
+            attest(uncertain?"unconfirmed":"computer_exit",requestID,r);
             return JSON.stringify({status:r.timedOut || r.lost || r.code == null ? "unknown" : r.code===0 ? "ok" : "failed",
               code:r.code, timedOut:r.timedOut, lost:r.lost, truncated:r.truncated || r.output.length>32000, output:r.output.slice(0,32000)});
           }
         }
       } catch {
         if (!status) uncertain = true;
-        throw Error(status ? "Cloud status unavailable" : "Cloud outcome unknown. Do not retry.");
+        throw Object.assign(Error(status ? "Cloud status unavailable" : "Cloud outcome unknown. Do not retry."),{name:status?"Error":"UnconfirmedAction"});
       }
-      if (!status && (response.status >= 500 || response.ok || response.status === 409)) uncertain = true;
+      if (!status && (response.status >= 500 || response.ok || response.status === 409)){
+        uncertain=true;
+        throw Object.assign(Error("Cloud outcome unknown. Check before repeating."),{name:"UnconfirmedAction"});
+      }
       if (response.status === 403 || response.status === 401) {
         disconnected = true;
         throw Error("Cloud access ended. Reconnect in the workspace.");

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db, deliveryTable } from "@workspace/db";
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, lt, isNull } from "drizzle-orm";
 import { logger } from "./logger";
 
 const windowMs = Number(process.env.LUKAS_VERSAND_FENSTER_MS ?? 600_000);
@@ -43,11 +43,11 @@ export async function onlyOnce<T>(
   const existing = await read();
   if (existing && (!existing.erledigt || existing.createdAt >= since)) return duplicate(existing);
   try {
-    await db.insert(deliveryTable).values({ art, fingerabdruck: key, ergebnis: "", erledigt: false });
+    await db.insert(deliveryTable).values({ art, fingerabdruck: key, ergebnis: "", erledigt: false,actionId:actionId??null });
   } catch (error) {
     if (!isUniquenessConflict(error)) throw error;
     const applied = await db.update(deliveryTable)
-      .set({ ergebnis: "", erledigt: false, createdAt: new Date(), actionId:null })
+      .set({ ergebnis: "", erledigt: false, createdAt: new Date(), actionId:actionId??null,envelopeProof:null })
       .where(and(match, eq(deliveryTable.erledigt, true), lt(deliveryTable.createdAt, since)))
       .returning({ id: deliveryTable.id });
     if (!applied.length) return duplicate(await read());
@@ -64,7 +64,7 @@ export async function onlyOnce<T>(
   try {
     const saved = await db.update(deliveryTable)
       .set({ ergebnis: typeof result === "string" ? result.slice(0, 2000) : "", erledigt: true, actionId:actionId ?? null })
-      .where(and(match, eq(deliveryTable.erledigt, false))).returning({ id: deliveryTable.id });
+      .where(and(match, eq(deliveryTable.erledigt, false), actionId===undefined?isNull(deliveryTable.actionId):eq(deliveryTable.actionId,actionId))).returning({ id: deliveryTable.id });
     if (saved.length !== 1) throw Error("Missing delivery reservation");
   } catch {
     logger.warn({ art }, "Delivery acknowledgement not persisted. Operator review required.");

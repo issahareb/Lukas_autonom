@@ -3,6 +3,7 @@
 import { libWorkProgressMessages as localizedCopy } from "../locales/de";
 import { protectWorkspaceText, workspaceLogInput } from "./workspace-safety";
 import { withWorkspaceEvidence } from "./workspace-evidence";
+import { evidenceHash } from "@workspace/lukas-core/agent/execution-evidence";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
 import { isFailure } from "./tool-result";
@@ -10,7 +11,7 @@ import { logger } from "./logger";
 import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
 
-type Link = Readonly<{ id: number; tool: string; fingerprint: string; conversation: number | null }>;
+type Link = Readonly<{ execution?:string; effect?:string; id: number; tool: string; fingerprint: string; conversation: number | null }>;
 import type { PlanStep } from "@workspace/lukas-core/agent/step-graph";
 type LeaseStamp = {leaseId:string;revision:string;refreshes?:number};
 type Step = { coordination?: PlanStep & Partial<LeaseStamp>; id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
@@ -222,28 +223,38 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>,l
       if (linked.length) {
         const records = await client.query<{
           id: number; werkzeug: string; fingerabdruck: string; unterhaltung: number | null;
-          status: string; ergebnis: string;
-        }>("SELECT id,werkzeug,fingerabdruck,unterhaltung,status,ergebnis FROM lukas_aktionen WHERE id=ANY($1::int[])", [linked]);
+          status: string; ergebnis: string; execution_id:string|null; effect_key:string|null; observation:string|null;
+          attempt_nonce:string; input_digest:string; target_digest:string; evidence:{checkpoint?:string;seal:string}|null;
+        }>("SELECT id,werkzeug,fingerabdruck,unterhaltung,status,ergebnis,execution_id,effect_key,observation,attempt_nonce,input_digest,target_digest,evidence FROM lukas_aktionen WHERE id=ANY($1::int[])", [linked]);
         const byId = new Map(records.rows.map(row => [row.id, row]));
         for (const step of journal.schritte) {
           const link = step.link;
           if (!link) continue;
           step.interrupted = true;
           const row = byId.get(link.id);
-          const matches = row && row.werkzeug === link.tool && row.fingerabdruck === link.fingerprint &&
+          const intact=!row?.evidence?.checkpoint || row.status!=="erfolgreich" ||
+            row.evidence.checkpoint===evidenceHash([row.execution_id,row.attempt_nonce,row.input_digest,
+              row.target_digest,row.status,row.ergebnis,row.evidence.seal]);
+          const matches = intact && row && (!link.execution || (link.execution===row.execution_id && link.effect===row.effect_key)) &&
+            row.werkzeug === link.tool && row.fingerabdruck === link.fingerprint &&
             row.unterhaltung === link.conversation && (!scope.startsWith("conversation:") || scope === "conversation:" + link.conversation);
           const key = JSON.stringify([link.tool, link.fingerprint]);
-          if (matches && row.status === "erfolgreich") {
+          const mark=(state:Previous)=>{
+            for(const k of [key,...(link.effect?[JSON.stringify(["effect",link.effect])]:[])])
+              if(state==="uncertain" || !held.has(k))held.set(k,state);
+          };
+          const manual=matches && row.status==="geklaert" && row.observation==="done";
+          if (matches && (row.status === "erfolgreich" || manual)) {
             step.status = "returned";
-            step.ergebnis = safeText(step.ergebnis ?? row.ergebnis, 8000);
-            if (!held.has(key)) held.set(key, "completed");
-          } else if (matches && (row.status === "fehlgeschlagen" || row.status === "geklaert")) {
+            step.ergebnis = manual ? "Operator confirmed completion. No new dispatch." : safeText(row.ergebnis,2000);
+            mark("completed");
+          } else if (matches && (row.status === "fehlgeschlagen" || (row.status === "geklaert" && row.observation==="absent"))) {
             step.status = "failed";
             step.ergebnis = safeText(row.ergebnis, 2000);
           } else {
             step.status = "uncertain";
             delete step.ergebnis;
-            held.set(key, "uncertain");
+            mark("uncertain");
           }
         }
       }

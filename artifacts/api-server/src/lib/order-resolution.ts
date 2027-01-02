@@ -156,7 +156,7 @@ export async function submitOrder(
 type Check = { status: OrderVerdict["status"] | "manual" | "superseded" | "unavailable" };
 /** Explicit, read-only operator check. Claim with a bounded lease, release
  * the SQL connection during I/O and fence late responses on commit. */
-export async function checkOutcome(actionId: number, transport: OrderChannel): Promise<Check> {
+export async function checkOutcome(actionId: number, transport: OrderChannel,automatic=false): Promise<Check> {
   const claimed = await pool.query<Row>(
     `WITH claimed AS (
     UPDATE lukas_action_attempts t SET fence=gen_random_uuid(),lookups=lookups+1,
@@ -164,6 +164,7 @@ export async function checkOutcome(actionId: number, transport: OrderChannel): P
     FROM lukas_aktionen w WHERE w.id=$1 AND t.action_id=w.id AND w.status='unklar'
       AND t.outcome='pending' AND (t.lease_until IS NULL OR t.lease_until<=clock_timestamp())
       AND t.lookups<3 AND t.created_at>=clock_timestamp()-interval '24 hours'
+      AND (NOT $2::boolean OR (t.lookups=0 AND t.sent_at IS NOT NULL AND t.sent_at<clock_timestamp()-interval '1 minute'))
       AND t.signed_receipt IS NULL AND pg_typeof(t.signed_receipt) = 'jsonb'::regtype
       AND has_column_privilege('lukas_action_attempts','signed_receipt','UPDATE')
       AND EXISTS(SELECT 1 FROM lukas_action_intents i WHERE i.id=t.intent_id AND i.contract_hash IS NOT NULL)
@@ -171,7 +172,7 @@ export async function checkOutcome(actionId: number, transport: OrderChannel): P
   )
   SELECT ${projection} FROM claimed t JOIN lukas_action_intents i ON i.id=t.intent_id
   JOIN lukas_approvals a ON a.id=i.approval_id WHERE i.principal='owner' AND i.payload_hash=a.arguments_hash`,
-    [actionId],
+    [actionId,automatic],
   );
   const row = claimed.rows[0];
   if (!row) {
@@ -230,6 +231,7 @@ export async function checkOutcome(actionId: number, transport: OrderChannel): P
   ), closed AS (
     UPDATE lukas_aktionen w SET updated_at=clock_timestamp(),
       status=CASE r.outcome WHEN 'applied' THEN 'erfolgreich' ELSE 'fehlgeschlagen' END,
+      evidence=jsonb_build_object('level','order_status','version',2),
       ergebnis=jsonb_build_object('status',r.outcome,'reference',r.proof_ref)::text
     FROM recorded r WHERE r.action_id=w.id AND r.outcome IN ('applied','absent')
   ) SELECT outcome FROM recorded`,
@@ -242,4 +244,24 @@ export async function checkOutcome(actionId: number, transport: OrderChannel): P
     ],
   );
   return { status: saved.rows[0]?.outcome ?? "superseded" };
+}
+
+// Optional first read on a verified merchant contract. Reserve the remaining
+// two reads for the owner. Never authorize a retry or submit an order.
+export async function recoverOrderEvidence() {
+  if(process.env.LUKAS_AUTO_ORDER_EVIDENCE!=="true" ||
+      !purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER))return;
+  const {emergencyStopActive}=await import("./emergency-stop-state");
+  if(emergencyStopActive())return;
+  const {rows}=await pool.query(`SELECT t.action_id FROM lukas_action_attempts t
+    JOIN lukas_action_intents i ON i.id=t.intent_id JOIN lukas_aktionen a ON a.id=t.action_id
+    WHERE a.status='unklar' AND t.lookups=0 AND t.outcome='pending' AND i.contract_hash IS NOT NULL
+      AND t.sent_at<now()-interval '1 minute' AND t.created_at>=now()-interval '24 hours'
+    ORDER BY t.created_at LIMIT 3`);
+  if(!rows.length)return;
+  const {orderChannel}=await import("./mcp");
+  for(const row of rows){
+    if(emergencyStopActive())break;
+    await checkOutcome(row.action_id,orderChannel,true);
+  }
 }

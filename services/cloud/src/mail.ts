@@ -18,23 +18,35 @@ export function mailServer(address: string) {
 }
 
 /** `key`: the same letter, however often it is tried. Resend delivers it once within a day. */
-export type Letter = { from?: string; to: string; subject: string; text: string; html?: string; headers?: Record<string, string>; key?: string };
+export type Letter = { from?: string; to: string; subject: string; text: string; html?: string; headers?: Record<string, string>; key?: string; receipt?:(id:string)=>void; messageId?:string };
 export type MailWay = { from: string; smtp?: string; resend?: string };
 /** This one address does not work. Everybody else can still get their letter. */
 export class Undeliverable extends Error {}
 
 /** Some hosts close the mail ports. Resend takes letters over HTTPS as well. */
 export function letterMail(mail: MailWay, request: typeof fetch = fetch): (letter: Letter) => Promise<void> {
-  if (mail.resend) return async ({ key, from = mail.from, ...letter }) => {
+  if (mail.resend) return async ({ key, receipt,messageId:_, from = mail.from, ...letter }) => {
     const response = await request("https://api.resend.com/emails", { method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
       headers: { Authorization: "Bearer " + mail.resend, "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify({ from, ...letter }) });
+    if(response.ok && receipt){
+      const data=await response.json() as {id?:string};
+      if(typeof data.id!=="string" || !/^[a-zA-Z0-9_-]{1,160}$/.test(data.id)) throw Error("Missing mail acknowledgement");
+      receipt(data.id);return;
+    }
     await response.body?.cancel();
     if (response.ok) return;
     throw response.status === 422 ? new Undeliverable("Resend refused the letter") : Error("Resend answered " + response.status);
   };
   const transport = createTransport({ ...mailServer(mail.smtp!), pool: true, maxConnections: 1 });
-  return async ({ to, key: _, from = mail.from, ...letter }) => {
-    try { await transport.sendMail({ ...letter, from, to: { name: "", address: to } }); }
+  return async ({ to, key: _,receipt, from = mail.from, ...letter }) => {
+    try {
+      const result=await transport.sendMail({ ...letter, from, to: { name: "", address: to } });
+      if(receipt){
+        if(!result.messageId || result.messageId!==letter.messageId || result.accepted?.length!==1 ||
+          String(result.accepted[0])!==to || result.rejected?.length) throw Error("Incomplete SMTP acknowledgement");
+        receipt(result.messageId);
+      }
+    }
     // "550 no such user" is about this address, everything else about the way there.
     catch (error) { throw Number((error as { responseCode?: number }).responseCode) >= 500 && (error as { command?: string }).command === "RCPT TO" ? new Undeliverable("The mail server refused the address") : error; }
   };

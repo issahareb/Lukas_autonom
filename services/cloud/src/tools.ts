@@ -316,7 +316,7 @@ export class Toolbox {
   }
   private say(de: string, en: string) { return this.language === "de" ? de : en; }
 
-  async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal, dispatch?: Dispatch): Promise<ToolResult> {
+  async run(name: string, args: Record<string, unknown> | undefined, signal: AbortSignal, dispatch?: Dispatch, memoryDb?:Db): Promise<ToolResult> {
     if (!available(name)) return { ok: false, text: "Unknown tool" };
     // The providers read pages before they answer.
     const timeout = name === "web_search" && this.web.nimble && (args?.thorough === true || args?.purpose === "corroborate") ? 240_000
@@ -391,7 +391,7 @@ export class Toolbox {
             return { ok: false, text: this.say("Bleibt nur im Gespräch.", "Kept in this conversation only.") };
           const entry = space === "document" ? fact : fact.trim().replace(/\s+/gu, " ");
           await dispatch?.();
-          return await remember(this.db, this.account, [entry]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, noEffect:true, text: this.say("Das weiß ich schon.", "Already known.") };
+          return await remember(memoryDb??this.db, this.account, [entry]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, noEffect:true, text: this.say("Das weiß ich schon.", "Already known.") };
         }
         case "search_memory": {
           const found = await searchMemory(this.db, this.account, value("query"), this.memory);
