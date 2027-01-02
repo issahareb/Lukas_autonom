@@ -67,6 +67,7 @@ On Windows replace `python3` with `py -3` and use the Linux guest for Harbor.
 python3 -I -S -B bench/test_prepare.py
 node --experimental-strip-types --test bench/agent.test.mjs
 python3 -I -S -B bench/test_review.py
+python3 -I -S -B bench/test_receipts.py
 ```
 
 These tests use generated files and temporary IPv4 loopback fixtures.
@@ -151,7 +152,7 @@ starting the reviewer. Separate answer fields are excluded. The starter cannot
 recognize a solution or hostile instruction embedded in the question itself.
 
 Send the initialization line over standard input. Wait for
-`{"ready":true,"schema":"lukas.agent.v1"}`. The user line triggers the first
+`{"ready":true,"schema":"lukas.agent.v2"}`. The user line triggers the first
 model request. This example does not give the model access to any tools.
 
 ```jsonl
@@ -160,16 +161,72 @@ model request. This example does not give the model access to any tools.
 ```
 
 The client returns a `message` plus cumulative `stats`. Close standard input to
-finish a task. For tools, pass ordinary Chat Completions function schemas in
-`tools`. A tool request is a proposal. Your host must authorize the action,
-validate all constraints in the official schema, enforce sandbox policy and
-return the real result with the exact `tool_call_id`. Never execute shell
-text or evaluate model output on the host. Do not reinterpret a timeout as a
-failure that can be retried. The worker accepts one pending action at a time.
+finish a task. Tool-free requests need no journal.
 
-```jsonl
-{"role":"tool","tool_call_id":"ID_FROM_THE_REQUEST","content":"Result from the isolated simulator"}
+### Tool receipts and recovery in v2
+
+The v1 tool frame containing only a call ID and text is rejected. For tools,
+use the Python host SDK below or launch the JSON Lines driver with
+`--journal-dir /absolute/private/directory --task-id RUN_TRIAL`. Create the
+directory outside the task, guest, checkout and log exports. On Unix make
+it owner-only (0700). On Windows restrict it to the runner account. Use a
+durable local filesystem with SQLite locking and one shared journal for all
+workers of that run. Never upload the database. Keep it across crashes and
+provider changes. A lost journal requires a manual check, never a new empty
+one for the same task.
+
+Choose a unique, opaque task ID per authorized trial, including the actual
+tenant and workspace in the runner's mapping. Keep it fixed across restarts
+and model changes. Never derive it from a provider call ID or model output.
+The host owns tool authorization, official schema validation, destination
+resolution, sandbox policy and independent verification of executor evidence.
+
+1. Supply ordinary tool definitions. A call is only a proposal. The response
+   adds a top-level `action_id` for the durable task and action position.
+2. With the same journal and task ID, call `claim` using reviewed arguments
+   and the resolved destination. Only the successful claimant may dispatch.
+   Use that exact operation and immutable destination. Pass the action ID as
+   the executor idempotency key and bind the challenge to the actual request.
+3. Validate evidence using the trusted executor channel or its read-only
+   status API. Check the source, actual destination, action ID, challenge,
+   arguments and result together. Never stamp cached text or the proposal as
+   evidence. If the executor cannot substantiate the outcome, stop on hold.
+4. Commit the observed result using `confirm`. Send its opaque receipt with
+   the exact result. Only the normal tool message reaches the model.
+
+```python
+from lukas_review.journal import Journal, Observation
+
+# Host integration sketch. approve and execute_and_verify are trusted host functions.
+book = Journal(private_directory, stable_task_id)
+name, approved, target = approve(proposal)
+ticket = book.claim(envelope["action_id"], name, approved, target)
+event = execute_and_verify(ticket, approved, target)
+receipt = book.confirm(Observation(
+    event.action_id, event.challenge, event.tool, event.actual_arguments,
+    event.actual_destination, event.content, event.reference,
+))
+frame = dict(role="tool", tool_call_id=proposal["id"],
+             content=event.content, receipt=receipt)
 ```
+
+With Python use `Session(..., journal=book)`, `session.action_id` and
+`session.step(frame)`. The host journal stores hashes of arguments,
+destination, result and reference along with action metadata. The private
+pipe binds each accepted result to its own worker, call and arguments.
+This protects against mismatched or replayed results. A compromised trusted
+host or an executor that lies about the result is outside this guarantee.
+
+After interruption, inspect `book.pending()`. Query by stable action ID using
+`book.reconcile(trusted_read_only_lookup)`. The lookup returns a verified
+`Observation` or no evidence. An absent, inconsistent or uncertain result
+leaves the action blocked. Never re-dispatch to find out what happened.
+To continue a verified transcript with Python, supply the complete ordered
+history including the original proposals and confirmed results without
+transport receipts. The journal checks every pair and rejects truncated
+or mismatched history. The CLI starts a fresh transcript and cannot resume
+a completed prefix. A new task ID, deleted database or a second filesystem
+would defeat deduplication. Use the same host state throughout a trial.
 
 The worker counts every model attempt, including at most one correction of a
 malformed response before any tool is called. It never automatically retries
@@ -224,6 +281,16 @@ agent_settings = dict(
 )
 ```
 
+For tool use, extend the trusted runner to call
+`agent.bind_host(book, authorize)` before `get_init_state`. The authorization
+callback receives a tool name and proposed arguments and must return the
+approved (name, arguments, resolved destination) tuple. Before dispatch,
+check the emitted tool against `agent.dispatch_ticket`. Submit independently
+verified evidence through `agent.confirm(observation)` before passing the
+matching ToolMessage. The stock runner lacks this side channel. With no
+binding, a tool proposal stops before it reaches the executor. A prior
+unresolved ToolMessage alone is insufficient to resume a trial.
+
 Pass these agent settings to the official runner alongside your independently
 chosen task IDs, seeds, user, trial count and grading options. Recreate the
 agent for every task. For a provider gateway add `"mode": "gateway"` and
@@ -238,7 +305,11 @@ The optional [text workspace adapter](lukas_review/harbor.py) targets
 [Harbor](https://github.com/harbor-framework/harbor) 0.30.0. Use the import
 path `lukas_review.harbor:LukasFilesAgent` in the agent configuration with a
 local `model_name` and explicit options, for example
-`{"port":11434,"max_calls":16,"isolated_workspace":true}`. Set the isolation
+`{"port":11434,"max_calls":16,"isolated_workspace":true,"journal_dir":"/absolute/private/directory","task_id":"TRIAL_ID"}`.
+Supply the actual stable trial ID and private directory. On restart after
+a lost write response, a fixed read-only check compares the destination
+and file contents. A match does not establish authorship and remains on hold.
+The probe cannot be selected by the model. Set the isolation
 flag only after verifying a dedicated disposable Linux environment. The
 adapter requires Docker, network mode `no-network`, no automatic or host
 mounts, no custom Compose files, no injected environment variables, a

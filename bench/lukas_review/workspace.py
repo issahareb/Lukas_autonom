@@ -154,7 +154,52 @@ def save(root, filename, text):
     }
 
 
+def fingerprint(value):
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":")).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def inspect_save(root, destination_hash, arguments_hash):
+    """Read-only recovery probe. Matching bytes alone do not prove authorship."""
+    with directory(root, ["results"]) as folder:
+        with os.scandir(folder) as entries:
+            for index, item in enumerate(entries):
+                check(index < 4000)
+                name = item.name
+                if not allowed(name) or fingerprint("results/" + name) != destination_hash:
+                    continue
+                page = read_text(root, "results/" + name)
+                text = page["text"]
+                if page["more"]:
+                    page = read_text(root, "results/" + name, PAGE)
+                    check(not page["more"])
+                    text += page["text"]
+                matches = fingerprint({"filename":name, "text":text}) == arguments_hash
+                return {"ok": True, "observation": "matches" if matches else "differs"}
+    return {"ok": True, "observation": "absent"}
+
+
+def destination(name, args):
+    if name == "save_result":
+        return "results/" + args["filename"]
+    if name == "read_text":
+        return args["path"]
+    if name == "list_files":
+        return args["directory"] or "."
+    raise ValueError()
+
+
 def perform(request, root="/tmp_workspace"):
+    # The receipt is produced in the fixed executor after the operation.
+    # It never comes from the model, generated file contents or tool arguments.
+    if type(request) is dict and set(request) == {"name", "args", "action", "challenge"}:
+        name, args = request["name"], request["args"]
+        result = perform({"name": name, "args": args}, root)
+        return {"result": result, "action": request["action"], "challenge": request["challenge"],
+                "name": name, "args_hash": fingerprint(args),
+                "target": destination(name, args)}
+
     try:
         check(
             sys.platform.startswith("linux")
@@ -167,6 +212,8 @@ def perform(request, root="/tmp_workspace"):
             and type(request["args"]) is dict
         )
         name, args = request["name"], request["args"]
+        if name == "inspect_save" and set(args) == {"destination_hash", "arguments_hash"}:
+            return inspect_save(root, **args)
         if name == "probe" and not args:
             with directory(root, []) as folder:
                 try:

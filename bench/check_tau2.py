@@ -41,6 +41,8 @@ from loguru import logger
 
 logger.remove()
 from lukas_review.tau2 import LukasAgent, register
+from lukas_review.journal import Journal, Observation
+import tempfile
 from tau2.agent.llm_agent import LLMAgent
 from tau2.data_model.message import (
     AssistantMessage,
@@ -125,6 +127,10 @@ class HostInterface(unittest.TestCase):
             ]
         ) as (port, requests):
             agent = new_agent(port, temperature=0)
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            agent.bind_host(Journal(folder.name, "trial-1"),
+                            lambda name, args: ("check_status", {"ref":"T1"}, "T1"))
             self.addCleanup(agent.close)
             agent.set_seed(17)
             state = agent.get_init_state(
@@ -147,6 +153,9 @@ class HostInterface(unittest.TestCase):
                 role="tool",
                 content="T1 is closed.",
             )
+            ticket = agent.dispatch_ticket
+            agent.confirm(Observation(ticket.action_id, ticket.challenge, "check_status",
+                                      {"ref":"T1"}, "T1", result.content, "test-receipt"))
             answer, state = agent.generate_next_message(
                 MultiToolMessage(role="tool", tool_messages=[result]), state
             )
@@ -183,27 +192,35 @@ class HostInterface(unittest.TestCase):
         with local_fixture([reply("I could not confirm.")]) as (port, requests):
             agent = new_agent(port)
             self.addCleanup(agent.close)
-            state = agent.get_init_state(
-                [UserMessage(role="user", content="T2?"), prior]
-            )
-            result = ToolMessage(
-                id="x",
-                requestor="assistant",
-                role="tool",
-                content="Permission denied",
-                error=True,
-            )
-            message, _ = agent.generate_next_message(result, state)
+            with self.assertRaises(ReviewHeld):
+                agent.get_init_state([UserMessage(role="user", content="T2?"), prior])
+            self.assertFalse(requests)
+
+    def test_verified_denial_recovers_without_redispatch(self):
+        with tempfile.TemporaryDirectory() as root, local_fixture([reply("I could not confirm.")]) as (port, requests):
+            agent = new_agent(port)
+            self.addCleanup(agent.close)
+            book = Journal(root, "resume-denial")
+            args = {"ref":"T2"}
+            action = book.propose(0, "check_status", args)
+            ticket = book.claim(action, "check_status", args, "T2")
+            book.reconcile(lambda key: Observation(key, ticket.challenge, "check_status", args,
+                "T2", '{"error":true,"content":"Permission denied"}', "denial-1"))
+            agent.bind_host(book, lambda *_: self.fail("unexpected redispatch"))
+            state = agent.get_init_state([
+                UserMessage(role="user",content="T2?"),
+                AssistantMessage(role="assistant",
+                    tool_calls=[ToolCall(id="x",name="check_status",arguments=args)]),
+                ToolMessage(id="x",requestor="assistant",role="tool",content="Permission denied",error=True),
+            ])
+            message, _ = agent.generate_next_message(UserMessage(role="user",content="Continue."), state)
             self.assertIn("could not", message.content)
             self.assertEqual(len(requests), 1)
             history = requests[0]["body"]["messages"]
-            self.assertEqual(
-                decode(history[-2]["tool_calls"][0]["function"]["arguments"]),
-                {"ref": "T2"},
-            )
-            self.assertIn("Permission denied", history[-1]["content"])
-            self.assertIn("error", history[-1]["content"].lower())
-            self.assertEqual(history[-1]["tool_call_id"], "x")
+            self.assertEqual(decode(history[-3]["tool_calls"][0]["function"]["arguments"]), args)
+            self.assertIn("Permission denied", history[-2]["content"])
+            self.assertIn("error", history[-2]["content"].lower())
+            self.assertEqual(history[-2]["tool_call_id"], "x")
 
     def test_wrong_actor_replay_or_parallel_calls_are_held_before_model_use(self):
         for kind in (

@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lukas_review.client import (
+    Journal,
     LIMIT,
     Profile,
     ReviewHeld,
@@ -67,6 +68,8 @@ def main():
         required=True,
         help="Maximum calls in this process, including pre-action repairs",
     )
+    parser.add_argument("--journal-dir", help="Private absolute host directory outside the guest")
+    parser.add_argument("--task-id", help="Stable host task ID, reused across restarts and models")
     parser.add_argument("--max-output-tokens", type=int, default=2048)
     parser.add_argument("--timeout-seconds", type=int, default=90)
     parser.add_argument("--temperature", type=float)
@@ -90,12 +93,19 @@ def main():
             type(frame) is dict and set(frame) == {"policy", "tools"},
             "expected_policy_and_tools",
         )
-        with Session(profile, frame["policy"], frame["tools"]) as session:
-            send({"ready": True, "schema": "lukas.agent.v1"})
+        journal = None
+        if frame["tools"]:
+            require(args.journal_dir and args.task_id, "journal_required")
+            journal = Journal(args.journal_dir, args.task_id)
+        with Session(profile, frame["policy"], frame["tools"], journal=journal) as session:
+            send({"ready": True, "schema": "lukas.agent.v2"})
             last = None
             while (turn := read()) is not None:
                 last = session.step(turn)
-                send({"message": last, "stats": session.stats})
+                envelope = {"message": last, "stats": session.stats}
+                if session.action_id:
+                    envelope["action_id"] = session.action_id
+                send(envelope)
             require(not last or not last.get("tool_calls"), "tool_result_required")
         return 0
     except ReviewHeld as err:

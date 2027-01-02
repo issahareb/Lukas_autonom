@@ -72,7 +72,8 @@ class SimulatedTask(unittest.IsolatedAsyncioTestCase):
         )
 
     def build(self, port, **flags):
-        options = {"max_calls": 5, "port": port, "isolated_workspace": True, **flags}
+        options = {"max_calls": 5, "port": port, "isolated_workspace": True,
+                   "journal_dir": str(self.root), "task_id": "harbor-check", **flags}
         config = AgentConfig(
             import_path="lukas_review.harbor:LukasFilesAgent",
             model_name="review-alias",
@@ -117,6 +118,24 @@ class SimulatedTask(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ReviewHeld):
                 await agent.run("Again", self.environment, context)
             self.assertEqual(len(requests), 4)
+
+    async def test_lost_reply_is_checked_on_restart_without_a_second_write(self):
+        with local_fixture([call("save_result", {"filename":"done.txt","text":"done"})]) as (port, requests):
+            agent = self.build(port)
+            await agent.setup(self.environment)
+
+            async def lost(*args, **kwargs):
+                await self.guest(*args, **kwargs)
+                raise TimeoutError()
+
+            self.environment.exec = AsyncMock(side_effect=lost)
+            with self.assertRaisesRegex(ReviewHeld, "outcome_unknown"):
+                await agent.run("Store result", self.environment, AgentContext())
+            self.environment.exec = AsyncMock(side_effect=self.guest)
+            with self.assertRaisesRegex(ReviewHeld, "matching_file_needs_receipt"):
+                await self.build(port).setup(self.environment)
+            self.assertEqual(self.events, ["probe", "save_result", "inspect_save"])
+            self.assertEqual(len(requests), 1)
 
     async def test_policy_is_checked_again_after_setup_and_before_each_operation(self):
         def change(_):

@@ -25,6 +25,7 @@ FILES = (
     "bench/check_tau2.py",
     "bench/lukas_review/__init__.py",
     "bench/lukas_review/client.py",
+    "bench/lukas_review/journal.py",
     "bench/lukas_review/harbor.py",
     "bench/lukas_review/tau2.py",
     "bench/lukas_review/workspace.py",
@@ -33,6 +34,7 @@ FILES = (
     "bench/reviewer.Caddyfile",
     "bench/test_prepare.py",
     "bench/test_review.py",
+    "bench/test_receipts.py",
     "bench/test_workspace.py",
     "lib/lukas-core/LICENSE",
     "lib/lukas-core/NOTICE",
@@ -78,6 +80,7 @@ Nothing needs to be uploaded or registered. Never paste an API key here.
 
 ~~~sh
 python3 -I -S -B bench/test_review.py
+python3 -I -S -B bench/test_receipts.py
 python3 -I -S -B bench/prepare.py --plan https://github.com/sierra-research/tau2-bench
 ~~~
 

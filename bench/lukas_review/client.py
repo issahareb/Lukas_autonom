@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Host-side bridge to the shared L.U.K.A.S. loop. No SDK or key store."""
 
+import hashlib
+import hmac
 import json
+import secrets
 import queue
 import re
 import shutil
@@ -12,17 +15,10 @@ import weakref
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .journal import Journal, ReviewHeld, require
+
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT = 2_000_000
-
-
-class ReviewHeld(RuntimeError):
-    """Stop the task. This is not a score or confirmation that an action failed."""
-
-
-def require(condition, reason="invalid_request"):
-    if not condition:
-        raise ReviewHeld(reason)
 
 
 def _unique(items):
@@ -108,12 +104,33 @@ def _stop(process):
 class Session:
     """One bounded worker and one pending decision at a time. Always close after a task."""
 
-    def __init__(self, profile, policy, tools, history=None):
+    def __init__(self, profile, policy, tools, history=None, *, journal=None):
         require(
             type(profile) is Profile
             and isinstance(policy, str)
             and isinstance(tools, list)
         )
+        require(journal is None or type(journal) is Journal, "invalid_journal")
+        self.journal = journal
+        self._key = secrets.token_bytes(32)
+        self._pending = None
+        self._slot = 0
+        # History is not an alternate ingress for raw tool results.
+        checked = []
+        for item in history or []:
+            require(type(item) is dict, "invalid_history")
+            if item.get("role") == "tool":
+                checked.append(self._result(item, history=True))
+            else:
+                require(self._pending is None, "tool_result_required")
+                if item.get("role") == "assistant" and item.get("tool_calls"):
+                    self._remember(item, history=True)
+                checked.append(item)
+        if journal:
+            journal.resume(self._slot)
+        if self._pending:
+            # An open historical tool may be resumed only after host reconciliation.
+            raise ReviewHeld("verified_history_required")
         self._profile = profile
         self._lock = threading.Lock()
         self._stats = None
@@ -121,7 +138,8 @@ class Session:
             **asdict(profile),
             "policy": policy,
             "tools": tools,
-            "history": [] if history is None else history,
+            "history": checked,
+            "receipt_key": self._key.hex(),
         }
         node = shutil.which("node")
         require(node and Path(node).is_absolute(), "node_required")
@@ -214,14 +232,58 @@ class Session:
             )
         return reply
 
+    @property
+    def action_id(self):
+        return self._pending[0] if self._pending else None
+
+    def _remember(self, message, *, history=False):
+        calls = message["tool_calls"]
+        require(type(calls) is list and len(calls) == 1 and type(calls[0]) is dict,
+                "invalid_tool")
+        call = calls[0]
+        fn = call.get("function")
+        require(type(fn) is dict and type(call.get("id")) is str
+                and type(fn.get("name")) is str and type(fn.get("arguments")) is str,
+                "invalid_tool")
+        args = decode(fn["arguments"])
+        require(type(args) is dict, "invalid_tool")
+        require(self.journal is not None, "journal_required")
+        action = None if history else self.journal.propose(self._slot, fn["name"], args)
+        self._pending = (action, call["id"], fn["name"], fn["arguments"])
+
+    def _result(self, item, *, history=False):
+        require(self._pending is not None and type(item) is dict
+                and item.get("role") == "tool" and item.get("tool_call_id") == self._pending[1]
+                and type(item.get("content")) is str, "tool_result_required")
+        fields = {"role", "tool_call_id", "content"}
+        require(set(item) == (fields if history else fields | {"receipt"}), "receipt_required")
+        expected, call_id, tool, raw = self._pending
+        action, destination, receipt = self.journal.verified(self._slot, tool, decode(raw), item["content"])
+        if not history:
+            require(action == expected and item["receipt"] == receipt, "unverified_receipt")
+        # Only this private envelope crosses the worker pipe. Neither the host
+        # receipt nor the per-process key goes into provider-facing messages.
+        payload = [action, destination, call_id, tool, raw, item["content"]]
+        mac = hmac.new(self._key, encode(payload)[:-1], hashlib.sha256).hexdigest()
+        self._slot += 1
+        self._pending = None
+        return {key: item[key] for key in fields} | {
+            "proof": {"action": action, "destination": destination, "mac": mac}
+        }
+
     def step(self, message):
         require(self._lock.acquire(blocking=False), "busy")
         try:
+            require(type(message) is dict)
+            if self._pending or message.get("role") == "tool":
+                message = self._result(message)
             reply = self._exchange(message, self._profile.timeout_seconds * 2 + 10)
             require(
                 set(reply) == {"message", "stats"} and type(reply["message"]) is dict,
                 "invalid_reply",
             )
+            if reply["message"].get("tool_calls"):
+                self._remember(reply["message"])
             return reply["message"]
         except BaseException:
             self.close()
