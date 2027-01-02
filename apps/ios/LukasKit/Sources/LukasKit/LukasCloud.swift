@@ -414,6 +414,28 @@ public final class LukasCloud: Sendable {
     public func send(newsMail id: Int) async throws { _ = try await line.call("POST", "/cloud/news-mails/\(id)/send") }
     public func delete(newsMail id: Int) async throws { _ = try await line.call("DELETE", "/cloud/news-mails/\(id)") }
 
+    // MARK: A direct turn in the signed-in conversation
+
+    public enum DirectOperation: String, Sendable { case start, check, tool, finish, cancel }
+
+    /// Only the account's existing session may authenticate these requests.
+    /// Transport refuses redirects. Neither paths nor headers come from model output.
+    public func directPlan(_ operation: DirectOperation, conversation: Int, body: Data) async throws -> Data {
+        guard address.isEncrypted, conversation > 0 else { throw LukasError.notLukas }
+        var request = line.request("POST", "/cloud/direct/\(conversation)/\(operation.rawValue)")
+        guard let auth = request.value(forHTTPHeaderField: "Authorization"),
+              auth.hasPrefix("Bearer "), auth.utf8.count > 7 else { throw LukasError.unauthorized }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        request.timeoutInterval = operation == .tool ? 300 : (operation == .cancel ? 10 : 45)
+        request.httpBody = body
+        let limit = operation == .start ? 32 * 1024 * 1024 : 2 * 1024 * 1024
+        let (head, data) = try await line.transport.load(request, limit: limit)
+        guard head.statusCode == 200 else { throw LukasError.server(status: head.statusCode, message: nil) }
+        guard head.url == request.url, head.mimeType == "application/json" else { throw LukasError.notLukas }
+        return data
+    }
+
     // MARK: What he does on his own
 
     public func jobs() async throws -> [Job] { try await line.get("/cloud/jobs") }

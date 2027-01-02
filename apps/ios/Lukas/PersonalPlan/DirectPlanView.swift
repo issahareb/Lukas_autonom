@@ -1,378 +1,211 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import PhotosUI
+import LukasKit
 import SwiftUI
 
-/// This chat belongs to the device. It can open before any Lukas sign-in.
+/// The signed-in app only presents a routing sheet. A phone without a Lukas
+/// account uses ConversationView and the same ChatModel with a local store.
 struct DirectPlanView: View {
     @Bindable var plan: DirectPlan
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var still
-    @AppStorage("directPlan.didExplainUsage") private var welcomed = false
-    @State private var welcome = false
-    @State private var path: [Panel] = []
-    @State private var confirmation: Action?
-    @State private var draft: String
     @State private var note = ""
-    @State private var noteFailed = false
-    @State private var useMemory = false
-    @State private var allowAgents = false
-    @State private var allowBackground = false
-    @State private var selection: PhotosPickerItem?
-    @State private var photo: AnalysisPhoto?
-    @State private var photoFailed = false
-    @FocusState private var typing: Bool
-
-    private enum Panel: Hashable { case options, memory, usage }
-    private enum Action: Equatable { case disconnect, clear, remove(UUID) }
-
-    init(plan: DirectPlan, draft: String) {
-        self.plan = plan
-        _draft = State(initialValue: draft)
-    }
-
-    private var visible: Bool { phase == .active && !app.isLocked }
-    private var occupied: Bool { plan.running || plan.busy }
-    private var canSend: Bool {
-        visible && !occupied && plan.identity?.models.contains(plan.model) == true &&
-        selection == nil && !photoFailed && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
+    @State private var confirmDisconnect = false
+    @State private var confirmClear = false
+    @State private var showOptions = false
+    private var local: Bool { app.service == nil }
+    private var locked: Bool { app.isLocked || phase != .active || app.directPlanScope != plan.scope }
+    private var inUse: Bool { plan.running || plan.busy || app.chat?.isBusy == true || app.chat?.waiting.isEmpty == false || plan.localChat?.isBusy == true }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             Group {
-                if let identity = plan.identity { conversation(identity) }
-                else { signIn }
+                if local, let chat = plan.localChat {
+                    ConversationView(chat: chat).id(ObjectIdentifier(chat))
+                        .navigationDestination(isPresented: $showOptions) { options }
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button { showOptions = true } label: { Label("ChatGPT", systemImage: "slider.horizontal.3") }
+                            }
+                        }
+                } else { options }
             }
             .background(Color.paper).foregroundStyle(.ink)
-            .navigationTitle(t("ChatGPT plan", "ChatGPT-Abo"))
+            .navigationTitle(local ? "L.U.K.A.S." : t("Chat usage", "Chat-Abrechnung"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(plan.mayContinue ? t("Keep working", "Weiterarbeiten") : t("Done", "Fertig")) { dismiss() }
-                        .disabled(plan.running && !plan.mayContinue)
-                }
-                if plan.identity != nil {
-                    ToolbarItem(placement: .primaryAction) { menu }
-                }
-            }
-            .navigationDestination(for: Panel.self) { panel in
-                switch panel {
-                case .options: options
-                case .memory: memories
-                case .usage: measurements
+                    Button(t("Done", "Fertig")) { dismiss() }
+                        .disabled(local && plan.running)
                 }
             }
         }
-        .interactiveDismissDisabled(plan.running && !plan.mayContinue)
+        .onChange(of: plan.identity?.session) { _, current in
+            if current == nil { showOptions = false; note = "" }
+        }
+        .onDisappear { plan.saveOptions() }
+        .interactiveDismissDisabled(local && plan.running)
         .presentationDetents([.large]).presentationBackground(Color.paper)
-        .tint(.glowText)
-        .privacySensitive()
-        .opacity(visible ? 1 : 0)
-        .allowsHitTesting(visible).accessibilityHidden(!visible)
-        .onChange(of: visible) {
-            if !visible {
-                typing = false
-                confirmation = nil
-                resetPermissions()
+        .tint(.glowText).privacySensitive()
+        .opacity(locked ? 0 : 1).allowsHitTesting(!locked).accessibilityHidden(locked)
+        .confirmationDialog(t("Disconnect ChatGPT?", "ChatGPT trennen?"), isPresented: $confirmDisconnect) {
+            Button(t("Disconnect", "Trennen"), role: .destructive) {
+                guard !locked && !inUse else { return }
+                plan.disconnect()
             }
-        }
-        .onChange(of: plan.identity?.session, initial: true) { previous, current in
-            if previous != nil && previous != current { resetLocalState() }
-            if current != nil && !welcomed { welcome = true }
-        }
-        .onChange(of: plan.model) { resetPermissions() }
-        .onChange(of: plan.memories.map(\.id)) { useMemory = false }
-        .task(id: selection) {
-            guard let item = selection else { return }
-            let image = try? await item.loadTransferable(type: AnalysisPhoto.self)
-            guard !Task.isCancelled, selection == item else { return }
-            photo = image
-            photoFailed = image == nil
-            selection = nil
-            resetPermissions()
-        }
-        .alert(t("You’re using your ChatGPT plan", "Du nutzt dein ChatGPT-Abo"), isPresented: $welcome) {
-            Button(t("Got it", "Verstanden")) { welcomed = true }
-        } message: {
-            Text(t("Requests here use your ChatGPT allowance or permitted credits. Manage your limits in ChatGPT settings.",
-                   "Anfragen hier nutzen dein ChatGPT-Kontingent oder freigegebene Credits. Deine Limits verwaltest du in den ChatGPT-Einstellungen."))
-        }
-        .confirmationDialog(t("Confirm deletion", "Löschen bestätigen"), isPresented: Binding(
-            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), titleVisibility: .visible, presenting: confirmation) { action in
-            Button(action == .disconnect ? t("Disconnect and erase", "Trennen und löschen") : t("Delete", "Löschen"),
-                   role: .destructive) { confirm(action) }
             Button(t("Cancel", "Abbrechen"), role: .cancel) {}
-        } message: { action in
-            switch action {
-            case .disconnect:
-                Text(t("Disconnect ChatGPT and erase this chat and all its local memories from the iPhone?",
-                       "ChatGPT trennen und diesen Chat mit allen lokalen Erinnerungen vom iPhone löschen?"))
-            case .clear:
-                Text(t("Delete this chat? Your saved memories will stay.", "Diesen Chat löschen? Deine gespeicherten Erinnerungen bleiben erhalten."))
-            case .remove:
-                Text(t("Delete this local memory?", "Diese lokale Erinnerung löschen?"))
-            }
+        } message: {
+            Text(local ? t("This also deletes the local chat and local notes.", "Damit löschst du auch den lokalen Chat und die lokalen Notizen.")
+                 : t("Your Lukas conversations and memories will stay in your account.", "Gespräche und Erinnerungen bleiben in deinem Lukas-Konto."))
         }
-    }
-
-    private var signIn: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                RowSymbol(name: "iphone")
-                Text(t("Chat directly from your iPhone", "Direkt vom iPhone chatten"))
-                    .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Text(t("Connect your own ChatGPT account. You can use this chat without a paid Lukas subscription.",
-                       "Verbinde dein ChatGPT-Konto. Dieser Chat funktioniert auch ohne kostenpflichtiges Lukas-Abo."))
-                VStack(alignment: .leading, spacing: 16) {
-                    explanation("arrow.up.right", historyNote)
-                    explanation("gauge.with.dots.needle.50percent", t("Your ChatGPT limits and any credits you allow apply. No automatic switch to API billing.",
-                                                                       "Deine ChatGPT-Limits und freigegebene Credits gelten. Kein automatischer Wechsel zur API-Abrechnung."))
-                    explanation("clock", executionNote)
-                }.padding(16).cardSurface(22)
-                notice
-                Button { if visible && !occupied { plan.connect() } } label: {
-                    HStack(spacing: 10) {
-                        if occupied { ProgressView() }
-                        else { Image("ChatGPT").renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22) }
-                        Text(t("Continue with ChatGPT", "Mit ChatGPT fortfahren"))
-                    }
-                }
-                .buttonStyle(.actionWide).disabled(occupied)
-                .accessibilityIdentifier("direct-plan-login")
-                HStack {
-                    Link(t("Lukas privacy", "Lukas-Datenschutz"), destination: Links.privacy)
-                    Spacer()
-                    Link(t("OpenAI privacy", "OpenAI-Datenschutz"), destination: URL(string: "https://openai.com/policies/privacy-policy/")!)
-                }.font(.footnote.weight(.medium))
-                usageLink.font(.footnote.weight(.medium))
-            }
-            .padding(22)
+        .confirmationDialog(t("Delete local chat?", "Lokalen Chat löschen?"), isPresented: $confirmClear) {
+            Button(t("Delete", "Löschen"), role: .destructive) { if !locked && !inUse { plan.clearLocalChat() } }
         }
-    }
-
-    private func explanation(_ icon: String, _ text: String) -> some View {
-        Label { Text(text).font(.subheadline) } icon: { Image(systemName: icon).foregroundStyle(.glowText) }
-    }
-
-    private var executionNote: String {
-        t("Allow Lukas to continue this task after switching apps. iOS determines how much time is available and can stop the task. Force-quitting ends it.",
-          "Mit deiner Freigabe kann Lukas nach einem App-Wechsel weiterarbeiten. iOS bestimmt die verfügbare Zeit und kann den Auftrag stoppen. Erzwungenes Beenden bricht ihn ab.")
-    }
-
-    private var historyNote: String {
-        t("Lukas saves this chat only on your iPhone. Each time you send, the latest messages go directly to OpenAI with your new text. A photo is sent only for the task you attach it to.",
-          "Lukas speichert diesen Chat nur auf deinem iPhone. Beim Senden gehen die letzten Nachrichten zusammen mit dem neuen Text direkt an OpenAI. Ein Foto wird nur für den Auftrag übermittelt, dem du es hinzufügst.")
-    }
-
-    private var menu: some View {
-        Menu {
-            Button { path.append(.memory) } label: { Label(t("Local memories", "Lokale Erinnerungen"), systemImage: "brain") }
-            Button { path.append(.usage) } label: { Label(t("Measurements", "Messwerte"), systemImage: "chart.bar") }
-            Divider()
-            Button(role: .destructive) { confirmation = .clear } label: {
-                Label(t("Delete chat", "Chat löschen"), systemImage: "trash")
-            }.disabled(occupied || plan.messages.isEmpty)
-            Button(role: .destructive) { confirmation = .disconnect } label: {
-                Label(t("Disconnect and erase", "Trennen und löschen"), systemImage: "person.crop.circle.badge.minus")
-            }.disabled(occupied)
-        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel(t("Chat options", "Chatoptionen")) }
-    }
-
-    private func conversation(_ identity: DirectPlanIdentity) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t("Using ChatGPT plan", "Mit ChatGPT-Abo")).font(.subheadline.bold())
-                    Text(identity.account).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.muted)
-                }
-                Spacer(minLength: 0)
-                Picker(t("Model", "Modell"), selection: $plan.model) {
-                    ForEach(identity.models, id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.menu).disabled(occupied).accessibilityIdentifier("direct-plan-model")
-            }
-            .padding(.horizontal, 18).padding(.bottom, 10)
-            Divider()
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if plan.messages.isEmpty && !plan.running {
-                            Text(t("What would you like to work on?", "Woran möchtest du arbeiten?")).font(.title2.bold())
-                            Text(t("This chat goes straight to OpenAI. Ask about a photo, calculate a result or compare ideas. Use options to include saved notes or independent analyses.",
-                                   "Dieser Chat geht direkt an OpenAI. Frag nach einem Foto, lass etwas berechnen oder vergleiche Ideen. Unter Optionen kannst du gespeicherte Notizen oder unabhängige Analysen einbeziehen."))
-                                .font(.subheadline).foregroundStyle(.muted)
-                        }
-                        ForEach(plan.messages, id: \.id) { message in
-                            if message.user {
-                                Text(message.text).textSelection(.enabled).padding(14)
-                                    .background(Color.glowSoft, in: .rect(cornerRadius: 19))
-                                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 24)
-                            } else {
-                                Text(message.text).textSelection(.enabled).lineSpacing(3)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        notice
-                        Color.clear.frame(height: 1).id("end")
-                    }.padding(18)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: plan.messages.last?.id, initial: true) { _, last in
-                    guard last != nil else { return }
-                    withAnimation(still ? nil : .easeOut(duration: 0.18)) { reader.scrollTo("end", anchor: .bottom) }
-                }
-                .onChange(of: plan.notice) { if plan.notice != nil { reader.scrollTo("end", anchor: .bottom) } }
-            }
-            composer
-        }
-    }
-
-    @ViewBuilder private var notice: some View {
-        if let message = plan.notice, !message.isEmpty {
-            Label(message, systemImage: "info.circle").font(.subheadline).foregroundStyle(.warn)
-                .padding(12).background(Color.warnSoft, in: .rect(cornerRadius: 16))
-        }
-    }
-
-    private var composer: some View {
-        VStack(spacing: 10) {
-            Divider()
-            if occupied {
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(plan.progress ?? t("Working…", "In Arbeit …")).font(.subheadline).lineLimit(3)
-                    Spacer()
-                    if plan.running {
-                        Button(t("Stop", "Stoppen"), role: .destructive) { plan.stop() }
-                            .accessibilityIdentifier("direct-plan-stop")
-                    }
-                }
-            } else {
-                photoPreview
-                HStack(alignment: .bottom, spacing: 8) {
-                    PhotosPicker(selection: Binding(get: { selection }, set: { item in
-                        guard let item else { return }
-                        clearPhoto()
-                        selection = item
-                    }), matching: .images, preferredItemEncoding: .current) {
-                        Image(systemName: "photo").font(.title3).frame(width: 44, height: 44)
-                            .accessibilityLabel(t("Choose a photo for analysis", "Foto zur Analyse auswählen"))
-                    }.accessibilityIdentifier("direct-plan-photo")
-                    TextField(t("Message", "Nachricht"), text: $draft, axis: .vertical)
-                        .lineLimit(1...5).focused($typing).padding(.vertical, 11)
-                        .accessibilityIdentifier("direct-plan-draft")
-                    Button { send() } label: {
-                        Image(systemName: "arrow.up").font(.headline.weight(.bold)).frame(width: 44, height: 44)
-                            .foregroundStyle(Color.onAction).background(Color.action, in: .circle)
-                            .opacity(canSend ? 1 : 0.35)
-                    }
-                    .disabled(!canSend).accessibilityLabel(t("Send with ChatGPT plan", "Mit ChatGPT-Abo senden"))
-                    .accessibilityIdentifier("direct-plan-send")
-                }
-                .padding(6).cardSurface(26)
-            }
-            HStack {
-                if !occupied {
-                    Button { typing = false; path.append(.options) } label: {
-                        Label(optionSummary, systemImage: "slider.horizontal.3")
-                    }.accessibilityIdentifier("direct-plan-options")
-                }
-                Spacer()
-                usageLink
-            }.font(.footnote.weight(.medium))
-        }.padding(.horizontal, 14).padding(.bottom, 8).background(Color.paper)
-    }
-
-    @ViewBuilder private var photoPreview: some View {
-        if photo != nil || selection != nil || photoFailed {
-            HStack(spacing: 12) {
-                if let photo {
-                    Image(decorative: photo.preview, scale: 1).resizable().scaledToFit().frame(width: 56, height: 56)
-                        .clipShape(.rect(cornerRadius: 10))
-                    Text(t("Analysis only. The resized photo goes to OpenAI when you send.",
-                           "Nur zur Analyse. Das verkleinerte Foto geht beim Senden an OpenAI."))
-                } else if photoFailed {
-                    Text(t("Choose a different photo or remove it.", "Wähle ein anderes Foto oder entferne es.")).foregroundStyle(.warn)
-                } else { ProgressView(t("Preparing photo", "Foto wird vorbereitet")) }
-                Spacer(minLength: 0)
-                Button { clearPhoto() } label: { Image(systemName: "xmark.circle.fill").font(.title3).frame(width: 44, height: 44) }
-                    .accessibilityLabel(t("Remove photo", "Foto entfernen"))
-            }.font(.footnote)
-        }
-    }
-
-    private var optionSummary: String {
-        var choices: [String] = []
-        if useMemory { choices.append(t("Memory", "Gedächtnis")) }
-        if allowAgents { choices.append(t("Agents", "Agenten")) }
-        if allowBackground { choices.append(t("Background", "Hintergrund")) }
-        return choices.isEmpty ? t("Options", "Optionen") : choices.joined(separator: " · ")
     }
 
     private var options: some View {
         Form {
-            Section {
-                Toggle(t("Use local memories", "Lokale Erinnerungen nutzen"), isOn: $useMemory)
-                    .disabled(plan.memories.isEmpty)
-                NavigationLink(value: Panel.memory) {
-                    LabeledContent(t("Manage memories", "Erinnerungen verwalten"), value: plan.memories.count.formatted())
+            if !local {
+                Section {
+                    route(false, title: t("Lukas allowance", "Lukas-Kontingent"), icon: "sparkles")
+                    if plan.identity != nil {
+                        route(true, title: t("ChatGPT plan", "ChatGPT-Abo"), icon: "person.crop.circle")
+                    }
+                } header: { Text(t("For new messages", "Für neue Nachrichten")) }
+                footer: {
+                    Text(t("The chat stays in Lukas. With ChatGPT the relevant history, files, enabled memories and tool results go directly from your iPhone to OpenAI.",
+                           "Der Chat bleibt in Lukas. Mit ChatGPT gehen relevante Nachrichten, Dateien, freigegebene Erinnerungen und Werkzeugergebnisse vom iPhone direkt an OpenAI."))
                 }
-            } header: { Text(t("For this request only", "Nur für diese Anfrage")) }
-            footer: {
-                Text(t("Saved notes can go to OpenAI when enabled. Replies may quote them in the chat.",
-                       "Wenn du das erlaubst, können gespeicherte Notizen an OpenAI gehen und in Antworten auftauchen."))
             }
-            Section {
-                Toggle(t("Allow subagents", "Unteragenten erlauben"), isOn: $allowAgents)
-            } footer: {
-                Text(t("Independent analyses can use additional model calls and more of your allowance. These agents can only read.",
-                       "Unabhängige Analysen können zusätzliche Modellaufrufe und mehr Kontingent verbrauchen. Diese Agenten können nur lesen."))
+            if let message = plan.notice {
+                Section { Text(message).foregroundStyle(.warn).font(.footnote) }
             }
-            Section {
-                Toggle(t("Continue after switching apps", "Nach App-Wechsel weiterarbeiten"), isOn: $allowBackground)
-            } footer: { Text(executionNote) }
-            Section(t("Chat history", "Chatverlauf")) { Text(historyNote).font(.footnote).foregroundStyle(.muted) }
+            if let identity = plan.identity {
+                Section {
+                    LabeledContent("ChatGPT", value: identity.account)
+                    Picker(t("Model", "Modell"), selection: $plan.model) {
+                        ForEach(identity.models, id: \.self) { Text($0).tag($0) }
+                    }.accessibilityIdentifier("direct-plan-model")
+                } footer: {
+                    Text(local
+                        ? t("This chat is saved only on this iPhone. The conversation and the selected photo go to OpenAI when you send.",
+                            "Dieser Chat bleibt auf deinem iPhone gespeichert. Beim Senden gehen Gesprächskontext und ausgewähltes Foto an OpenAI.")
+                        : t("Your iPhone sends the relevant conversation, attachments and permitted tool results directly to OpenAI. Lukas saves messages, actions and results in this conversation. Your ChatGPT credentials stay on this iPhone.",
+                            "Das iPhone sendet den relevanten Verlauf, Anhänge und freigegebene Werkzeugergebnisse an OpenAI. Lukas speichert Nachrichten, Aktionen und Ergebnisse im selben Gespräch. Dein ChatGPT-Zugang bleibt auf diesem iPhone."))
+                }.disabled(inUse)
+                if local { localMemory }
+                optionsSection
+                if !local && !plan.selected {
+                    Section {
+                        Button(t("Use ChatGPT in this chat", "In diesem Chat mit ChatGPT fortfahren")) { select(true) }
+                            .accessibilityIdentifier("direct-plan-select")
+                    }.disabled(inUse)
+                }
+                Section {
+                    NavigationLink { measurements } label: { Label(t("Last task", "Letzter Auftrag"), systemImage: "chart.bar") }
+                    usageLink
+                    Button(t("Disconnect ChatGPT", "ChatGPT trennen"), role: .destructive) { confirmDisconnect = true }
+                        .disabled(inUse)
+                } footer: { Text(usageNote) }
+            } else {
+                Section {
+                    Label(t("Use your ChatGPT plan", "ChatGPT-Abo nutzen"), systemImage: "iphone")
+                        .font(.headline)
+                    Text(local
+                        ? t("Start on this iPhone without a Lukas account. This device has no access to memories, files or tools of a signed-out account.",
+                            "Starte auf diesem iPhone ohne Lukas-Konto. Erinnerungen, Dateien und Werkzeuge eines abgemeldeten Kontos bleiben gesperrt.")
+                        : t("Choose your own ChatGPT account for model calls. Keep the current chat, its files and your Lukas tools.",
+                            "Wähle dein ChatGPT-Konto für die Modellaufrufe. Du behältst den Chat mit seinen Dateien und deinen Lukas-Werkzeugen."))
+                    Text(usageNote).font(.footnote)
+                    if local {
+                        Text(t("OpenAI receives recent conversation context and selected photos. Messages are stored locally.",
+                               "OpenAI erhält den aktuellen Gesprächskontext und ausgewählte Fotos. Nachrichten werden lokal gespeichert."))
+                            .font(.footnote)
+                    }
+                    Button { if !locked && !inUse { plan.connect() } } label: {
+                        HStack(spacing: 10) {
+                            if plan.busy { ProgressView() }
+                            else { Image("ChatGPT").renderingMode(.template).resizable().scaledToFit().frame(width: 21, height: 21) }
+                            Text(t("Continue with ChatGPT", "Mit ChatGPT fortfahren"))
+                        }
+                    }.buttonStyle(.actionWide).disabled(inUse).accessibilityIdentifier("direct-plan-login")
+                }
+                Section {
+                    usageLink
+                    Link(t("Lukas privacy", "Lukas-Datenschutz"), destination: Links.privacy)
+                    Link(t("OpenAI privacy", "OpenAI-Datenschutz"), destination: URL(string: "https://openai.com/policies/privacy-policy/")!)
+                }
+            }
         }
-        .disabled(occupied)
-        .navigationTitle(t("Next request", "Nächste Anfrage"))
+        .navigationTitle(local ? "ChatGPT" : t("Chat usage", "Chat-Abrechnung"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var memories: some View {
-        Form {
-            Section {
-                TextField(t("Add a memory", "Erinnerung hinzufügen"), text: $note, axis: .vertical)
-                    .lineLimit(2...5).onChange(of: note) { noteFailed = false }
-                Button(t("Save on this iPhone", "Auf diesem iPhone speichern")) {
-                    if plan.remember(note) { note = ""; noteFailed = false }
-                    else { noteFailed = true }
-                }.disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if noteFailed {
-                    Text(t("Could not save this note.", "Die Notiz ließ sich nicht speichern.")).foregroundStyle(.warn)
-                }
-            } footer: {
-                Text(t("These are your own notes for this chat. Select them under Options for each request.",
-                       "Das sind deine eigenen Notizen für diesen Chat. Du kannst sie pro Anfrage unter Optionen freigeben."))
+    private func route(_ usePlan: Bool, title: String, icon: String) -> some View {
+        Button { select(usePlan) } label: {
+            HStack {
+                Label(title, systemImage: icon).foregroundStyle(.ink)
+                Spacer()
+                if plan.selected == usePlan { Image(systemName: "checkmark.circle.fill").foregroundStyle(.glowText) }
+            }.contentShape(.rect)
+        }
+        .disabled(inUse)
+        .accessibilityIdentifier(usePlan ? "funding-chatgpt" : "funding-lukas")
+        .accessibilityAddTraits(plan.selected == usePlan ? .isSelected : [])
+    }
+
+    private func select(_ enabled: Bool) {
+        guard !locked, !inUse else { return }
+        plan.select(enabled)
+        if plan.selected == enabled { dismiss() }
+    }
+
+    @ViewBuilder private var optionsSection: some View {
+        Section {
+            Toggle(t("Use memory", "Gedächtnis nutzen"), isOn: $plan.useMemory)
+                .accessibilityIdentifier("funding-memory")
+            if !local {
+                Toggle(t("Use Lukas tools", "Lukas-Werkzeuge nutzen"), isOn: $plan.useTools)
             }
-            Section(t("Saved memories", "Gespeicherte Erinnerungen")) {
-                if plan.memories.isEmpty { Text(t("No saved memories", "Keine gespeicherten Erinnerungen")).foregroundStyle(.muted) }
-                ForEach(plan.memories, id: \.id) { memory in
-                    HStack {
-                        Text(memory.text).textSelection(.enabled)
-                        Spacer()
-                        Button(role: .destructive) { confirmation = .remove(memory.id) } label: {
-                            Image(systemName: "trash").frame(width: 44, height: 44)
-                        }.buttonStyle(.borderless).accessibilityLabel(t("Remove memory", "Erinnerung löschen"))
+            Toggle(t("Allow subagents", "Unteragenten erlauben"), isOn: $plan.allowAgents)
+            Stepper(t("Model calls per task: \(plan.callLimit)", "Modellaufrufe pro Auftrag: \(plan.callLimit)"),
+                    value: $plan.callLimit, in: 4...96, step: 4)
+        } header: { Text(t("ChatGPT plan", "ChatGPT-Abo")) } footer: {
+            Text(t("Relevant memories can go to OpenAI. Subagents can work in parallel and share this allowance. External services can have their own costs. Sensitive actions require approval.",
+                   "Passende Erinnerungen können an OpenAI gehen. Unteragenten können parallel arbeiten und teilen sich das Limit. Externe Dienste können eigene Kosten verursachen. Sensible Aktionen erfordern deine Freigabe."))
+        }.disabled(inUse)
+        Section {
+            Toggle(t("Continue after switching apps", "Nach App-Wechsel weiterarbeiten"), isOn: $plan.useBackground)
+                .accessibilityIdentifier("direct-plan-background")
+        } header: { Text(t("Next request only", "Nur für die nächste Anfrage")) } footer: {
+            Text(t("iOS may stop the task. Force-quitting stops it. There is no automatic cloud takeover or switch to API billing.",
+                   "iOS kann den Auftrag stoppen. Wenn du die App wegwischst, endet die Ausführung. Es gibt keine automatische Cloud-Übernahme oder Umstellung auf API-Abrechnung."))
+        }.disabled(inUse)
+    }
+
+    private var usageNote: String {
+        t("ChatGPT limits and any credits you allow apply. Voice and media generation are separate. No automatic fallback.",
+          "Es gelten deine ChatGPT-Limits und freigegebene Credits. Sprache und Medienerzeugung sind separat. Kein automatischer Wechsel auf ein anderes Kontingent.")
+    }
+
+    private var localMemory: some View {
+        Section {
+            TextField(t("Add a memory", "Erinnerung hinzufügen"), text: $note, axis: .vertical)
+            Button(t("Save on this iPhone", "Auf diesem iPhone speichern")) {
+                if plan.remember(note) { note = "" }
+            }.disabled(note.isEmpty)
+            ForEach(plan.memories) { item in
+                HStack {
+                    Text(item.text)
+                    Spacer()
+                    Button(role: .destructive) { plan.removeMemory(item.id) } label: {
+                        Image(systemName: "trash").accessibilityLabel(t("Delete", "Löschen"))
                     }
                 }
             }
-        }
-        .disabled(occupied)
-        .navigationTitle(t("Local memories", "Lokale Erinnerungen"))
-        .navigationBarTitleDisplayMode(.inline)
+            Button(t("Delete local chat", "Lokalen Chat löschen"), role: .destructive) { confirmClear = true }
+        } header: { Text(t("This iPhone", "Dieses iPhone")) }.disabled(inUse)
     }
 
     private var measurements: some View {
@@ -400,43 +233,47 @@ struct DirectPlanView: View {
         Link(t("Manage usage", "Verbrauch verwalten"), destination: URL(string: "https://chatgpt.com/settings/usage")!)
     }
 
-    private func send() {
-        guard canSend else { return }
-        let accepted = plan.send(draft, image: photo?.jpeg, useMemory: useMemory,
-                                 allowAgents: allowAgents, allowBackground: allowBackground)
-        resetPermissions()
-        if accepted { typing = false; draft = ""; clearPhoto() }
-    }
 
-    private func confirm(_ action: Action) {
-        guard visible, !occupied else { return }
-        switch action {
-        case .disconnect: resetLocalState(); plan.disconnect()
-        case .clear: plan.clearChat()
-        case .remove(let id): plan.removeMemory(id)
+}
+
+/// Approval is local, scoped to one server challenge and usable only in the foreground.
+struct DirectPlanApprovalView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var phase
+    let plan: DirectPlan
+    let item: PlanPermission
+    @State private var deciding = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(item.name).font(.headline)
+                    Text(item.detail)
+                } header: { Text(t("Review action", "Aktion prüfen")) }
+                Section {
+                    Text(item.arguments).font(.footnote.monospaced()).textSelection(.enabled)
+                } header: { Text(t("Exact parameters", "Genaue Angaben")) }
+                Section {
+                    Button(t("Allow once", "Einmal erlauben")) {
+                        guard !deciding else { return }
+                        deciding = true
+                        Task { @MainActor in
+                            var allow = true
+                            if app.confirmsWithFaceID {
+                                allow = await AppState.isOwner(t("Confirm this action", "Diese Aktion bestätigen"))
+                            }
+                            plan.resolve(item.id, allowed: allow && !app.isLocked)
+                            deciding = false
+                        }
+                    }.disabled(deciding).accessibilityIdentifier("direct-plan-approve")
+                    Button(t("Decline", "Ablehnen"), role: .destructive) { plan.resolve(item.id, allowed: false) }
+                }
+            }.navigationTitle(t("Approval", "Freigabe")).navigationBarTitleDisplayMode(.inline)
         }
-    }
-
-    private func resetPermissions() {
-        useMemory = false
-        allowAgents = false
-        allowBackground = false
-    }
-
-    private func clearPhoto() {
-        selection = nil
-        photo = nil
-        photoFailed = false
-        resetPermissions()
-    }
-
-    private func resetLocalState() {
-        path.removeAll()
-        confirmation = nil
-        welcome = false
-        draft = ""
-        note = ""
-        noteFailed = false
-        clearPhoto()
+        .privacySensitive()
+        .opacity(phase == .active && !app.isLocked ? 1 : 0)
+        .allowsHitTesting(phase == .active && !app.isLocked)
+        .onDisappear { plan.resolve(item.id, allowed: false) }
     }
 }

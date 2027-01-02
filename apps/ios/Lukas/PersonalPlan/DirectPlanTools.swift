@@ -35,7 +35,7 @@ enum DirectPlanTools {
             result.append(function("search_memory", "Find up to five saved notes containing a phrase. Empty query returns recent notes.", ["query": string]))
         }
         if agents {
-            result.append(function("ask_subagent", "Request one independent read-only analysis. Provide a self-contained task. The analyst has no chat history, photos or tools.", ["task": string]))
+            result.append(function("ask_subagent", "Give one independent helper a self-contained task. It can use approved read-only tools. Request parallel helpers with separate calls in this round.", ["task": string]))
         }
         return result
     }

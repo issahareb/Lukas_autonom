@@ -183,17 +183,27 @@ function resumesInterruptedWork(text: string): boolean {
     || /^(?:please )?(?:resume|continue) (?:the |my )?(?:interrupted|previous|unfinished) (?:task|job|operation)(?: and (?:check|verify) (?:the )?(?:status|result|state))?[.!]?$/i.test(resume);
 }
 
-/** A connection-scoped lock also protects overlapping deploys and releases on crash. */
-export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
+export class WorkBusy extends Error {}
+
+/** A connection-scoped lock also protects overlapping deploys and releases on crash.
+ * A durable chat admission must precede any journal change, even for a tool-free task. */
+export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>,
+  admit?: () => Promise<void>): Promise<T> {
   const run = fn;
   fn = () => withWorkspaceEvidence(task, run);
-  if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || isToolFreeTask(task)) return current.exit(fn);
-  if (runningScopes.has(scope)) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
+  if (!scope || !process.env.DATABASE_URL) {
+    if (admit) throw new Error("Missing conversation lease");
+    return current.exit(fn);
+  }
+  const journal = process.env.LUKAS_WORK_PROGRESS !== "false" && !isToolFreeTask(task);
+  if (!admit && !journal) return current.exit(fn);
+  if (runningScopes.has(scope)) throw new WorkBusy(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
   runningScopes.add(scope);
-  try { return await withDbLock(scope, task, fn); } finally { runningScopes.delete(scope); }
+  try { return await withDbLock(scope, task, fn, journal, admit); } finally { runningScopes.delete(scope); }
 }
 
-async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
+async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>, keepJournal: boolean,
+  admit?: () => Promise<void>): Promise<T> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, keepAlive: true });
   let lockHeld = false;
@@ -203,7 +213,9 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
     await client.connect();
     const lock = await client.query("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS ok", ["lukas-work:" + scope]);
     lockHeld = lock.rows[0]?.ok === true;
-    if (!lockHeld) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
+    if (!lockHeld) throw new WorkBusy(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
+    if (admit) await admit();
+    if (!keepJournal) return await current.exit(fn);
     const { rows } = await client.query<Journal>("SELECT auftrag, status, schritte FROM lukas_arbeitsfortschritt WHERE scope=$1", [scope]);
     const previous = rows[0];
     const autonomous = scope === "autonomie" || scope.startsWith("autonomie:");

@@ -11,6 +11,7 @@ import Security
 struct PersonalPlanAPI {
     struct Status: Decodable, Sendable {
         let connected: Bool
+        let sameChat: Bool?
         let models: [String]
         let account: String?
         let session: String?
@@ -23,6 +24,7 @@ struct PersonalPlanAPI {
             case running, done, cancelled, blocked, limit, expired, failed, interrupted
         }
         let id, model: String
+        let conversation, savedMessageId: Int?
         let state: State
         let text: String?
         let steps, calls, inputTokens, outputTokens, unmeasured: Int
@@ -111,15 +113,11 @@ struct PersonalPlanAPI {
 
     /// Only call from the one-job confirmation action. Never retry a submission.
     func submit(id: String, previous: String?, session: String, model: String, prompt: String,
-                image: Data? = nil) async throws -> Status {
+                conversation: Int, attachmentIds: [Int]) async throws -> Status {
         let last: Any = (previous as Any?) ?? NSNull()
-        var body: [String: Any] = ["id": id, "previous": last, "session": session, "model": model,
-                                   "prompt": prompt, "background": true]
-        if let image {
-            guard image.count <= 1_500_000, image.starts(with: [0xff, 0xd8, 0xff]) else { throw Failure.unexpected }
-            body["image"] = "data:image/jpeg;base64," + image.base64EncodedString()
-        }
-        return try await request("submit", body)
+        return try await request("submit", ["id": id, "previous": last, "session": session, "model": model,
+                                            "prompt": prompt, "background": true, "conversation": conversation,
+                                            "attachmentIds": attachmentIds])
     }
 
     func connect() async throws -> Status {

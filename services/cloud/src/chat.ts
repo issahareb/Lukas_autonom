@@ -36,6 +36,7 @@ import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { pooling } from "./portfolio";
 import { inTransaction } from "./db";
+import { DirectTurn, type DirectOwner } from "./direct-chat";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
@@ -114,6 +115,32 @@ export class Chats {
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
+
+  endDirect(account: string, session: string) {
+    for (const turn of this.running(account))
+      if (turn instanceof DirectTurn && turn.session === session) turn.controller.abort();
+  }
+
+  async direct(owner: DirectOwner, action: string, body: Record<string, unknown>, language: Language, zone: string, lost: AbortSignal) {
+    const { account, conversation } = owner, current = this.turns.get(conversation);
+    if (action === "start") {
+      if (current) throw new Declined(409, texts(language).busy);
+      // Same reservation and cancellation path as ordinary questions and jobs.
+      const turn = new DirectTurn(owner, language, zone, {
+        pool: this.pool, config: this.config, web: this.web, jobs: this.jobs, computers: this.computers,
+        history: limit => this.history(account, conversation, limit),
+        active: () => this.running(account).filter(t => !t.background).length,
+        release: () => { if (this.turns.get(conversation) === turn) this.turns.delete(conversation); },
+      });
+      this.turns.set(conversation, turn);
+      return turn.request(action, body, lost);
+    }
+    if (!(current instanceof DirectTurn) || !current.matches(owner)) {
+      if (action === "cancel") return { ok: true };
+      throw new Declined(409, texts(language).tooLate);
+    }
+    return current.request(action, body, lost);
+  }
 
   stop(account: string, conversation: number, turn?: string): boolean {
     const found = this.turns.get(conversation);

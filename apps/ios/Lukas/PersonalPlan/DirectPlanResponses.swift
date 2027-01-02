@@ -86,6 +86,18 @@ enum DirectPlanResponses {
                 if item["content"] is String { continue }
                 guard let parts = item["content"] as? [Object], !parts.isEmpty else { throw DirectPlanError.unsupported }
                 for part in parts {
+                    if part["type"] as? String == "input_file" {
+                        let prefix = "data:application/pdf;base64,"
+                        guard role == "user", part["file_id"] == nil, part["file_url"] == nil,
+                              part["filename"] as? String == "document.pdf",
+                              let data = part["file_data"] as? String, data.hasPrefix(prefix),
+                              data.utf8.count <= 16 * 1024 * 1024 - imageBytes,
+                              let pdf = Data(base64Encoded: String(data.dropFirst(prefix.count))),
+                              pdf.starts(with: "%PDF-".utf8)
+                        else { throw DirectPlanError.unsupported }
+                        imageBytes += data.utf8.count
+                        continue
+                    }
                     if part["type"] as? String == "input_text", part["text"] is String { continue }
                     guard role == "user", part["type"] as? String == "input_image", part["file_id"] == nil,
                           let data = part["image_url"] as? String, data.utf8.count <= 16 * 1024 * 1024 - imageBytes,

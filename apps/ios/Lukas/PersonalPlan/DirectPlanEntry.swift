@@ -23,36 +23,39 @@ final class DirectPlanBridge {
     private(set) var presented: DirectPlan?
     private var opening: Task<Void, Never>?
 
-    func open(app: AppState, source: UUID, draft: String) {
+    var selected: Bool { presented?.selected == true }
+
+    func match(_ app: AppState) {
+        if presented?.scope != app.directPlanScope { close() }
+        guard app.isHosted, let scope = app.directPlanScope, presented == nil,
+              DirectPlan.wasSelected(scope) else { return }
+        presented = DirectPlan(app: app, scope: scope)
+    }
+
+    func open(app: AppState, source: UUID) {
         guard owner == nil, opening == nil, !app.isLocked, let scope = app.directPlanScope else { return }
         opening = Task { @MainActor in
             defer { if !Task.isCancelled { opening = nil } }
-            // Returning to a standalone chat must never expose an existing
-            // profile simply by signing out of a different Lukas account.
             if app.service == nil {
                 let restored: Bool
                 do { restored = try DirectPlanAuth(scope: scope).status() != nil }
                 catch { restored = true }
                 if restored {
-                    guard await AppState.isOwner(t("Open your private ChatGPT chat", "Deinen privaten ChatGPT-Chat öffnen")) else { return }
+                    guard await AppState.isOwner(t("Open your private chat", "Deinen privaten Chat öffnen")) else { return }
                 }
             }
             guard !Task.isCancelled, owner == nil, !app.isLocked, app.directPlanScope == scope else { return }
             if let presented, presented.scope != scope { return }
+            if presented == nil { presented = DirectPlan(app: app, scope: scope) }
             owner = source
-            if presented != nil { return }
-            presented = DirectPlan(app: app, scope: scope, draft: draft)
         }
     }
 
     func dismiss(_ source: UUID) {
         guard owner == source else { return }
-        if presented?.mayContinue == true { owner = nil }
-        else { close() }
-    }
-
-    func completed(_ plan: DirectPlan) {
-        if owner == nil && presented === plan { close() }
+        owner = nil
+        // Dismissing a payment selector never creates, replaces or clears a chat.
+        if presented?.busy == true || (presented?.localChat != nil && presented?.running == false) { close() }
     }
 
     func close() {
@@ -67,6 +70,7 @@ final class DirectPlanBridge {
     func forget(_ scope: String?) {
         close()
         guard let scope else { return }
+        DirectPlan.clearSelection(scope)
         DirectPlanAuth.forget(scope: scope)
         try? DirectPlanStore(scope: scope).erase()
     }
@@ -76,24 +80,27 @@ struct DirectPlanEntry: View {
     @Environment(AppState.self) private var app
     @State private var source = UUID()
     var compact = false
-    var draft = ""
 
     var body: some View {
         let bridge = app.directPlan
-        Button { bridge.open(app: app, source: source, draft: draft) } label: {
+        let title = bridge.selected ? t("ChatGPT plan", "ChatGPT-Abo") : t("Lukas allowance", "Lukas-Kontingent")
+        Button { bridge.open(app: app, source: source) } label: {
             if compact {
-                Text(bridge.presented?.running == true ? "ChatGPT …" : "ChatGPT").font(.caption.weight(.semibold))
-                    .foregroundStyle(.glowText).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 68, height: 32).background(Color.glow.opacity(0.12), in: Capsule())
-                    .frame(height: 44).contentShape(.rect)
+                HStack(spacing: 3) {
+                    Text(bridge.selected ? "ChatGPT" : "Lukas")
+                    Image(systemName: "chevron.down").font(.caption2)
+                }
+                .font(.caption.weight(.semibold)).foregroundStyle(.glowText)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 78, height: 32).background(Color.glow.opacity(0.12), in: Capsule())
+                .frame(height: 44).contentShape(.rect)
             } else {
                 HStack(spacing: 12) {
-                    RowSymbol(name: "iphone")
+                    RowSymbol(name: app.isHosted ? "arrow.left.arrow.right" : "iphone")
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(bridge.presented?.running == true
-                             ? t("ChatGPT task running", "ChatGPT-Auftrag läuft")
-                             : t("Use your ChatGPT plan", "ChatGPT-Abo nutzen")).font(.headline)
-                        Text(t("Directly on this iPhone, no server of your own", "Direkt auf diesem iPhone, ohne eigenen Server"))
+                        Text(app.isHosted ? t("Chat usage", "Chat-Abrechnung") : t("Use your ChatGPT plan", "ChatGPT-Abo nutzen"))
+                            .font(.headline)
+                        Text(app.isHosted ? title : t("On this iPhone, no server of your own", "Auf diesem iPhone, ohne eigenen Server"))
                             .font(.footnote).foregroundStyle(.muted).multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)
@@ -104,12 +111,13 @@ struct DirectPlanEntry: View {
         }
         .buttonStyle(.plain)
         .disabled(app.directPlanScope == nil || app.isLocked || bridge.owner != nil)
-        .accessibilityLabel(t("Use your ChatGPT plan on this iPhone", "ChatGPT-Abo auf diesem iPhone nutzen"))
+        .accessibilityLabel(app.isHosted ? t("Change chat usage. ", "Chat-Abrechnung wechseln. ") + title :
+                            t("Use your ChatGPT plan on this iPhone", "ChatGPT-Abo auf diesem iPhone nutzen"))
         .accessibilityIdentifier("direct-plan-entry")
         .sheet(item: Binding(get: { bridge.owner == source ? bridge.presented : nil }, set: { value in
             if value == nil { bridge.dismiss(source) }
         })) { session in
-            DirectPlanView(plan: session, draft: session.initialDraft)
+            DirectPlanView(plan: session)
                 .environment(app)
                 .id(session.id)
                 .onDisappear {

@@ -19,6 +19,7 @@ import type { Db } from "./db";
 import { contextIndex } from "@workspace/lukas-core/agent/context-space";
 import { SECRET } from "./memory-input";
 import { remember, searchMemory, type RecallBudget } from "./memory";
+import type { Encode } from "./memory-encoder";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
 import { type Local, unchanged } from "@workspace/lukas-core/agent/skill-mcp";
@@ -204,7 +205,8 @@ export class Toolbox {
   constructor(private readonly db: Db, private readonly account: string, private message: string, private readonly web: Outside, private readonly language: Language,
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
               private readonly alone = false, private readonly take?: TakeMoney,
-              private readonly memory: RecallBudget = { prompt: 0, remaining: 1536 }) { this.learn(message); }
+              private readonly memory: RecallBudget = { prompt: 0, remaining: 1536 },
+              private readonly encodeMemory?: Encode) { this.learn(message); }
 
   /** The person said something more while he works. */
   hear(text: string): void { this.message += "\n" + text; this.learn(text); }
@@ -213,7 +215,7 @@ export class Toolbox {
    * learns one from its errand: the strong model may have put that together after reading something foreign.
    */
   helper(): Toolbox {
-    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take, this.memory);
+    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take, this.memory, this.encodeMemory);
     one.known = this.known;
     one.above = () => { this.foreign = true; };
     return one;
@@ -300,7 +302,7 @@ export class Toolbox {
           return await remember(this.db, this.account, [entry]) ? { ok: true, text: this.say("Gemerkt.", "Remembered.") } : { ok: false, text: this.say("Das weiß ich schon.", "Already known.") };
         }
         case "search_memory": {
-          const found = await searchMemory(this.db, this.account, value("query"), this.memory);
+          const found = await searchMemory(this.db, this.account, value("query"), this.memory, this.encodeMemory);
           return { ok: true, text: found.map((fact) => `- [${fact.id}] ${fact.text}`).join("\n") || "Nothing about this." };
         }
         case "forget_memory": {

@@ -13,6 +13,7 @@ final class AppState {
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
     let directPlan = DirectPlanBridge()
+    let personalPlan = PersonalPlanRoute()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -349,6 +350,7 @@ final class AppState {
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         directPlan.close()
+        personalPlan.clear()
         AnswerReader.shared.stop()
         self.service = service
         diagnostics.enable(false)
@@ -382,10 +384,28 @@ final class AppState {
         if !service.isDemo {
             model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
         }
+        if !service.isDemo {
+            model.selectPlanTurn = { [weak self, weak service] message in
+                guard let self, let service, self.service === service, !self.isLocked, !self.isSignedOut else {
+                    return DirectPlan.blocked()
+                }
+                if self.isHosted {
+                    guard self.account != nil else { return DirectPlan.blocked() }
+                    self.directPlan.match(self)
+                    guard self.directPlan.selected else { return nil }
+                    return self.directPlan.presented?.prepare(message) ?? DirectPlan.blocked()
+                }
+                return self.personalPlan.prepare(message, app: self)
+            }
+            model.canQueueFollowUp = { [weak self] in
+                guard let self else { return false }
+                return !self.directPlan.selected && !self.personalPlan.selected
+            }
+        }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
         // Without questions left the text stays in the field, and the sign-in comes up. It can be closed each time.
         model.mayAsk = { [weak self] in
-            guard let self, account?.guest == 0, !isSignedOut else { return true }
+            guard let self, account?.guest == 0, !isSignedOut, !directPlan.selected else { return true }
             isConnecting = true
             return false
         }
@@ -395,6 +415,7 @@ final class AppState {
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
         directPlan.forget(directProfile)
+        personalPlan.clear()
         matchedMessage = nil
         AnswerReader.shared.stop()
         SkillReturn.cancel(forget: true)

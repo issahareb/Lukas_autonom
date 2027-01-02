@@ -11,16 +11,19 @@ import { PlanResponseError, planResponse } from "./lib/plan-responses";
 
 type Job = {
   id: string; model: string; started: number; ended?: number; text?: string;
+  conversation?: number; savedMessageId?: number;
   state: "running" | "done" | "cancelled" | "blocked" | "limit" | "expired" | "failed" | "interrupted";
   steps: number; calls: number; inputTokens: number; outputTokens: number; unmeasured: number;
 };
 type Active = { job: Job; controller: AbortController };
+type Chat = { conversation: number; attachmentIds: number[]; accepted(id: number): void };
 type Grant = Pick<PlanGrant, "session" | "account" | "models" | "access" | "close" | "closed">;
 type Dependencies = {
   login: { authorize(redirect: unknown): Promise<{url: string}>; connect(callback: unknown): Promise<Grant>; cancel(): void };
   allowed(): Promise<boolean>;
   paused(): boolean;
   turn: typeof import("./lib/lukas-brain").runLukasTurn;
+  conversation: typeof import("./lib/personal-conversation").runPersonalConversation;
   transport: typeof fetch;
 };
 
@@ -48,6 +51,10 @@ function dependencies(): Dependencies {
       const { runLukasTurn } = await import("./lib/lukas-brain");
       return runLukasTurn(options);
     },
+    async conversation(request, options, turn) {
+      const { runPersonalConversation } = await import("./lib/personal-conversation");
+      return runPersonalConversation(request, options, turn);
+    },
     transport: fetch,
   };
 }
@@ -57,8 +64,12 @@ function ordinary(text: unknown, limit: number): text is string {
     Buffer.byteLength(text) <= limit && classifyOutboundData(text) === "ordinary";
 }
 
-// Only an explicitly attached, locally re-encoded JPEG. Never load a remote
-// URL or take an attachment ID from a separate conversation or installation.
+function rowId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2147483647;
+}
+
+// Legacy isolated jobs accept one locally re-encoded JPEG. Conversation
+// jobs instead bind explicit draft IDs in their own database transaction.
 function photo(value: unknown): string | undefined {
   if (value === undefined) return;
   const prefix = "data:image/jpeg;base64,";
@@ -101,11 +112,11 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
   let revocationUnconfirmed = false;
   const used = new Set<string>();
   const status = () => ({
-    connected: !!grant, account: grant?.account, session: grant?.session,
+    sameChat: true, connected: !!grant, account: grant?.account, session: grant?.session,
     models: grant ? [...grant.models] : [], job: latest && { ...latest }, revocationUnconfirmed,
   });
 
-  async function execute(owner: Grant, work: Active, prompt: string, image?: string) {
+  async function execute(owner: Grant, work: Active, prompt: string, image?: string, chat?: Chat) {
     const { job, controller } = work;
     const signal = controller.signal;
     const stillAllowed = () => active === work && owner === grant && !deps.paused();
@@ -153,21 +164,32 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
             throw error;
           }
         },
-      }, () => deps.turn({
-        quelle: "chat", userText: prompt, history: [{ role: "user", content: image ? [
+      }, () => {
+        const options: Parameters<Dependencies["turn"]>[0] = {
+          quelle: "chat", userText: prompt, signal, history: [],
+          systemPromptExtra: "Ein einzelner freigegebener Hintergrundauftrag des Inhabers. " +
+            "Nutze bei Bedarf Lukas-Werkzeuge, Gedächtnis und Unteragenten. " +
+            "Keine Folgeaufträge oder Anbieterwechsel. Benenne ausstehende Freigaben als offen.",
+          onToolStep: async () => { if (!signal.aborted) job.steps++; },
+        };
+        if (chat) return deps.conversation({
+          ...chat, id: job.id, cancel: () => finish(work, "cancelled"),
+          validate(answer) {
+            signal.throwIfAborted();
+            if (!stillAllowed() || !ordinary(answer, 1_048_576)) throw new GrantError("policy");
+          },
+        }, options, deps.turn);
+        return deps.turn({ ...options, progressKey: "personal-plan:" + job.id, history: [{ role: "user", content: image ? [
           { type: "text", text: prompt }, { type: "image_url", image_url: { url: image, detail: "auto" } },
-        ] : prompt }],
-        progressKey: "personal-plan:" + job.id, signal,
-        systemPromptExtra: "Ein einzelner freigegebener Hintergrundauftrag des Inhabers. " +
-          "Nutze bei Bedarf Lukas-Werkzeuge, Gedächtnis und Unteragenten. " +
-          "Keine Folgeaufträge oder Anbieterwechsel. Benenne ausstehende Freigaben als offen.",
-        onToolStep: async () => { if (!signal.aborted) job.steps++; },
-      }));
+        ] : prompt }] });
+      });
       signal.throwIfAborted();
+      if (chat && !job.savedMessageId) throw new GrantError("unavailable");
       if (!stillAllowed() || !ordinary(text, 1_048_576)) finish(work, "blocked");
       else finish(work, "done", text);
     } catch (error) {
       finish(work, failure(error));
+      if (chat && !job.savedMessageId) throw error;
     } finally {
       clearInterval(watch);
       if ((owner.closed || job.state === "expired") && grant === owner) {
@@ -181,7 +203,10 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
   return async (op: string, body: Record<string, unknown>) => {
     if (op === "status") return status();
     if (op === "cancel") {
-      if (!latest || body.id !== latest.id) throw new GrantError("conflict");
+      // While a new chat is being admitted, status still names the previous job.
+      // Its stale stop must never cancel the pending turn.
+      const target = active?.job ?? latest;
+      if (!target || body.id !== target.id) throw new GrantError("conflict");
       if (active) finish(active, "cancelled");
       return status();
     }
@@ -215,21 +240,45 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
     }
     if (op !== "submit") throw new GrantError("invalid");
     if (!grant) throw new GrantError("expired");
-    const { id, model, prompt, background, previous, session } = body;
+    const { id, model, prompt, background, previous, session, conversation, attachmentIds = [] } = body;
     if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id) ||
         typeof model !== "string" || !ordinary(prompt, 32_000)) throw new GrantError("invalid");
     if (session !== grant.session || previous !== (latest?.id ?? null) || used.has(id) || id === previous)
       throw new GrantError("conflict");
     if (background !== true || deps.paused() || !grant.models.includes(model)) throw new GrantError("policy");
+    if (conversation === undefined && body.attachmentIds !== undefined) throw new GrantError("invalid");
+    if (conversation !== undefined && (!rowId(conversation) || body.image !== undefined ||
+        body.approval !== undefined || body.notice !== undefined || body.meldung !== undefined ||
+        !Array.isArray(attachmentIds) || attachmentIds.length > 25 || !attachmentIds.every(rowId) ||
+        new Set(attachmentIds).size !== attachmentIds.length))
+      throw new GrantError("invalid");
     const image = photo(body.image);
     // Reserve synchronously before the first await. Reconnecting clients must
     // read status, never re-submit a task when a response was lost.
     used.add(id);
-    latest = { id, model, state: "running", started: Date.now(), steps: 0,
+    const job: Job = { id, model, state: "running", started: Date.now(), steps: 0,
       calls: 0, unmeasured: 0, inputTokens: 0, outputTokens: 0 };
-    active = { job: latest, controller: new AbortController() };
+    active = { job, controller: new AbortController() };
+    const work = active, owner = grant;
+    if (rowId(conversation) && Array.isArray(attachmentIds)) {
+      job.conversation = conversation;
+      // Only publish a new status after the normal user message has committed.
+      // A lost HTTP response never stops, replays or reroutes the accepted turn.
+      return new Promise<ReturnType<typeof status>>((resolve, reject) => {
+        void execute(owner, work, prompt, undefined, {
+          conversation, attachmentIds: [...attachmentIds],
+          accepted(messageId) {
+            job.savedMessageId = messageId;
+            if (grant === owner && active === work && !work.controller.signal.aborted) {
+              latest = job;
+              resolve(status());
+            } else reject(new GrantError("conflict"));
+          },
+        }).catch(error => reject(error instanceof GrantError ? error : new GrantError("unavailable")));
+      });
+    }
+    latest = job;
     const snapshot = status();
-    const work = active;
     void execute(grant, work, prompt, image).catch(() => {
       finish(work, "failed");
       if (active === work) active = undefined;

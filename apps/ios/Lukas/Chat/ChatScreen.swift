@@ -91,7 +91,7 @@ struct ConversationView: View {
                     }
                     if let problem = chat.problem { note(problem) }
                     if app.asksForNews, !skillOccupiesChat, isCalm, let question = app.letters?.question { NewsCard(question: question).transition(.offset(y: 18).combined(with: .opacity)) }
-                    if app.account?.guest == 0, !app.closedGuestEnd, !chat.isBusy, !chat.messages.isEmpty { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
+                    if app.account?.guest == 0, !app.directPlan.selected, !app.closedGuestEnd, !chat.isBusy, !chat.messages.isEmpty { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
@@ -145,7 +145,7 @@ struct ConversationView: View {
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let left = app.account?.guest, left > 0 || app.closedGuestEnd || chat.messages.isEmpty, !app.isSignedOut { GuestNote(left: left) }
+            if let left = app.account?.guest, !app.directPlan.selected, left > 0 || app.closedGuestEnd || chat.messages.isEmpty, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
                 ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
                             : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
