@@ -7,7 +7,8 @@ Im iPhone-Chat lässt sich für neue Nachrichten zwischen **Lukas-Kontingent** u
 | Auswahl | Modellaufrufe und Ablauf | Werkzeuge und Gedächtnis | Nach dem Wegwischen der App |
 | --- | --- | --- | --- |
 | Lukas-Kontingent | Bestehender Lukas-Server mit seiner normalen Abrechnung oder dem eingerichteten Anbieterschlüssel | Je nach Installation und Rechten | Ein vom Server angenommener normaler Chat-Auftrag kann weiterarbeiten |
-| ChatGPT-Abo mit Lukas-Konto | Das iPhone ruft OpenAI direkt auf | Der angemeldete Lukas stellt Kontext bereit und führt einzelne erlaubte Werkzeuge aus | Die lokale Steuerung endet. Bereits ausgeführte Aktionen bleiben wirksam |
+| ChatGPT-Abo in der gemeinsamen Lukas-Cloud (gesperrt) | Nach Freigabe übernimmt der Ausführungsdienst vor dem ersten Modellaufruf | Vorhandene Lukas-Werkzeuge, Gedächtnis und Unteragenten nach Auswahl und Berechtigung | Nach bestätigter Übergabe kann der Auftrag bis zum Abschluss oder Ablauf weiterlaufen |
+| ChatGPT-Abo mit Lukas-Konto auf dem iPhone | Das iPhone ruft OpenAI direkt auf | Der angemeldete Lukas stellt Kontext bereit und führt einzelne erlaubte Werkzeuge aus | Die lokale Steuerung endet. Bereits ausgeführte Aktionen bleiben wirksam |
 | ChatGPT-Abo vor der Lukas-Anmeldung | Dasselbe Eingabefeld mit lokalem Speicher und ohne eigenes Backend | Nur lokale Funktionen und eigene Notizen, kein Zugriff auf fremde Konten | Die lokale Steuerung endet |
 | ChatGPT-Abo mit eigenem Personal-Server | Ein ausdrücklich autorisierter Auftrag auf dem selbst kontrollierten Server | Bestehender Personal-Agent mit seinen Zugriffsregeln | Der laufende Server kann den angenommenen Auftrag fertigstellen |
 
@@ -27,17 +28,29 @@ Für den Zugang auf dem Gerät ist kein bezahlter Lukas-Tarif nötig. Die Anmeld
 ### Grenzen und Betrieb
 
 - Das Konto bleibt an die aktuelle Lukas-Sitzung, die entsperrte Unterhaltung und die konkrete Auftrags-ID gebunden. KI-Freigabe, Not-Stopp und Werkzeugberechtigungen werden erneut geprüft. Bei Anmeldung in einem anderen Konto werden keine alten Chats oder Zutrittsdaten übernommen.
-- Der Cloud-Dienst hält nur den laufenden Werkzeugkontext im Prozess. Fünf Minuten Inaktivität oder insgesamt zwanzig Minuten beenden die Sitzung. Eine einzelne Aktionsfreigabe verfällt nach zwei Minuten. Das Datenbankschema ergänzt eine optionale Auftrags-ID mit eindeutigem Index für die Wiederholungssperre. Es wurde hier keine reale Datenbank geändert.
+- Bei direkter iPhone-Ausführung hält der Cloud-Dienst nur den laufenden Werkzeugkontext im Prozess. Fünf Minuten Inaktivität oder insgesamt zwanzig Minuten beenden die Sitzung. Eine einzelne Aktionsfreigabe verfällt nach zwei Minuten. Das Datenbankschema ergänzt eine optionale Auftrags-ID mit eindeutigem Index für die Wiederholungssperre. Es wurde hier keine reale Datenbank geändert.
 - Im Konto-Chat kann das Gerät Text, Bilder und PDFs an ein dafür geeignetes Modell übermitteln. Für eingebettete Bilder und PDFs zusammen stehen höchstens 16 MiB kodierte Daten pro Anfrage zur Verfügung. Beim Überschreiten wird auf den Anhang in Lukas verwiesen. Vor der Anmeldung ist ein einzelnes aufbereitetes Foto möglich. Bilderzeugung, Video und Sprache laufen über separate Produkte und werden nicht automatisch dem ChatGPT-Abo zugeordnet.
-- **Letzter Auftrag** zeigt Werkzeugschritte, Laufzeit, Unteragenten und Modellaufrufe einschließlich gemeldeter Tokens. Eine exakte Abo-Prozentangabe lässt sich daraus nicht ableiten. Für einen späteren Vergleich in beiden Apps mit gleichem Modell, identischem Auftrag und frischem Kontext starten. Gleichzeitige Nutzung und verzögerte Kontingentanzeigen berücksichtigen.
+- **Letzter iPhone-Auftrag** zeigt Werkzeugschritte, Laufzeit, Unteragenten und Modellaufrufe einschließlich gemeldeter Tokens. Eine exakte Abo-Prozentangabe lässt sich daraus nicht ableiten. Für einen späteren Vergleich in beiden Apps mit gleichem Modell, identischem Auftrag und frischem Kontext starten. Gleichzeitige Nutzung und verzögerte Kontingentanzeigen berücksichtigen.
 
-## Vorbereitete Cloud-Übernahme
+## Cloud-Ausführung mit dem eigenen Abo
 
-Die gemeinsame Lukas-Cloud ist für eine Fortsetzung auf dem ChatGPT-Abo gesperrt. Der angemeldete Verfügbarkeitsendpunkt meldet `available: false`. Der Übergabe-Endpunkt antwortet mit HTTP 403. Weder ein Tarifwechsel noch ein vom Client gesetztes Feld aktiviert die Funktion. Das iPhone überträgt keinen Auftrag an diesen Endpunkt.
+**Standardmäßig gesperrt.** Ohne konfigurierte Anbieteranbindung meldet `GET /api/cloud/plan-continuation` für angemeldete Nutzer `available: false`. Der Übergabe-Endpunkt lehnt Anfragen mit HTTP 403 ab. Weder ein Tarif noch ein vom Client gesetztes Feld aktiviert den Dienst. Die iPhone-Anmeldung bleibt auf dem Gerät.
 
-Der vorbereitete interne Vertrag in `services/cloud/src/plan-continuation.ts` erlaubt nur Referenzen auf Konto, Unterhaltung, Nachricht, Auftrag und Revision. Vor einer späteren Übergabe muss die ausführende Umgebung die konkrete Berechtigung belegen. Die einmalige Zustimmung zur Cloud-Ausführung muss für denselben Auftrag gelten. Bei ausstehender Aktion, fehlender Freigabe, abgelaufener Sitzung oder Not-Stopp bleibt die Übergabe gesperrt. Das Ausführungsrecht muss in einer Transaktion vom Telefon zur Warteschlange wechseln. In der Warteschlange stehen keine Zugangsdaten.
+### Nach der Freigabe
 
-Vor einer Aktivierung sind die tatsächlich freigegebene Anbieteranbindung, eine dauerhafte Warteschlange mit exklusivem Ausführungsrecht, Widerruf, Wiederanlauf und die zugehörigen Geräte- und Ausfalltests noch erforderlich. Derzeit ist kein produktiver Worker angeschlossen.
+1. Im normalen Chat **ChatGPT-Abo** wählen. Nur für freigeschaltete Konten mit eigener Cloud-Berechtigung erscheint die Option **In der Lukas-Cloud ausführen**. Sie gilt für den nächsten Auftrag im aktuellen Chat und wird beim Senden verbraucht.
+2. Die App reicht die Frage vor dem ersten Modellaufruf mit `POST /api/cloud/direct/:id/handoff` ein. Die Cloud bestätigt erst, nachdem Frage, Dateizuordnung und Auftrag gemeinsam in PostgreSQL gespeichert sind. Jetzt kann die App beendet werden. Eine laufende iPhone-Aufgabe wechselt beim Schließen nicht selbstständig in die Cloud.
+3. Im selben Chat zeigt Lukas den Fortschritt und bei Bedarf die genaue Aktion zur Freigabe. Das Konto, die ursprüngliche Lukas-Sitzung, die Auftrags-ID, die Frage und die Berechtigung müssen übereinstimmen. Eine Freigabe gilt für genau eine Aktion. Nach zwei Minuten ohne Bestätigung wird sie abgelehnt. Der Auftrag kann ohne diese Aktion weiterarbeiten.
+4. Über **Stopp** endet der Auftrag. Not-Stopp, Abmeldung, Entzug der KI-Freigabe, Sperren des Chats oder Abschalten der Funktion stoppen betroffene Aufträge. **ChatGPT trennen** beendet außerdem die Cloud-Aufträge dieser Lukas-Sitzung. Bereits übermittelte Aktionen können wirksam bleiben.
+
+### Ablauf und Wiederanlauf
+
+- Der Auftrag läuft höchstens 20 Minuten ab Beginn der Übergabe oder bis zum früheren Ende der Sitzung. Die Cloud verarbeitet die Schritte der Unteragenten nacheinander. Das Modellbudget gilt gemeinsam und lässt mindestens einen Aufruf für die Abschlussantwort übrig. Kostenpflichtige Werkzeuge bleiben gesondert freigabepflichtig.
+- Die Warteschlange enthält Kennungen und Steuerdaten. Unfertige Arbeit einschließlich ausstehender Werkzeugdaten wird gesondert mit einem aus `LUKAS_CLOUD_SECRET` abgeleiteten Schlüssel verschlüsselt. Der Verlauf und die gewählten Anhänge werden aus dem Chat geladen. Nach Abschluss oder Abbruch wird der Zwischenstand gelöscht. Der technische Status wird bei der stündlichen Bereinigung frühestens einen Tag nach Ablauf entfernt.
+- Jede Instanz erhält ein befristetes Ausführungsrecht für einen Schritt. Ein Neustart kann den letzten gesicherten Stand übernehmen. Bei ungewissem Ausgang eines bereits versandten Schritts endet die Ausführung mit `uncertain`. Weder ein verlorener Empfangsbeleg noch ein unbekanntes Ergebnis lösen einen erneuten Versand oder einen Wechsel der Abrechnung aus.
+- Die Anbieteranbindung benötigt das freigegebene Verfahren für die Zuordnung eines Abos und den authentifizierten Versand. Das im Entwurf enthaltene Responses-Format ist nur bei entsprechendem Freigabeumfang einsetzbar. Sprachausgabe und Medienerzeugung sind separat.
+
+[Anbieteranbindung](PLAN-PROVIDER.md) · [Vorprüfung, Pilotkonto, Freischaltung und Abschaltung](PLAN-ACTIVATION.md)
 
 ## Eigener Personal-Server
 

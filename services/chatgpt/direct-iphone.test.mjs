@@ -99,3 +99,23 @@ test("background work is opt-in per request and never queues a model replay", ()
   assert.doesNotMatch(background, /DirectPlanResponses|\.send\(|\.execute\(|\.queue\b/);
   assert.match(source("Info.plist"), /directplan\.\*<\/string>/);
 });
+
+test("hosted handoff requires single-task consent and a fresh server capability, without a device login in the request", () => {
+  const task = kit("CloudPlanTask");
+  assert.match(view, /plan\.cloudAvailable \|\| plan\.useCloud[\s\S]+plan-cloud-next/);
+  assert.match(agent, /if useCloud \{\s+useCloud = false[\s\S]+return CloudPlanTask\.prepare/);
+  assert.match(task, /available && !automaticFallback && code == "chatgpt_cloud_ready"/);
+  assert.match(task, /mayStart\(\)[\s\S]+api\.canContinuePlan\(\)[\s\S]+mayStart\(\)[\s\S]+\.start\(request\)/);
+  assert.equal(task.match(/\.start\(request\)/g)?.length, 1);
+  assert.doesNotMatch(task, /DirectPlanAuth|access_token|refresh_token|DirectPlanResponses|\.send\(/);
+  assert.match(kit("LukasCloud"), /\.start\(let request\)[\s\S]+\/handoff/);
+});
+
+test("reopening an active plan task reads only its matching status and exposes an exact foreground decision", () => {
+  const task = kit("CloudPlanTask"), model = kit("ChatModel");
+  assert.match(model, /last\.modell\?\.personalTurn[\s\S]+latest\.matches\(key, saved: last\.id\)[\s\S]+followPlan/);
+  assert.match(model, /observer\.route\(initial: snapshot\)/);
+  assert.match(task, /action == challenge[\s\S]+answered\.insert\(challenge\.id\)\.inserted/);
+  assert.match(task, /guard stopping, submitted else \{ return \}[\s\S]+\.stop\(key\)/);
+  assert.match(source("PersonalPlan/CloudTaskCard.swift"), /app\.confirmsWithFaceID[\s\S]+guard visible, item == task\.action[\s\S]+task\.decide/);
+});

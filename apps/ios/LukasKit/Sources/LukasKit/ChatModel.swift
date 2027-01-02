@@ -65,6 +65,9 @@ public final class ChatModel {
     @ObservationIgnored public var canQueueFollowUp: @MainActor () -> Bool = { true }
     private var planTurn: ChatPlanTurn?
     public var isPlanTurn: Bool { planTurn != nil }
+    public var cloudTask: CloudPlanTask? { planTurn?.cloud }
+    @ObservationIgnored var planTransport: (any PlanTransport)?
+    public func enablePlanRecovery(_ cloud: LukasCloud) { planTransport = cloud }
     @ObservationIgnored private var detached = false
     @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
@@ -202,23 +205,61 @@ public final class ChatModel {
     // MARK: Loading
 
     public func load() async {
-        guard let id = conversationId, turn == nil else { return }
+        guard let id = conversationId, turn == nil, !isPlanTurn, !detached else { return }
         isLoading = messages.isEmpty
         defer { isLoading = false }
         do {
             let detail = try await service.conversation(id)
-            guard conversationId == id, turn == nil else { return }
+            guard conversationId == id, turn == nil, !isPlanTurn, !detached else { return }
             take(detail)
             problem = nil
             await loadSides(id)
-            guard conversationId == id, turn == nil else { return }
+            guard conversationId == id, turn == nil, !isPlanTurn, !detached else { return }
+            // A re-opened subscription task is always recovered by saved IDs,
+            // even if the user has since changed the funding picker.
+            if let last = messages.last, last.role == .user, last.modell?.planCloud == true,
+               let raw = last.modell?.personalTurn,
+               let key = UUID(uuidString: raw), let planTransport, !isCatchingUp {
+                let latest = try? await planTransport.continuation(.status, in: id)
+                guard conversationId == id, turn == nil, !isPlanTurn, !detached,
+                      messages.last?.id == last.id, !Task.isCancelled else { return }
+                if let latest, latest.matches(key, saved: last.id) {
+                    followPlan(planTransport, latest, key: key, message: last)
+                    return
+                }
+                // Never attach a different session's task to generic catch-up.
+                problem = .notConfirmed
+                return
+            }
             if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
         } catch {
-            guard conversationId == id, turn == nil else { return }
+            guard conversationId == id, turn == nil, !isPlanTurn, !detached else { return }
             if case .server(status: 404, message: _) = Self.reason(error) {
                 title = ""; messages = []; attachments = []; pending = []; approvals = []; waiting = []
             }
             if messages.isEmpty { problem = .couldNotLoad(Self.reason(error)) }
+        }
+    }
+
+    private func followPlan(_ api: any PlanTransport, _ snapshot: PlanSnapshot, key: UUID, message: Message) {
+        guard let id = conversationId, !isBusy else { return }
+        holdWaiting()
+        let observer = CloudPlanTask(api: api, turn: key, language: language, saved: message.id)
+        observer.pause = pause
+        let route = observer.route(initial: snapshot)
+        planTurn = route
+        turnKey = key
+        isCatchingUp = true
+        stopRequested = false
+        onFlow?(.reconnecting)
+        work = Task {
+            // The question is already in messages. Keep it there exactly once.
+            var result = ChatTurn(question: message.content)
+            result.apply(.saved(messageId: message.id))
+            try? await route.run(id) { event in result.apply(event) }
+            guard turnKey == key, planTurn === route else { return }
+            await finishPlan(result, broken: nil, key: key, giveBack: {})
+            isCatchingUp = false
         }
     }
 
@@ -445,7 +486,7 @@ public final class ChatModel {
         writing.clear()
     }
 
-    /// The phone owns the work, so polling a server turn cannot recover it.
+    /// After device execution or explicit cloud handoff, check the same chat.
     /// Read the transcript once, including after a lost save acknowledgement.
     private func finishPlan(_ result: ChatTurn, broken: LukasError?, key: UUID, giveBack: @MainActor () -> Void) async {
         defer { finishTurn() }
@@ -472,13 +513,25 @@ public final class ChatModel {
                 take(extras)
             }
         }
-        if saved == nil { giveBack() }
-        guard !stopRequested else { return }
+        // An ambiguous handoff must never turn back into a sendable duplicate.
+        if saved == nil && cloudTask?.submitted != true { giveBack() }
+        guard !stopRequested else {
+            if cloudTask != nil, let failure = result.failure { problem = .failed(failure) }
+            return
+        }
         if let failure = result.failure {
             problem = .failed(failure)
         } else if let saved {
             guard let detail else {
                 problem = .couldNotLoad(.offline)
+                onFlow?(.unconfirmed)
+                return
+            }
+            if cloudTask != nil, !detail.messages.contains(where: {
+                $0.id == saved && $0.role == .user && $0.modell?.planCloud == true &&
+                    $0.modell?.personalTurn?.lowercased() == key.uuidString.lowercased()
+            }) {
+                problem = .notConfirmed
                 onFlow?(.unconfirmed)
                 return
             }
@@ -528,8 +581,8 @@ public final class ChatModel {
         stopRequested = true
         onFlow?(.stopRequested)
         if let planTurn {
-            work?.cancel()
             planTurn.stop()
+            work?.cancel()
             return
         }
         let key = turnKey, service = service
@@ -546,6 +599,7 @@ public final class ChatModel {
         if isPlanTurn {
             isInView = false
             detached = true
+            if cloudTask != nil { work?.cancel() } // detach only, no server Stop
             return
         }
         finishTurn()

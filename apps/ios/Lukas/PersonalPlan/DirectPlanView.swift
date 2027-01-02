@@ -41,6 +41,7 @@ struct DirectPlanView: View {
                 }
             }
         }
+        .task(id: plan.identity?.session) { await plan.refreshCloudOption() }
         .onChange(of: plan.identity?.session) { _, current in
             if current == nil { showOptions = false; note = "" }
         }
@@ -57,7 +58,7 @@ struct DirectPlanView: View {
             Button(t("Cancel", "Abbrechen"), role: .cancel) {}
         } message: {
             Text(local ? t("This also deletes the local chat and local notes.", "Damit löschst du auch den lokalen Chat und die lokalen Notizen.")
-                 : t("Your Lukas conversations and memories will stay in your account.", "Gespräche und Erinnerungen bleiben in deinem Lukas-Konto."))
+                 : t("Stop cloud plan tasks from this session and disconnect this iPhone. Your chats and memories stay in Lukas.", "Cloud-Aufträge mit Abo aus dieser Sitzung stoppen und dieses iPhone trennen. Gespräche und Erinnerungen bleiben in Lukas."))
         }
         .confirmationDialog(t("Delete local chat?", "Lokalen Chat löschen?"), isPresented: $confirmClear) {
             Button(t("Delete", "Löschen"), role: .destructive) { if !locked && !inUse { plan.clearLocalChat() } }
@@ -74,8 +75,8 @@ struct DirectPlanView: View {
                     }
                 } header: { Text(t("For new messages", "Für neue Nachrichten")) }
                 footer: {
-                    Text(t("The chat stays in Lukas. With ChatGPT the relevant history, files, enabled memories and tool results go directly from your iPhone to OpenAI.",
-                           "Der Chat bleibt in Lukas. Mit ChatGPT gehen relevante Nachrichten, Dateien, freigegebene Erinnerungen und Werkzeugergebnisse vom iPhone direkt an OpenAI."))
+                    Text(t("The chat stays in Lukas. With ChatGPT the relevant history, files, enabled memories and tool results go to OpenAI.",
+                           "Der Chat bleibt in Lukas. Mit ChatGPT gehen relevante Nachrichten, Dateien, freigegebene Erinnerungen und Werkzeugergebnisse an OpenAI."))
                 }
             }
             if let message = plan.notice {
@@ -91,8 +92,8 @@ struct DirectPlanView: View {
                     Text(local
                         ? t("This chat is saved only on this iPhone. The conversation and the selected photo go to OpenAI when you send.",
                             "Dieser Chat bleibt auf deinem iPhone gespeichert. Beim Senden gehen Gesprächskontext und ausgewähltes Foto an OpenAI.")
-                        : t("Your iPhone sends the relevant conversation, attachments and permitted tool results directly to OpenAI. Lukas saves messages, actions and results in this conversation. Your ChatGPT credentials stay on this iPhone.",
-                            "Das iPhone sendet den relevanten Verlauf, Anhänge und freigegebene Werkzeugergebnisse an OpenAI. Lukas speichert Nachrichten, Aktionen und Ergebnisse im selben Gespräch. Dein ChatGPT-Zugang bleibt auf diesem iPhone."))
+                        : t("By default this iPhone sends requests directly to OpenAI. Lukas saves messages, actions and results in this conversation. Your device login stays on this iPhone.",
+                            "Standardmäßig sendet das iPhone Anfragen direkt an OpenAI. Lukas speichert Nachrichten, Aktionen und Ergebnisse im selben Gespräch. Deine Geräteanmeldung bleibt auf diesem iPhone."))
                 }.disabled(inUse)
                 if local { localMemory }
                 optionsSection
@@ -103,7 +104,7 @@ struct DirectPlanView: View {
                     }.disabled(inUse)
                 }
                 Section {
-                    NavigationLink { measurements } label: { Label(t("Last task", "Letzter Auftrag"), systemImage: "chart.bar") }
+                    NavigationLink { measurements } label: { Label(t("Last iPhone task", "Letzter iPhone-Auftrag"), systemImage: "chart.bar") }
                     usageLink
                     Button(t("Disconnect ChatGPT", "ChatGPT trennen"), role: .destructive) { confirmDisconnect = true }
                         .disabled(inUse)
@@ -172,9 +173,24 @@ struct DirectPlanView: View {
             Stepper(t("Model calls per task: \(plan.callLimit)", "Modellaufrufe pro Auftrag: \(plan.callLimit)"),
                     value: $plan.callLimit, in: 4...96, step: 4)
         } header: { Text(t("ChatGPT plan", "ChatGPT-Abo")) } footer: {
-            Text(t("Relevant memories can go to OpenAI. Subagents can work in parallel and share this allowance. External services can have their own costs. Sensitive actions require approval.",
-                   "Passende Erinnerungen können an OpenAI gehen. Unteragenten können parallel arbeiten und teilen sich das Limit. Externe Dienste können eigene Kosten verursachen. Sensible Aktionen erfordern deine Freigabe."))
+            Text(t("Relevant memories can go to OpenAI. Subagents share this allowance. External services can have their own costs. Sensitive actions require approval.",
+                   "Passende Erinnerungen können an OpenAI gehen. Unteragenten teilen sich das Limit. Externe Dienste können eigene Kosten verursachen. Sensible Aktionen erfordern deine Freigabe."))
         }.disabled(inUse)
+        if !local && (plan.cloudAvailable || plan.useCloud) {
+            Section {
+                Toggle(t("Run in Lukas Cloud", "In der Lukas-Cloud ausführen"), isOn: $plan.useCloud)
+                    .accessibilityIdentifier("plan-cloud-next")
+            } header: { Text(t("Next ChatGPT request only", "Nur für den nächsten ChatGPT-Auftrag")) } footer: {
+                Text(plan.cloudAvailable
+                    ? t("Allow Lukas Cloud to use the ChatGPT plan authorized for your Lukas account. It can send this task and enabled context to OpenAI and continue after you close the app. Wait for acceptance before closing. This task can run for up to 20 minutes. Return here to stop it or approve an action within two minutes.",
+                        "Du erlaubst der Lukas-Cloud, das für dein Lukas-Konto freigegebene ChatGPT-Abo zu nutzen. Sie kann Auftrag und freigegebenen Kontext an OpenAI senden und bei geschlossener App weiterarbeiten. Warte vor dem Schließen auf die Bestätigung. Die Laufzeit beträgt höchstens 20 Minuten. Hier kannst du stoppen oder eine Aktion innerhalb von zwei Minuten freigeben.")
+                    : t("Cloud unavailable. Turn this off to use your iPhone.", "Cloud nicht verfügbar. Zum Ausführen auf dem iPhone ausschalten."))
+            }.disabled(inUse)
+        }
+        if !plan.useCloud { deviceBackground }
+    }
+
+    private var deviceBackground: some View {
         Section {
             Toggle(t("Continue after switching apps", "Nach App-Wechsel weiterarbeiten"), isOn: $plan.useBackground)
                 .accessibilityIdentifier("direct-plan-background")
@@ -220,8 +236,8 @@ struct DirectPlanView: View {
                 LabeledContent(t("Output tokens", "Ausgabetokens"), value: usage.outputTokens.formatted())
                 LabeledContent(t("Calls without token counts", "Aufrufe ohne Tokenwerte"), value: usage.unmeasured.formatted())
             } footer: {
-                Text(t("Only the latest task is shown. Token counts alone cannot tell you what percentage of your plan was used. Review your usage and limits in ChatGPT.",
-                       "Hier siehst du den letzten Auftrag. Tokenwerte allein zeigen nicht, wie viel Prozent deines Abos verbraucht wurden. Verbrauch und Limits siehst du in ChatGPT."))
+                Text(t("Only the latest task run on this iPhone is shown. Token counts alone cannot tell you what percentage of your plan was used. Review your usage and limits in ChatGPT.",
+                       "Hier siehst du den letzten auf diesem iPhone ausgeführten Auftrag. Tokenwerte allein zeigen nicht, wie viel Prozent deines Abos verbraucht wurden. Verbrauch und Limits siehst du in ChatGPT."))
             }
             Section { usageLink }
         }

@@ -707,3 +707,53 @@ extension LukasCloud {
         return data
     }
 }
+
+extension LukasCloud: PlanTransport {
+    public func stopSessionPlanTasks() async throws -> Bool {
+        struct Receipt: Decodable, Sendable { let stopped: Bool }
+        let receipt: Receipt = try await planRequest("/cloud/plan-continuation/disconnect", body: Data("{}".utf8))
+        return receipt.stopped
+    }
+
+    public func canContinuePlan() async throws -> Bool {
+        let capability: PlanCapability = try await planRequest("/cloud/plan-continuation")
+        return capability.ready
+    }
+
+    func continuation(_ command: PlanCommand, in conversation: Int) async throws -> PlanSnapshot {
+        guard conversation > 0 else { throw LukasError.notLukas }
+        let base = "/cloud/plan-continuation/\(conversation)"
+        switch command {
+        case .status:
+            return try await planRequest(base)
+        case .start(let request):
+            return try await planRequest("/cloud/direct/\(conversation)/handoff",
+                                         body: JSONEncoder().encode(request))
+        case .stop(let turn):
+            return try await planRequest(base + "/stop",
+                                         body: JSONEncoder().encode(["turn": turn.uuidString.lowercased()]))
+        case .decide(let turn, let id, let approved):
+            struct Decision: Encodable { let turn, id: String; let approved: Bool }
+            let decision = Decision(turn: turn.uuidString.lowercased(), id: id, approved: approved)
+            return try await planRequest(base + "/decision", body: JSONEncoder().encode(decision))
+        }
+    }
+
+    private func planRequest<Value: Decodable & Sendable>(_ path: String, body: Data? = nil) async throws -> Value {
+        guard address.isEncrypted else { throw LukasError.notLukas }
+        var request = line.request(body == nil ? "GET" : "POST", path)
+        guard let auth = request.value(forHTTPHeaderField: "Authorization"),
+              auth.hasPrefix("Bearer "), auth.utf8.count > 7 else { throw LukasError.unauthorized }
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        request.timeoutInterval = body == nil ? 12 : 45
+        let (head, data) = try await line.transport.load(request, limit: 2 * 1024 * 1024)
+        guard head.url == request.url else { throw LukasError.notLukas }
+        guard (200...299).contains(head.statusCode) else { throw LukasError.server(status: head.statusCode, message: nil) }
+        guard head.mimeType == "application/json" else { throw LukasError.notLukas }
+        return try ServerLine.decoded(Value.self, data)
+    }
+}

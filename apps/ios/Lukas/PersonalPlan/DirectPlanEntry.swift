@@ -83,12 +83,14 @@ struct DirectPlanEntry: View {
 
     var body: some View {
         let bridge = app.directPlan
-        let title = bridge.selected ? t("ChatGPT plan", "ChatGPT-Abo") : t("Lukas allowance", "Lukas-Kontingent")
+        let remote = bridge.selected && bridge.presented?.useCloud == true
+        let title = remote ? t("ChatGPT plan in Lukas Cloud", "ChatGPT-Abo in der Lukas-Cloud") :
+            (bridge.selected ? t("ChatGPT plan", "ChatGPT-Abo") : t("Lukas allowance", "Lukas-Kontingent"))
         Button { bridge.open(app: app, source: source) } label: {
             if compact {
                 HStack(spacing: 3) {
                     Text(bridge.selected ? "ChatGPT" : "Lukas")
-                    Image(systemName: "chevron.down").font(.caption2)
+                    Image(systemName: remote ? "cloud.fill" : "chevron.down").font(.caption2)
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.glowText)
                 .lineLimit(1).minimumScaleFactor(0.7)

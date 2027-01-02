@@ -88,6 +88,8 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
         public var eigenerServer: Bool?
         /// Exact account turn for recovering a lost plan acknowledgement.
         public var personalTurn: String?
+        /// Recovery applies only to questions the cloud accepted for execution.
+        public var planCloud: Bool?
         public var depth: ThinkingDepth? { denktiefe.flatMap(ThinkingDepth.init) }
     }
 }

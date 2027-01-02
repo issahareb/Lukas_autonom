@@ -75,7 +75,9 @@ struct ConversationView: View {
                             .id(last.id)
                     }
                     if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
-                    else if chat.isCatchingUp { CatchingUp() }
+                    if let task = chat.cloudTask {
+                        CloudTaskCard(chat: chat, task: task)
+                    } else if chat.isCatchingUp { CatchingUp() }
                     ForEach(chat.openApprovals) { approval in
                         ApprovalCard(approval: approval, isBusy: false) { await chat.decide(approval, $0) }
                             .transition(.offset(y: 18).combined(with: .opacity))

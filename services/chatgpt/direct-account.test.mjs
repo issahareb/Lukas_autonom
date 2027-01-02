@@ -58,6 +58,7 @@ function setup(t, { paid = false, paidSearch = false } = {}) {
       const q = statement.replace(/\s+/g, " ").trim();
       const [a, b, c, d] = values;
       if (/^(BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory_xact_lock|UPDATE quotas SET)/.test(q)) return rows();
+      if (q.startsWith("SELECT 1 FROM plan_runs")) return rows();
       if (q.includes("FROM purchases")) return state.paid
         ? rows({ plan: "pro", expires_at: new Date(Date.now() + 86400000), original_id: "fixture" }) : rows();
       if (q.includes("FROM invites")) return rows();
@@ -358,4 +359,3 @@ test("an expired approval is not usable, even while the turn is still active", a
   await assert.rejects(post("tool", { ...call, approved: true }), rejected(409));
   assert.deepEqual(state.facts, []);
 });
-

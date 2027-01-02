@@ -208,6 +208,22 @@ export class Toolbox {
               private readonly memory: RecallBudget = { prompt: 0, remaining: 1536 },
               private readonly encodeMemory?: Encode) { this.learn(message); }
 
+  // Only for authenticated, encrypted server checkpoints. Restore the foreign
+  // content restriction as well as the URL provenance after a worker restart.
+  planState() {
+    return { foreign: this.foreign, known: [...this.known], searched: [...this.searched],
+      brought: this.brought, remaining: this.memory.remaining,
+      given: this.given.map(file => ({ ...file, data: file.data.toString("base64") })) };
+  }
+  restorePlan(saved: ReturnType<Toolbox["planState"]>) {
+    this.foreign ||= saved.foreign;
+    this.brought = saved.brought;
+    this.memory.remaining = Math.min(this.memory.remaining, saved.remaining);
+    for (const url of saved.known) this.known.add(url);
+    for (const query of saved.searched) this.searched.add(query);
+    for (const file of saved.given) this.given.push({ ...file, data: Buffer.from(file.data, "base64") });
+  }
+
   /** The person said something more while he works. */
   hear(text: string): void { this.message += "\n" + text; this.learn(text); }
   /**

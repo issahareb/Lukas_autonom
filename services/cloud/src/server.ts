@@ -7,6 +7,9 @@ import { logger } from "@workspace/lukas-core/logger";
 import { setFastServers } from "@workspace/lukas-core/model/fast-servers";
 import { hostServers, refreshServers } from "../../../artifacts/api-server/src/lib/model-servers";
 import { attachVideo } from "./video";
+import { configuredPlanProvider } from "./plan-provider";
+import { PlanQueue } from "./plan-queue";
+import { PlanWorker } from "./plan-worker";
 import { createApp } from "./app";
 import { AppleStore } from "./apple-store";
 import { Chats } from "./chat";
@@ -32,8 +35,11 @@ const keys = new Keys(pool, enabled("keys") ? config.secret : undefined), chats 
 const news = new News(pool, enabled("news") ? config.news : undefined, config.mail && letterMail(config.mail));
 const push = new Push(pool, enabled("push") ? config : { app: config.app, apple: undefined }, applePush(config.push));
 jobs.onKept = ({ account }) => void jobs.news(account).then((badge) => push.tellAccount(account, "job", { badge })).catch((error) => logger.warn({ err: String(error) }, "No notification about a job"));
+const provider = config.secret && configuredPlanProvider();
+const planQueue = provider && new PlanQueue(pool, config, chats, provider);
+const planWorker = planQueue && new PlanWorker(planQueue);
 const app = createApp({
-  news, keys, push,
+  news, keys, push, planQueue,
   pool, config, chats, jobs, web, computers, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
   store: new AppleStore(pool, config),
 });
@@ -46,6 +52,7 @@ const timers = [every(300_000, () => maintainWorkspace(pool, (a,p,e) => chats.as
 
 const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, x: !!config.x, ownKeys: keys.enabled, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 if (config.apple) void push.probe().then((ready) => logger.info({ ready }, "Notifications"));
+planWorker?.start();
 const stopVideo = attachVideo(listening, pool, config, chats);
 let ending = false;
 const end = async () => {
@@ -54,9 +61,10 @@ const end = async () => {
   timers.forEach(clearInterval);
   stopIndexing();
   listening.close();
+  const plansClosed = planWorker?.close();
   await stopVideo();
   // Running answers get their moment, also when a new version takes over.
-  await Promise.all([chats.close(20_000), jobs.close()]);
+  await Promise.all([chats.close(20_000), jobs.close(), plansClosed]);
   listening.closeAllConnections();
   await pool.end();
   process.exit(0);

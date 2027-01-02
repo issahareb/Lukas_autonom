@@ -349,6 +349,7 @@ final class AppState {
     }
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
+        if chat?.cloudTask != nil { chat?.close() }
         directPlan.close()
         personalPlan.clear()
         AnswerReader.shared.stop()
@@ -380,6 +381,7 @@ final class AppState {
 
     private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
+        if let cloud { model.enablePlanRecovery(cloud) }
         if choosesModel { model.choice = choice }
         if !service.isDemo {
             model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
@@ -596,6 +598,8 @@ final class AppState {
         AnswerReader.shared.stop()
         guard let service else { return }
         chat?.close()
+        directPlan.presented?.useCloud = false
+        directPlan.presented?.useBackground = false
         chat = newModel(service, conversation)
         tab = .chat
     }

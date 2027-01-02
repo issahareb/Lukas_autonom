@@ -21,6 +21,7 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
+import type { PlanQueue } from "./plan-queue";
 import { registerPlanContinuation } from "./plan-continuation";
 import { digest } from "./secrets";
 import { runInWorkspace } from "./workbench";
@@ -47,7 +48,7 @@ import { isSpace } from "@workspace/lukas-core/agent/context-space";
 import { SECRET } from "./memory-input";
 import { remember } from "./memory";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; push?: Push; pulse?: number };
+type Parts = { planQueue?: PlanQueue; pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; keys?: Keys; computers?: Computers; push?: Push; pulse?: number };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 
@@ -61,7 +62,7 @@ function zoneOf(req: Request, requested?: unknown): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), push = new Push(pool, config), pulse: every = 15_000 }: Parts): express.Express {
+export function createApp({ planQueue, pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), push = new Push(pool, config), pulse: every = 15_000 }: Parts): express.Express {
   const lines = new PhoneRequests(pool);
   const acceptsLines = config.owners.size > 0;
   const invites = new Invites(pool, identity, config.owners, config.invitations);
@@ -158,7 +159,18 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next();
   });
   const who = (req: Request) => (req as Signed).account;
-  registerPlanContinuation(app);
+  app.use("/api/cloud/plan-continuation", limit(180, MINUTE, "plan-status"));
+  app.use("/api/cloud/direct/:id/handoff", limit(30, MINUTE, "plan-start"));
+  registerPlanContinuation(app, planQueue, zoneOf);
+  // Device unlink is also a withdrawal of every still-running task consent
+  // on this Lukas session. It must work even with the provider switched off.
+  app.post("/api/cloud/plan-continuation/disconnect", async (req, res) => {
+    const session = digest((req as Signed).token);
+    await pool.query("UPDATE sessions SET plan_stopped_at=clock_timestamp() WHERE account_id=$1 AND digest=$2",
+      [who(req), session]);
+    chats.endDirect(who(req), session);
+    res.json({ stopped: true });
+  });
 
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
@@ -441,11 +453,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json(await chats.direct(owner, action, body, languageOf(body.sprache ?? req.headers["accept-language"]), zoneOf(req, body.zone), lost.signal));
   });
   app.get(chat, async (req, res) => {
-    const { rows } = await pool.query<{ id: number; unread: boolean }>(
-      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
+    const { rows } = await pool.query<{ id: number; unread: boolean; plan_active: boolean }>(
+      `SELECT c.id, c.title, EXISTS(SELECT 1 FROM plan_runs r WHERE r.conversation_id=c.id AND r.account_id=c.account_id
+         AND r.state IN ('queued','running','waiting')) AS plan_active, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
        FROM conversations c LEFT JOIN LATERAL (SELECT id, role, created_at FROM messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) m ON true
-       WHERE c.account_id=$1 AND NOT c.archived AND c.lock_hash IS NULL ORDER BY c.pinned DESC, 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
-    res.json(rows.map((row) => { const running = !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
+       WHERE c.account_id=$1 AND NOT c.archived AND c.lock_hash IS NULL ORDER BY c.pinned DESC, "updatedAt" DESC, c.id DESC LIMIT 500`, [who(req)]);
+    res.json(rows.map(({plan_active, ...row}) => { const running = plan_active || !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
   });
   app.post(chat, async (req, res) => {
     const title = String(req.body?.title ?? "").replace(/\p{C}/gu, " ").trim().slice(0, 200) || "Chat";
@@ -456,7 +469,10 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+    const since = turn?.startedAt ?? (await pool.query<{ consent_at: Date }>(
+      "SELECT consent_at FROM plan_runs WHERE conversation_id=$1 AND account_id=$2 AND state IN ('queued','running','waiting')",
+      [conversation.id, who(req)])).rows[0]?.consent_at;
+    res.json({ ...conversation, messages: messages.rows, laeuft: !!since, ...(since ? { laeuftSeit: since.toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
@@ -499,7 +515,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.post(chat + "/:id/stop", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
-    res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
+    const stopped = await planQueue?.stop(who(req), id, turn || undefined);
+    res.json({ gestoppt: stopped || chats.stop(who(req), id, turn || undefined) });
   });
   app.post(chat + "/:id/add", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), key = String(req.body?.key ?? ""), text = typeof req.body?.content === "string" ? req.body.content.trim() : "";

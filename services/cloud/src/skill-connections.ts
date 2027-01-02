@@ -50,6 +50,26 @@ export class SkillConnections {
   constructor(private tools:Toolbox, private signal:AbortSignal, private allowed:Gate,
     private consent:(detail:string)=>Promise<boolean>,private charge:(amount:number)=>void,private connect:typeof anonymousMcp=anonymousMcp) {}
 
+  // Preserve only the pinned public catalog and replay protections for this
+  // turn. Calls still open a new connection and verify the live definition.
+  planState() {
+    return { catalog: [...this.connected].map(([server, link]) => ({
+      server, pin: createHash("sha256").update(JSON.stringify(link.recipe)).digest("hex"), entries: link.entries })),
+      count: this.count, sent: [...this.sent], declined: [...this.declined], bindings: [...this.bindings] };
+  }
+  restorePlan(saved: ReturnType<SkillConnections["planState"]>, servers: string[]) {
+    for (const {server, pin, entries} of saved.catalog) {
+      const recipe = skillRecipe(server);
+      if (!recipe || !servers.includes(server) || !unchanged(recipe) ||
+          createHash("sha256").update(JSON.stringify(recipe)).digest("hex") !== pin) throw Error("Skill changed");
+      this.connected.set(server, {recipe, entries});
+    }
+    this.count=saved.count;
+    for (const s of saved.sent) this.sent.add(s);
+    for (const s of saved.declined) this.declined.add(s);
+    for (const s of saved.bindings) this.bindings.add(s);
+  }
+
   async open(ids:string[],checkOnly:boolean,computer:boolean) {
     this.connected.clear();
     this.bindings.clear();

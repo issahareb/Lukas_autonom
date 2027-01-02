@@ -62,7 +62,7 @@ final class DirectPlan: Identifiable {
     func select(_ enabled: Bool) {
         guard current, !busy, !running, !enabled || identity != nil else { return }
         selected = enabled
-        if !enabled { useBackground = false }
+        if !enabled { useBackground = false; useCloud = false }
         if app?.isHosted == true {
             UserDefaults.standard.set(enabled, forKey: Self.preference(scope))
             saveOptions()
@@ -79,6 +79,13 @@ final class DirectPlan: Identifiable {
     var useTools = true
     var allowAgents = true
     var useBackground = false
+    // Neither option survives a launch, a chat switch or the next send.
+    var useCloud = false {
+        didSet {
+            if useCloud { useBackground = false }
+        }
+    }
+    private(set) var cloudAvailable = false
     var callLimit = 24
     var model = ""
 
@@ -102,6 +109,17 @@ final class DirectPlan: Identifiable {
     private var current: Bool { !closed && app?.directPlanScope == scope }
     private var foreground: Bool {
         current && !inBackground && app?.isLocked == false && UIApplication.shared.applicationState == .active
+    }
+
+    func refreshCloudOption() async {
+        guard current, let app, app.isHosted, let cloud = app.cloud,
+              let session = identity?.session, app.account?.aiAllowed != false else {
+            cloudAvailable = false
+            return
+        }
+        let available = (try? await cloud.canContinuePlan()) == true
+        guard current, !Task.isCancelled, app.cloud === cloud, identity?.session == session else { return }
+        cloudAvailable = available
     }
 
     private func restore(_ account: DirectPlanIdentity) throws {
@@ -156,6 +174,8 @@ final class DirectPlan: Identifiable {
         device = nil
         if !expired { selected = false; Self.clearSelection(scope) }
         useBackground = false
+        useCloud = false
+        cloudAvailable = false
         useMemory = false
         allowAgents = false
         archive = DirectPlanArchive(binding: "")
@@ -163,13 +183,19 @@ final class DirectPlan: Identifiable {
         model = ""
         busy = true
         notice = nil
-        // Local sign-out must finish even if the person immediately dismisses the sheet.
+        // Capture the original account before the person closes the sheet or signs in elsewhere.
+        let cloud = expired ? nil : app?.cloud
         Task { @MainActor in
+            let stop = Task { if let cloud { return (try? await cloud.stopSessionPlanTasks()) == true }; return true }
             let revoked = (try? await auth.disconnect(session: account.session)) == true
+            let stopped = await stop.value
             guard current else { return }
             busy = false
             if expired { notice = DirectPlanError.expired.explanation }
-            else if !revoked {
+            else if !stopped {
+                notice = t("Device disconnected. Cloud stop unconfirmed. Review running tasks and revoke access in ChatGPT.",
+                           "Gerät getrennt. Cloud-Stopp unbestätigt. Prüfe laufende Aufträge und entziehe den Zugriff in ChatGPT.")
+            } else if !revoked {
                 notice = t("Local data erased. Check the connection in ChatGPT to finish revoking access.",
                            "Lokale Daten gelöscht. Prüfe in ChatGPT, ob der Zugriff vollständig entzogen wurde.")
             }
@@ -217,6 +243,27 @@ final class DirectPlan: Identifiable {
                                   tools: useTools, agents: allowAgents, background: useBackground,
                                   callLimit: min(96, max(4, callLimit)))
         useBackground = false
+        if useCloud {
+            useCloud = false
+            guard cloudAvailable, foreground, let app, let cloud = app.cloud, let source = app.chat,
+                  app.isHosted, app.account != nil, app.account?.aiAllowed != false,
+                  message.approval == nil, message.notice == nil, !message.hasWaited,
+                  message.text.utf16.count <= 100_000,
+                  message.text.isEmpty ? !message.attachments.isEmpty : DirectPlanTools.allowedText(message.text, limit: 400_000),
+                  message.attachments.count <= 5, message.attachments.allSatisfy({ $0 > 0 }) else {
+                return ChatPlanTurn(run: { _, emit in emit(.failure(DirectPlanError.policy.explanation)) }, stop: {})
+            }
+            // Ownership is transferred before the first inference. Never call
+            // account.start, request an OAuth token or switch routes on failure.
+            return CloudPlanTask.prepare(cloud: cloud, message: message, model: options.model,
+                                         memory: options.memory, tools: options.tools, agents: options.agents,
+                                         maxCalls: options.callLimit) { [weak self, weak source] in
+                guard let self, let app = self.app, let source else { return false }
+                return self.foreground && self.selected && self.identity?.session == options.session &&
+                    self.model == options.model && app.cloud === cloud && app.chat === source &&
+                    app.account?.aiAllowed != false && source.isPlanTurn && app.tab == .chat
+            }
+        }
         return ChatPlanTurn(run: { [weak self] conversation, emit in
             guard let self, !Task.isCancelled else { emit(.failure(DirectPlanError.interrupted.explanation)); return }
             await self.run(message, in: conversation, options: options, emit: emit)

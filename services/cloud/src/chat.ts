@@ -121,21 +121,25 @@ export class Chats {
       if (turn instanceof DirectTurn && turn.session === session) turn.controller.abort();
   }
 
+  // A plan worker shares the account's normal concurrency and stop controls.
+  // HTTP requests from a device cannot direct a worker-owned model loop.
+  reservePlan(owner: DirectOwner, language: Language, zone: string, cloud = true) {
+    const { account, conversation } = owner;
+    if (this.turns.has(conversation)) throw new Declined(409, texts(language).busy);
+    const turn = new DirectTurn(owner, language, zone, {
+      pool: this.pool, config: this.config, web: this.web, jobs: this.jobs, computers: this.computers,
+      history: limit => this.history(account, conversation, limit),
+      active: () => this.running(account).filter(t => !t.background).length,
+      release: () => { if (this.turns.get(conversation) === turn) this.turns.delete(conversation); },
+    }, cloud);
+    this.turns.set(conversation, turn);
+    return turn;
+  }
+
   async direct(owner: DirectOwner, action: string, body: Record<string, unknown>, language: Language, zone: string, lost: AbortSignal) {
-    const { account, conversation } = owner, current = this.turns.get(conversation);
-    if (action === "start") {
-      if (current) throw new Declined(409, texts(language).busy);
-      // Same reservation and cancellation path as ordinary questions and jobs.
-      const turn = new DirectTurn(owner, language, zone, {
-        pool: this.pool, config: this.config, web: this.web, jobs: this.jobs, computers: this.computers,
-        history: limit => this.history(account, conversation, limit),
-        active: () => this.running(account).filter(t => !t.background).length,
-        release: () => { if (this.turns.get(conversation) === turn) this.turns.delete(conversation); },
-      });
-      this.turns.set(conversation, turn);
-      return turn.request(action, body, lost);
-    }
-    if (!(current instanceof DirectTurn) || !current.matches(owner)) {
+    const current = this.turns.get(owner.conversation);
+    if (action === "start") return this.reservePlan(owner, language, zone, false).request(action, body, lost);
+    if (!(current instanceof DirectTurn) || current.cloud || !current.matches(owner)) {
       if (action === "cancel") return { ok: true };
       throw new Declined(409, texts(language).tooLate);
     }
@@ -240,6 +244,9 @@ export class Chats {
 
   private save(question: Question, text: string, title: string): Promise<number> {
     return inTransaction(this.pool, async (client) => {
+      await client.query("SELECT id FROM conversations WHERE id=$1 AND account_id=$2 FOR UPDATE", [question.conversation, question.account]);
+      if ((await client.query("SELECT 1 FROM plan_runs WHERE conversation_id=$1 AND state IN ('queued','running','waiting')",
+        [question.conversation])).rowCount) throw new Declined(409, texts(question.language).busy);
       const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) VALUES($1,'user',$2,true) RETURNING id", [question.conversation, text]);
       if (question.files.length) await client.query("UPDATE files SET message_id=$1 WHERE id=ANY($2::int[]) AND conversation_id=$3 AND message_id IS NULL", [id, question.files, question.conversation]);
       // "Chat 14:05" is only a placeholder of the app. The first question says more.
@@ -260,6 +267,8 @@ export class Chats {
     const place = job.conversation ?? -job.id;
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
     if (!person || person.stopped || !await allowed(this.pool, this.config, job.account)) return "closing";
+    if (place > 0 && (await this.pool.query(
+      "SELECT 1 FROM plan_runs WHERE conversation_id=$1 AND state IN ('queued','running','waiting')", [place])).rowCount) return "busy";
     if (this.turns.has(place)) return "busy";
     let done!: () => void;
     const turn: Turn = { id: randomUUID(), billingId: `job:${job.run}`, account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true, own,

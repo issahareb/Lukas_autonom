@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { planSchema } from "./plan-schema";
 import { phoneSchema } from "./phone-requests";
 import pg from "pg";
 import { workspaceSchema } from "./workspace/schema";
@@ -227,6 +228,8 @@ CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $
 CREATE OR REPLACE TRIGGER computer_gone AFTER DELETE ON computers FOR EACH ROW EXECUTE FUNCTION computer_gone();
 `;
 
+export { SCHEMA as cloudSchema };
+
 export async function openDb(connectionString: string): Promise<pg.Pool> {
   const pool = new pg.Pool({ connectionString, max: 10, options: "-c search_path=cloud" });
   // An idle connection that breaks must not end the process.
@@ -236,6 +239,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       // Two starting instances must not create the same table at once.
       await client.query("SELECT pg_advisory_xact_lock(726513901)");
       await client.query(SCHEMA);
+      await client.query(planSchema);
       await client.query(phoneSchema);
       pooling();
       await client.query(communitySchema);
@@ -265,6 +269,9 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("UPDATE plan_runs SET state=CASE WHEN dispatched THEN 'uncertain' ELSE 'stopped' END WHERE state IN ('queued','running','waiting') AND expires_at<=now()");
+  await db.query("DELETE FROM plan_stops WHERE stopped_at<now()-interval '1 day'");
+  await db.query("DELETE FROM plan_runs WHERE expires_at<now()-interval '1 day' AND state IN ('completed','stopped','failed','uncertain')");
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");

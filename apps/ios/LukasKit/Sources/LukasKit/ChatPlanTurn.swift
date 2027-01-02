@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/// One device-owned reply. The caller captures the provider and permissions
+/// One reply funded by the selected subscription. The caller captures the provider and permissions
 /// when the person sends, before a new conversation has acquired its ID.
 @MainActor public final class ChatPlanTurn {
     let run: @MainActor (Int, @escaping @MainActor (ChatEvent) -> Void) async throws -> Void
     let stop: @MainActor () -> Void
+    var cloud: CloudPlanTask?
 
     public init(run: @escaping @MainActor (Int, @escaping @MainActor (ChatEvent) -> Void) async throws -> Void,
                 stop: @escaping @MainActor () -> Void) {
