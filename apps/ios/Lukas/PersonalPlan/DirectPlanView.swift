@@ -14,6 +14,22 @@ struct DirectPlanView: View {
     @State private var confirmDisconnect = false
     @State private var confirmClear = false
     @State private var showOptions = false
+    #if DEBUG && LUKAS_PLAN_COMPARISON
+    @State private var showComparison = false
+    @State private var showPairs = false
+    @State private var preparedExample = false
+
+    private func prepareComparison(_ prompt: String) -> Bool {
+        guard !locked, !inUse, plan.identity != nil, plan.selected, !plan.useCloud,
+              let chat = local ? plan.localChat : app.chat,
+              !chat.isBusy, !chat.isLoading, !chat.isUploading, chat.messages.isEmpty,
+              chat.pending.isEmpty, chat.waiting.isEmpty, chat.draft.isEmpty,
+              chat.about == nil, chat.openApprovals.isEmpty else { return false }
+        chat.draft = prompt
+        preparedExample = true
+        return true
+    }
+    #endif
     private var local: Bool { app.service == nil }
     private var locked: Bool { app.isLocked || phase != .active || app.directPlanScope != plan.scope }
     private var inUse: Bool { plan.running || plan.busy || app.chat?.isBusy == true || app.chat?.waiting.isEmpty == false || plan.localChat?.isBusy == true }
@@ -41,6 +57,21 @@ struct DirectPlanView: View {
                 }
             }
         }
+        #if DEBUG && LUKAS_PLAN_COMPARISON
+        .sheet(isPresented:$showComparison, onDismiss: {
+            if preparedExample && !locked {
+                if local { showOptions=false } else { dismiss() }
+            }
+            preparedExample=false
+        }) {
+            if !locked, plan.identity != nil { PlanComparison(loadPrompt:prepareComparison) }
+        }
+        .sheet(isPresented:$showPairs) {
+            if !locked, plan.identity != nil {
+                PlanMeasurements(runs:plan.comparisonRuns,notes:$plan.comparisonNotes).privacySensitive()
+            }
+        }
+        #endif
         .task(id: plan.identity?.session) { await plan.refreshCloudOption() }
         .onChange(of: plan.identity?.session) { _, current in
             if current == nil { showOptions = false; note = "" }
@@ -104,6 +135,11 @@ struct DirectPlanView: View {
                     }.disabled(inUse)
                 }
                 Section {
+                    #if DEBUG && LUKAS_PLAN_COMPARISON
+                    Button(t("Compare five tasks","Fünf Aufgaben vergleichen")) { showComparison=true }.disabled(inUse)
+                    Button(t("Compare usage","Verbrauch vergleichen")) { showPairs=true }
+                        .disabled(inUse || plan.comparisonRuns.isEmpty)
+                    #endif
                     NavigationLink { measurements } label: { Label(t("Last iPhone task", "Letzter iPhone-Auftrag"), systemImage: "chart.bar") }
                     usageLink
                     Button(t("Disconnect ChatGPT", "ChatGPT trennen"), role: .destructive) { confirmDisconnect = true }
