@@ -105,6 +105,10 @@ public struct BrainSpace: Sendable {
     public let links: [(from: Int, to: Int, weight: Float)]
     /// For every node: the numbers of its links.
     public let linksOf: [[Int]]
+    // Prepared on the layout worker. The sheet can move without scanning the graph.
+    public let thoughtCount: Int
+    public private(set) var areaCounts: [Brain.Area: Int] = [:]
+    public private(set) var listGroups: [BrainGroup] = []
 
     /// The same brain always looks the same. Takes a moment for a large one, so not on the main thread.
     public init(_ brain: Brain) {
@@ -151,6 +155,9 @@ public struct BrainSpace: Sendable {
             for i in 0..<count where !nodes[i].isSelf { places[i] = Self.inside(places[i] + push[i]) }
         }
         self.places = places
+        thoughtCount = nodes.count { !$0.isSelf }
+        listGroups = makeGroups()
+        for group in listGroups { areaCounts[group.area, default: 0] += group.members.count }
     }
 
     /// All nodes that hang directly on this one, the strongest link first.

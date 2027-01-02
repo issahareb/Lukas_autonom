@@ -759,6 +759,19 @@ export const UpdateWorkBudgetResponse = zod.unknown()
 
 
 /**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+export const getHomeUnreadMailResponseUnreadMin = 0;
+
+
+
+export const GetHomeUnreadMailResponse = zod.object({
+  "unread": zod.int().min(getHomeUnreadMailResponseUnreadMin).nullable(),
+  "source": zod.enum(['gmail']).optional()
+})
+
+
+/**
  * @summary Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call.
  */
 export const getPromptSuggestionsResponseSuggestionsMax = 8;
@@ -768,7 +781,7 @@ export const getPromptSuggestionsResponseSuggestionsMax = 8;
 export const GetPromptSuggestionsResponse = zod.object({
   "pending": zod.boolean(),
   "suggestions": zod.array(zod.object({
-  "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'calls', 'goal', 'conversation']),
+  "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'gmail', 'calls', 'goal', 'conversation']),
   "subject": zod.string().describe('Name of the repository, connection, goal or conversation. Empty for mail and calls.'),
   "detail": zod.string().optional().describe('Title of the newest pull request, or what the goal is about.'),
   "count": zod.int().optional(),
@@ -1439,6 +1452,64 @@ export const SetSkillStatusBody = zod.object({
 })
 
 export const SetSkillStatusResponse = zod.unknown()
+
+
+/**
+ * @summary Unresolved actions of one private conversation, without payloads
+ */
+export const listChatActionReviewsPathConversationMax = 2147483647;
+
+
+
+export const ListChatActionReviewsParams = zod.object({
+  "conversation": zod.coerce.number().int().min(1).max(listChatActionReviewsPathConversationMax)
+})
+
+export const ListChatActionReviewsResponseItem = zod.object({
+  "id": zod.int(),
+  "conversation": zod.int(),
+  "tool": zod.string(),
+  "revision": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "smsId": zod.int().nullable()
+})
+export const ListChatActionReviewsResponse = zod.array(ListChatActionReviewsResponseItem)
+
+
+/**
+ * @summary Record an operator observation without executing the action
+ */
+export const reviewChatActionPathConversationMax = 2147483647;
+
+export const reviewChatActionPathIdMax = 2147483647;
+
+
+
+export const ReviewChatActionParams = zod.object({
+  "conversation": zod.coerce.number().int().min(1).max(reviewChatActionPathConversationMax),
+  "id": zod.coerce.number().int().min(1).max(reviewChatActionPathIdMax)
+})
+
+export const reviewChatActionBodyRevisionMax = 64;
+
+export const reviewChatActionBodyToolMax = 256;
+
+export const reviewChatActionBodyReviewedSmsIdMax = 2147483647;
+
+
+
+export const ReviewChatActionBody = zod.object({
+  "revision": zod.string().min(1).max(reviewChatActionBodyRevisionMax),
+  "tool": zod.string().min(1).max(reviewChatActionBodyToolMax),
+  "outcome": zod.enum(['done', 'absent']),
+  "reviewedSmsId": zod.int().min(1).max(reviewChatActionBodyReviewedSmsIdMax).nullish().describe('Required only for SMS')
+})
+
+export const ReviewChatActionResponse = zod.object({
+  "id": zod.int(),
+  "conversation": zod.int(),
+  "outcome": zod.enum(['done', 'absent'])
+})
 
 
 /**

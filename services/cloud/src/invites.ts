@@ -70,7 +70,7 @@ export class Invites {
   }
   async list(): Promise<Invite[]> {
     return (await this.pool.query<Row>(`SELECT ${COLUMNS}, (SELECT coalesce(sum(c.micros),0)::float8 FROM charges c JOIN quotas q ON q.id=c.quota_id
-       WHERE q.account_id=i.account_id AND q.purchase IS NULL AND c.at>=i.redeemed_at AND c.at<=i.ends_at) AS spent FROM invites i ORDER BY id DESC LIMIT 200`)).rows.map(shown);
+       WHERE q.account_id=i.account_id AND q.purchase IS NULL AND NOT q.is_temporary AND c.at>=i.redeemed_at AND c.at<=i.ends_at) AS spent FROM invites i ORDER BY id DESC LIMIT 200`)).rows.map(shown);
   }
   /** Also ends the days of somebody who already uses it. Their account stays, on the Free plan. */
   async revoke(id: number): Promise<boolean> {

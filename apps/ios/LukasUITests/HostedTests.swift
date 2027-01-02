@@ -79,7 +79,12 @@ final class HostedTests: CloudWalk {
         // After a thumbs up Lukas asks whether he may write. The mailbox has the last word.
         find(app.buttons["Gute Antwort"].firstMatch).tap()
         let yes = find(app.buttons["news-yes"])
+        // On iOS 27 the card can appear under the composer. Its button is already
+        // in the accessibility tree, but tapping there would switch tabs.
+        scrollTo(yes, above: message)
         keep("52-news-question")
+        XCTAssertTrue(yes.isHittableAtRest)
+        XCTAssertLessThanOrEqual(yes.frame.maxY, message.frame.minY)
         yes.tap()
         _ = find(text("Fast geschafft"))
         app.buttons["news-close"].tap()

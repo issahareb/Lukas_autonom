@@ -5,7 +5,10 @@
  * internet and nothing else, not our database and not another machine.
  */
 import type { Sandbox } from "railway";
-import { SETUP } from "./computer";
+import { SETUP, offline } from "./computer";
+import { createHash } from "node:crypto";
+import type pg from "pg";
+import { computerResources } from "./pool-policy";
 import type { Config } from "./config";
 
 export type Ran = { code: number | null; out: Buffer; err: string; late: boolean };
@@ -28,12 +31,44 @@ export interface Machines {
 
 /** Longer than any pause of ours. Only a machine that everybody lost sight of ends this way. */
 const LOST_MINUTES = 60;
-const RESOURCES = { cpu: 2, memoryGB: 4 };
+const RESOURCES = computerResources;
 
-export function railwayMachines({ token, environment, region }: NonNullable<Config["computers"]>): Machines {
+// This check runs only on a new, empty system disk, never on a user's restore.
+export const verifyBase = `set -eu
+test -z "$(find /home/lukas/work -mindepth 1 -print -quit)"
+test ! -e /home/lukas/.ssh
+test ! -e /root/.npmrc
+` + offline(`set -eu
+test "$(id -un)" = lukas
+interfaces="$(ip -o link show)"
+test "$(echo "$interfaces" | wc -l)" = 1
+echo "$interfaces" | grep -q ' lo:'
+test -z "$(ip route show | grep -v ' dev lo ')"
+test -z "$(ip -6 route show | grep -v ' dev lo ')"
+test ! -w /etc
+test -z "$(ls -A)"
+python3 -B -c 'import pandas, docx, matplotlib, openpyxl, pptx, pypdf, reportlab, PIL, numpy; assert 6*7==42'
+node -e 'if (6*7!==42) process.exit(1)'
+for command in ffmpeg pandoc pdftotext jq git; do command -v "$command" >/dev/null; done`,60) + `
+test -z "$(find /home/lukas/work -mindepth 1 -print -quit)"
+sync`;
+
+export function baseName(region: string) {
+  return "lukas-base-v1-" + createHash("sha256").update(JSON.stringify([region,SETUP,verifyBase])).digest("hex").slice(0,20);
+}
+
+export function railwayMachines({ token, environment, region }: NonNullable<Config["computers"]>,
+    sdk = () => import("railway")): Machines & {prepare(pool:pg.Pool):Promise<void>} {
   const options = {
     endpoint: "https://backboard.railway.com/graphql/v2", token, authType: "project-token" as const, environmentId: environment, verbose: false,
     fetch: ((url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(60_000)]) })) as typeof fetch,
+  };
+  const base = baseName(region);
+  const wanted = { ...options, networkIsolation:"ISOLATED" as const, resources:RESOURCES,
+    destroyAfterIdleMinutes:LOST_MINUTES, domains:[], env:{} };
+  const safe = (box:Sandbox) => {
+    if (box.environmentId !== environment || box.networkIsolation !== "ISOLATED" ||
+        box.domains.length || box.region !== region) throw Error("Unexpected computer placement");
   };
   const wrap = (box: Sandbox): Machine => ({
     id: box.id,
@@ -46,34 +81,67 @@ export function railwayMachines({ token, environment, region }: NonNullable<Conf
       const result = await handle;
       return { code: result.exitCode, out: Buffer.from(result.stdout, "base64"), err: result.stderr, late: result.timedOut };
     },
-    save: async (name) => { await box.checkpoint(name); },
+    save: async (name) => {
+      if (name.startsWith("lukas-base-")) throw Error("System checkpoint is read-only");
+      await box.checkpoint(name);
+    },
     end: () => box.destroy(),
   });
   return {
+    // The deployment prepares a single system disk under a session lock. No
+    // account, customer disk, application files or application env are mounted.
+    async prepare(pool) {
+      const connection = await pool.connect();
+      try {
+        const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_lock(726513920) AS acquired");
+        if (!lock.acquired) return;
+        const {Sandbox} = await sdk();
+        const bases = await Sandbox.checkpoints(options);
+        if (bases.some(c => c.environmentId === environment && c.key === base)) return;
+        const builder = await Sandbox.create({ ...wanted, region, destroyAfterIdleMinutes:15 });
+        try {
+          safe(builder);
+          for (const [command,timeoutSec] of [[`exec >/dev/null 2>&1\n` + SETUP,600],[verifyBase,100]] as const) {
+            const result = await builder.exec(command,{timeoutSec,ephemeral:true,maxOutputBytes:4096});
+            if (result.timedOut || result.exitCode !== 0) throw Error("Computer base preparation failed");
+          }
+          const saved = await builder.checkpoint(base);
+          if (saved.key !== base || saved.environmentId !== environment) throw Error("Checkpoint confirmation missing");
+        } finally { await builder.destroy(); }
+      } finally {
+        // Closing the dedicated connection also releases the session lock after failures.
+        connection.release(true);
+      }
+    },
     async start(name) {
-      const { Sandbox } = await import("railway");
-      const wanted = { ...options, networkIsolation: "ISOLATED" as const, resources: RESOURCES, destroyAfterIdleMinutes: LOST_MINUTES };
-      // Railway builds the fresh disk once and keeps it. A kept disk starts where it was made.
-      const box = name ? await Sandbox.create(name, wanted) : await Sandbox.create(Sandbox.template().run(SETUP), { ...wanted, region });
-      if (box.networkIsolation !== "ISOLATED" || box.domains.length || !name && box.region !== region) {
+      const { Sandbox } = await sdk();
+      if (name !== undefined && !/^lukas-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(name))
+        throw Error("Invalid private computer name");
+      // A missing user disk must never be replaced with a fresh one.
+      const box = await Sandbox.create(name ?? base, wanted);
+      try { safe(box); }
+      catch (error) {
         await box.destroy().catch(() => undefined);
-        throw Error("The machine is not the one that was ordered");
+        throw error;
       }
       return wrap(box);
     },
     async find(id) {
-      const { Sandbox, SandboxNotFoundError } = await import("railway");
+      const { Sandbox, SandboxNotFoundError } = await sdk();
       try {
         const box = await Sandbox.connect(id, options);
-        return ["RUNNING", "SLEEPING"].includes(box.status) ? wrap(box) : undefined;
+        safe(box);
+        if (!["RUNNING","SLEEPING"].includes(box.status)) throw Error("Computer state unconfirmed");
+        return wrap(box);
       } catch (error) {
         if (error instanceof SandboxNotFoundError) return;
         throw error;
       }
     },
     async forget(name) {
-      const { Sandbox } = await import("railway");
-      for (const kept of await Sandbox.checkpoints(options)) if (kept.key === name) await Sandbox.deleteCheckpoint(kept.id, options);
+      if (name.startsWith("lukas-base-")) throw Error("System checkpoint is read-only");
+      const { Sandbox } = await sdk();
+      for (const kept of await Sandbox.checkpoints(options)) if (kept.environmentId === environment && kept.key === name) await Sandbox.deleteCheckpoint(kept.id, options);
     },
   };
 }

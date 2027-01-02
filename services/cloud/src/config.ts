@@ -4,6 +4,8 @@
  * Everything the service needs to know from outside. A sign-in that is only half configured is a
  * start error: a button that fails for every user is worse than a service that does not start.
  */
+import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
+import { cloudModules } from "./modules";
 import { isPlan, type PlanName } from "./plans";
 
 export type Config = {
@@ -47,7 +49,9 @@ export type Config = {
   guests?: { questions: number; address: string };
   /** For demanding tasks of the paid plans. The first one whose provider is connected answers. */
   premiumModels: string[];
+  nimble?: boolean;
   braveKey?: string;
+  formBrowser?: { origin: string; token: string };
   /** Where the computers of the paying accounts run: a Railway environment for them alone, and a token that is only valid there. */
   ide?: boolean;
   computers?: { token: string; environment: string; region: string };
@@ -70,6 +74,10 @@ export function readConfig(env: Env = process.env): Config {
     if (missing.length) throw Error("Incomplete configuration, missing: " + missing.join(", "));
     return values as string[];
   };
+  const formService = group("LUKAS_CLOUD_BROWSER_URL", "LUKAS_CLOUD_BROWSER_TOKEN");
+  const formBrowser = formService && {origin:formService[0].replace(/\/$/,""),token:formService[1]};
+  if (formBrowser && (!/^(?:https:\/\/[a-z0-9.-]+|http:\/\/[a-z0-9.-]+\.railway\.internal)(?::\d+)?$/i.test(formBrowser.origin)
+      || formBrowser.token.length < 32)) throw Error("Invalid cloud form browser configuration");
   const apple = group("LUKAS_CLOUD_APPLE_TEAM", "LUKAS_CLOUD_APPLE_KEY_ID", "LUKAS_CLOUD_APPLE_KEY");
   const smtp = text("LUKAS_CLOUD_SMTP_URL"), resend = text("LUKAS_CLOUD_RESEND_KEY");
   if (smtp && resend) throw Error("Set LUKAS_CLOUD_SMTP_URL or LUKAS_CLOUD_RESEND_KEY, not both");
@@ -108,6 +116,10 @@ export function readConfig(env: Env = process.env): Config {
   const list = (name: string, fallback = "") => (text(name) ?? fallback).split(",").map((part) => part.trim()).filter(Boolean);
   const owners = new Set(list("LUKAS_CLOUD_OWNERS").map((address) => address.toLowerCase()));
   if ([...owners].some((address) => !address.includes("@"))) throw Error("LUKAS_CLOUD_OWNERS must be a list of e-mail addresses");
+  // The same reviewed small-model default for video, Free, saving and side tasks.
+  // Never override the explicit operator list or add a premium fallback.
+  const small = text("ANTHROPIC_API_KEY") && !text("AI_INTEGRATIONS_OPENAI_API_KEY")
+    ? "anthropic:claude-haiku-5-5" : "openai:gpt-6-luna";
   const store = text("LUKAS_CLOUD_STORE") === "1";
   if (text("LUKAS_CLOUD_STORE") && !store) throw Error("Expected LUKAS_CLOUD_STORE=1 or unset");
   if (store && owners.size) throw Error("Store builds cannot redeem private invitations");
@@ -128,10 +140,12 @@ export function readConfig(env: Env = process.env): Config {
     ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     videoModel: text("LUKAS_CLOUD_VIDEO_MODEL") ?? text("LUKAS_CLOUD_FREE_MODEL")?.split(",")[0]?.trim()
-      ?? (text("ANTHROPIC_API_KEY") && !text("AI_INTEGRATIONS_OPENAI_API_KEY") ? "anthropic:claude-haiku-5-5" : "openai:gpt-6-luna"),
-    freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
+      ?? small,
+    freeModels: list("LUKAS_CLOUD_FREE_MODEL", small),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
+    ...(nimbleEnabled(env) && cloudModules(env.LUKAS_CLOUD_MODULES).has("web") ? { nimble: true } : {}),
+    ...(formBrowser ? {formBrowser} : {}),
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
     ...(text("LUKAS_CLOUD_IDE") === "on" ? { ide: true } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),

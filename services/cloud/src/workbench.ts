@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type pg from "pg";
 import { Declined } from "./chat";
-import { offline, quote, type Computers } from "./computer";
+import { computerReservation, offline, quote, type Computers } from "./computer";
 import type { Config } from "./config";
 import { inTransaction } from "./db";
-import { Halted, hold } from "./plans";
-import { computerReservation } from "./computer";
+import { Halted, hold, planOf, type Hold } from "./plans";
 
 const seconds = 30, output = 32_768;
 const commands = new Map([["python", "python3 -"], ["javascript", "node -"], ["files", "ls -la"]]);
@@ -27,31 +26,50 @@ const transfer = [
 ].join("\n");
 for (const kind of ["save","read"]) commands.set(kind, "python3 -I -c " + quote(transfer));
 
+export class WorkspaceError extends Declined {
+  constructor(status: number, readonly reason: string, message: string) { super(status, message); }
+}
+
 /** Same account disk, isolated environment and budget as computer_run. No model,
  * account selector, command line, URL, directory or caller-supplied environment. */
 export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Computers | undefined,
   account: string, body: Record<string, unknown> | undefined, cancel: AbortController) {
-  if (!config.ide || !machines) throw new Declined(403, "IDE unavailable");
-  const { kind, source, requestID, name } = body ?? {};
+  if (!config.ide || !machines) throw new WorkspaceError(403, "unavailable", "Cloud computer unavailable");
+  const { kind, requestID } = body ?? {};
   const file = kind === "read" || kind === "save";
-  if (file && (typeof name !== "string" || !/^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,88}\.(?:txt|md|json|csv|js|py|html?|css)$/iu.test(name)))
-    throw new Declined(400, "Invalid file name");
-  const command = typeof kind === "string" && commands.get(kind);
-  if (!command || Object.keys(body ?? {}).length !== (file ? 4 : 3) || typeof requestID !== "string" ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestID) ||
-      typeof source !== "string" || (kind === "files" || kind === "read" ? source !== "" : kind !== "save" && !source.trim()) || source.includes("\0"))
-    throw new Declined(400, "Invalid workspace request");
-  if (Buffer.byteLength(source) > 65_536) throw new Declined(413, "File too large");
+  const reading = kind === "read" || kind === "files";
+  if (typeof kind !== "string" || !commands.has(kind))
+    throw new WorkspaceError(400, "operation", "Unknown operation");
+  const command = commands.get(kind)!;
+  if (typeof requestID !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestID))
+    throw new WorkspaceError(400, "request_id", "A UUID is required for requestID");
+  const fields = file ? ["requestID","kind","source","name","filename"] : ["requestID","kind","source"];
+  if (Object.keys(body ?? {}).some(key => !fields.includes(key)) ||
+      (body?.name !== undefined && body.filename !== undefined))
+    throw new WorkspaceError(400, "fields", "Unexpected or conflicting fields");
+  const name = body?.name ?? body?.filename;
+  if (file && (typeof name !== "string" || Buffer.byteLength(name) > 255 ||
+      !/^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,88}\.(?:txt|md|json|csv|js|py|html?|css)$/iu.test(name)))
+    throw new WorkspaceError(400, "filename", "Use a simple supported file name without a path");
+  const source = reading && body?.source === undefined ? "" : body?.source;
+  if (typeof source !== "string" || (reading ? source !== "" : kind !== "save" && !source.trim()) || source.includes("\0"))
+    throw new WorkspaceError(400, "source", reading ? "Omit source when reading" : "Check the text or program");
+  if (Buffer.byteLength(source) > 65_536) throw new WorkspaceError(413, "size", "File exceeds 64 KiB");
 
   // Serialise admission across replicas. Keep only the request ID, never code or output.
   await inTransaction(pool, async client => {
     const allowed = await client.query("SELECT id FROM accounts WHERE id=$1 AND guest_left IS NULL AND stopped_at IS NULL FOR UPDATE", [account]);
-    if (!allowed.rowCount) throw new Declined(403, "Unavailable");
+    if (!allowed.rowCount) throw new WorkspaceError(403, "access", "Check plan or emergency stop");
     const active = await client.query("SELECT 1 FROM ide_runs WHERE account_id=$1 AND until_at>now()", [account]);
-    if (active.rowCount) throw new Declined(409, "Busy");
-    const fresh = await client.query("INSERT INTO ide_runs(account_id,request_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [account, requestID]);
-    if (!fresh.rowCount) throw new Declined(409, "Already submitted");
+    if (active.rowCount) throw new WorkspaceError(409, "busy", "Another computer request is active");
+    const fresh = await client.query("INSERT INTO ide_runs(account_id,request_id,until_at) VALUES($1,$2,now()+interval '6 minutes') ON CONFLICT DO NOTHING", [account, requestID]);
+    if (!fresh.rowCount) throw new WorkspaceError(409, "duplicate", "Already submitted");
   });
+  let reservation: Hold | undefined;
+  let dispatched = false;
+  let limit: "monthly" | "shared" | undefined;
+  const boot = new AbortController();
+  const startupTimer = setTimeout(() => boot.abort(), 240_000);
   const watch = setInterval(async () => {
     try {
       const row = await pool.query("SELECT 1 FROM ide_runs WHERE account_id=$1 AND request_id=$2 AND NOT cancelled AND until_at>now()", [account, requestID]);
@@ -59,24 +77,49 @@ export async function runInWorkspace(pool: pg.Pool, config: Config, machines: Co
     } catch { cancel.abort(); }
   }, 1000);
   try {
-    const held = await hold(pool, account, config.grants, config.freeDailyUsd, {
+    reservation = await hold(pool, account, config.grants, config.freeDailyUsd, {
+      onComputerLimit: reason => { limit = reason; },
       attemptKey:"ide:"+requestID.toLowerCase(), model: "computer", pot: "strong", requiresComputer: true, micros: computerReservation(seconds),
     });
-    if (!held) throw new Declined(429, "Computer budget exhausted");
+    if (!reservation) {
+      if (limit === "shared") throw new WorkspaceError(429, "shared", "Shared computer budget is temporarily unavailable");
+      throw new WorkspaceError(429, "monthly", "Not enough remaining plan credit for this computer operation");
+    }
     const input = file ? JSON.stringify({ kind, name, text: source }) : source;
     const max = kind === "read" ? 65_536 : output;
+    // Give a cold template four minutes to start. User code is still limited to 30 seconds.
+    const signal = AbortSignal.any([cancel.signal, boot.signal, AbortSignal.timeout(295_000)]);
     const ran = await machines.run(account, offline(command, seconds) + " 2>&1", {
-      seconds, signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(105_000)]),
+      seconds, signal,
       most: max + 1, ...(input ? { stdin: Buffer.from(input) } : {}),
-    },held.id);
+    },reservation.id, async () => {
+      clearTimeout(startupTimer);
+      signal.throwIfAborted();
+      if (!(await planOf(pool, account, config.grants)).plan.computer) throw new Halted("Access ended");
+      const started = await pool.query(
+        `UPDATE ide_runs r SET executing=true FROM accounts a
+          WHERE r.account_id=$1 AND r.request_id=$2 AND a.id=r.account_id AND a.stopped_at IS NULL
+          AND a.guest_left IS NULL AND NOT r.cancelled AND NOT r.executing AND r.until_at>now()`, [account,requestID]);
+      if (!started.rowCount) throw new Halted("Stopped");
+      signal.throwIfAborted();
+      dispatched = true;
+    });
     return { code: ran.code, timedOut: ran.late || ran.code === 124, lost: ran.lost,
       truncated: ran.out.length > max, output: file && ran.code !== 0 ? "" : ran.out.subarray(0, max).toString() };
   } catch (error) {
-    if (error instanceof Halted) throw new Declined(403, "Unavailable");
+    // Only refund when the user command provably never reached the provider.
+    // Once dispatched the normal meter/reconciliation path owns the hold.
+    if (reservation && !dispatched) {
+      if (reservation.operatorComputer) await machines.cancelBeforeDispatch(account,reservation);
+      else await reservation.settle(0);
+    }
+    if (error instanceof Halted) throw new WorkspaceError(403, "access", "Check plan or emergency stop");
     if (error instanceof Declined) throw error;
     // Never log provider details or replay an execution with an unknown outcome.
-    throw new Declined(503, "Execution unconfirmed");
+    if (!dispatched) throw new WorkspaceError(503, "startup", "Computer not ready. Nothing ran.");
+    throw new WorkspaceError(503, "unknown", "Execution unconfirmed. Check files before retrying.");
   } finally {
+    clearTimeout(startupTimer);
     clearInterval(watch);
     await pool.query("UPDATE ide_runs SET until_at=now() WHERE account_id=$1 AND request_id=$2", [account, requestID]);
   }

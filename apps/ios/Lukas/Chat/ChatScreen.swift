@@ -4,13 +4,23 @@ import LukasKit
 import QuickLook
 import SwiftUI
 
+enum BentoPalette {
+    static let stone = Color(red: 0.91, green: 0.89, blue: 0.85)
+    static let carbon = Color(red: 0.075, green: 0.075, blue: 0.085)
+}
+
+@MainActor extension ChatModel {
+    var quietForHome: Bool {
+        !isBusy && problem == nil && openApprovals.isEmpty && actionReviews.isEmpty && clarification == nil && handover == nil
+    }
+    var showsBento: Bool { messages.isEmpty && quietForHome && !isLoading && !isCatchingUp }
+}
+
 struct ChatScreen: View {
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        // The home screen is already a new conversation.
-        let isHome = app.chat?.conversationId == nil && app.chat?.isBusy != true
         NavigationStack {
             Group {
                 if let chat = app.chat { ConversationView(chat: chat).id(ObjectIdentifier(chat)).transition(.opacity) }
@@ -21,17 +31,24 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
-                if let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
+                if app.isDemo {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { app.isConnecting = true } label: {
+                            HStack(spacing: 5) {
+                                Text(verbatim: "Demo").font(.subheadline.weight(.semibold))
+                                Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                            }
+                        }
+                        .accessibilityLabel(t("Demo with invented data", "Demo mit erfundenen Daten"))
+                        .accessibilityHint(AppState.hosted == nil ? t("Connect your own server", "Eigenen Server verbinden") : t("Sign in to your account", "Mit deinem Konto anmelden"))
+                        .accessibilityIdentifier("demo-connection")
+                    }
+                } else if app.chat?.showsBento != true, let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
                     ToolbarItem(placement: .topBarTrailing) {
                         WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
                     }
                 }
-                if !isHome {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
-                            .accessibilityIdentifier("new-chat-here")
-                    }
-                }
+
             }
         }
         // An answer counts as read only while somebody can see it.
@@ -55,6 +72,7 @@ struct ConversationView: View {
     @State private var skillOccupiesChat = false
     @State private var testingSkill = false
     @State private var isWriting = false
+    @State private var addMenu: ComposerMenu = .closed
     @State private var browser: BrowserModel?
     @State private var wheel: Wheel?
     @Namespace private var room
@@ -64,7 +82,6 @@ struct ConversationView: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    if app.isDemo { DemoNote() }
                     ForEach(chat.messages) { message in
                         // The saved answer takes the place of the written one without a blink.
                         MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity).id("match-\(message.id)")
@@ -76,6 +93,16 @@ struct ConversationView: View {
                     }
                     if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
+                    if chat.isCatchingUp, let card = chat.recoveredCard {
+                        FrontierCardView(chat: chat, card: card).id(card.id)
+                    }
+                    ForEach(chat.actionReviews) { action in
+                        ActionReviewCard(chat: chat, action: action)
+                    }
+                    if let id = chat.lastReviewed {
+                        Label(t("Action #\(id) reviewed. Nothing was repeated.", "Aktion #\(id) geklärt. Nichts wurde wiederholt."), systemImage: "checkmark.circle")
+                            .font(.footnote).foregroundStyle(.muted)
+                    }
                     ForEach(chat.openApprovals) { approval in
                         ApprovalCard(approval: approval, isBusy: false) { await chat.decide(approval, $0) }
                             .transition(.offset(y: 18).combined(with: .opacity))
@@ -132,18 +159,18 @@ struct ConversationView: View {
         // view behind it would reserve the navigation and composer insets twice.
         ZStack {
             if isEmpty {
-                VStack(spacing: 0) {
-                    if app.isDemo { DemoNote().padding(.horizontal, 18).padding(.top, 10) }
-                    EmptyChat(chat: chat, isWriting: isWriting)
-                }
-                .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
+                EmptyChat(chat: chat, isWriting: isWriting, menu: $addMenu)
+                    .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
             } else {
                 conversation
             }
         }
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
+        .floatingBottom(works: chat.isBusy) {
+            Composer(chat: chat, isWriting: $isWriting, addMenu: $addMenu, bento: isEmpty, open: open)
+        }
+        .modifier(ComposerMenuLayer(menu: $addMenu))
         .safeAreaInset(edge: .top, spacing: 0) {
             if let left = app.account?.guest, left > 0 || app.closedGuestEnd || chat.messages.isEmpty, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
@@ -157,6 +184,10 @@ struct ConversationView: View {
         .task { await chat.load() }
         .task { if !app.isHosted { await chat.readHelpers() } }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        .onChange(of: chat.turn == nil) { _, finished in
+            if finished && chat.messages.last?.role == .assistant { app.updateRoutines() }
+        }
+        .onChange(of: chat.ratings) { _, _ in app.updateRoutines() }
         .onPreferenceChange(SkillOccupiesChat.self) { skillOccupiesChat = $0 }
         .onPreferenceChange(TestingSkill.self) { testingSkill = $0 }
         .modifier(ChatReviewPrompt(chat: chat, quiet: reviewIsQuiet, waitingOnSkill: testingSkill))
@@ -188,17 +219,17 @@ struct ConversationView: View {
 
     private struct Moment: Equatable { let praised: Int; let isDone: Bool }
     /// Nothing else waits for an answer here.
-    private var isCalm: Bool { !chat.isBusy && chat.problem == nil && chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil }
+    private var isCalm: Bool { chat.quietForHome }
 
     private var reviewIsQuiet: Bool {
-        isCalm && !skillOccupiesChat && !isWriting && !chat.isLoading && !chat.isUploading &&
+        isCalm && addMenu == .closed && !skillOccupiesChat && !isWriting && !chat.isLoading && !chat.isUploading &&
         chat.draft.isEmpty && chat.waiting.isEmpty && chat.pending.isEmpty &&
         reported == nil && wheel == nil && preview == nil && watched == nil && !previewFailed
     }
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
-    private var isEmpty: Bool { chat.messages.isEmpty && isCalm && !chat.isLoading && !chat.isCatchingUp }
+    private var isEmpty: Bool { chat.showsBento }
 
     private struct Watched: Identifiable { let url: URL; var id: URL { url } }
 
@@ -308,106 +339,449 @@ private struct GuestEnd: View {
     }
 }
 
+private struct BentoCount: View {
+    let title: String
+    let count: Int
+    let symbol: String
+    let dark: Bool
+    let height: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(String(count)).font(.system(size: height * 0.39, weight: .bold))
+                .monospacedDigit().contentTransition(.numericText())
+                .lineLimit(1).minimumScaleFactor(0.5)
+            Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, minHeight: height - 26, alignment: .bottomLeading)
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: symbol).font(.title3).accessibilityHidden(true)
+        }
+        .foregroundStyle(dark ? Color.white : .black)
+        .padding(.horizontal, 15).padding(.vertical, 13)
+        .background(dark ? BentoPalette.carbon : BentoPalette.stone,
+                    in: .rect(cornerRadius: 22, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.gray.opacity(0.18), lineWidth: 1) }
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title).accessibilityValue(String(count))
+    }
+}
+
 private struct EmptyChat: View {
     @Environment(AppState.self) private var app
     let chat: ChatModel
     let isWriting: Bool
+    @Binding var menu: ComposerMenu
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @State private var managesMail = false
+    @State private var gmailPlugin = false
+    @State private var mailRevision: UUID?
+    @State private var unreadMail: Int?
+    private struct MailIdentity: Equatable {
+        let server: ObjectIdentifier
+        let revision: UUID?
+    }
+    @State private var mailOwner: ObjectIdentifier?
+    @State private var countersVisible = true
+    @State private var detent: PresentationDetent = .fraction(0.44)
+    @State private var selectedCard: StartCard?
+    @State private var intro = [
+        t("What's on today?", "Was steht heute an?"),
+        t("What shall we work on?", "Woran arbeiten wir?"),
+        t("Where shall we start?", "Womit legen wir los?")
+    ].randomElement() ?? t("Ready?", "Bereit?")
+
+    private var jobs: Int? {
+        if app.isHosted { return app.hasLoadedJobs ? app.jobs.filter { $0.nextAt != nil && $0.state != "paused" }.count : nil }
+        guard let goals = app.goals, goals.isLoaded else { return nil }
+        return goals.open.count
+    }
+
+    private var decisions: Int? {
+        if app.isHosted { return app.hasLoadedJobs ? app.jobs.reduce(0) { $0 + $1.news } : nil }
+        guard let inbox = app.inbox, inbox.isLoaded else { return nil }
+        return inbox.openApprovals.count
+    }
+
+    private var availableSlots: Int {
+        2 - ((jobs ?? 0) > 0 ? 1 : 0) - ((decisions ?? 0) > 0 ? 1 : 0)
+    }
+
+    private var mayRefresh: Bool {
+        attention.active && !isWriting && !app.isDemo && !app.isSignedOut &&
+            app.service != nil && (!app.isHosted || (app.account != nil && app.account?.guest == nil)) &&
+            availableSlots > 0
+    }
+
+    private var mailbox: HTTPLukas? {
+        guard !app.isDemo, !app.isSignedOut, !app.isLocked else { return nil }
+        if app.isHosted {
+            guard app.account?.isLoose == false, app.account?.guest == nil,
+                  app.account?.mailbox != nil else { return nil }
+        } else if !app.hints.contains(where: { $0.kind == "mail" || $0.kind == "gmail" }) { return nil }
+        return app.service as? HTTPLukas
+    }
+
+    private var mailCount: Int? {
+        guard availableSlots > 0, let mailbox, mailOwner == ObjectIdentifier(mailbox) else { return nil }
+        guard mailRevision == app.account?.mailbox else { return nil }
+        return unreadMail.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private var localReading: HomeWeather.Reading? {
+        guard availableSlots > (mailCount == nil ? 0 : 1), !app.isLocked, !app.isSignedOut,
+              !app.isDemo, app.homeWeather.enabled else { return nil }
+        return app.homeWeather.reading
+    }
+
+    private var hasCounters: Bool {
+        availableSlots < 2 || (mailCount ?? 0) > 0 || localReading != nil
+    }
+
+    private var attention: BentoAttention {
+        let visible = phase == .active && app.chat === chat && app.tab == .chat && app.voice == nil &&
+            !app.showsChats && app.chatsPull == nil && !app.showsTools && !app.isArriving &&
+            !app.isLocked && app.brain.entry == nil && !managesMail && !app.showsSuggestions && menu == .closed
+        return BentoAttention(active: visible, seesTiles: hasCounters && countersVisible && !isWriting,
+                              jobs: jobs, decisions: decisions,
+                              working: app.goals?.isWorking == true || app.conversations?.isWorking == true)
+    }
 
     var body: some View {
+        @Bindable var state = app
+        let cards = app.startCards
         GeometryReader { space in
-            let top: CGFloat = 12
-            let room = max(0, space.size.height - top)
-            let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
-            let face = portraitSize(room: room, compact: compact)
-
-            VStack(spacing: 0) {
-                // Keep one live scene while the keyboard changes the available height.
-                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 14))
-                layout {
-                    homePortrait
-                        .scaleEffect(max(face, 1) / 132)
-                        .frame(width: face, height: face)
-                        .opacity(face > 0 ? 1 : 0)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                            if !isWriting, frame.width > 0 { app.portraitFrame = frame }
-                        }
-                    if room > 95 || isWriting {
-                        VStack(spacing: 4) {
-                            if !compact && !isWriting {
-                                Text(AppState.greeting()).font(.title3).foregroundStyle(.muted)
-                            }
-                            Text(isWriting ? t("I'm listening.", "Ich höre zu.") : t("What can I do for you?", "Was kann ich für dich tun?"))
-                                .font(compact ? .headline : .title.weight(.heavy))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(compact ? 2 : 3).minimumScaleFactor(0.75)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier("start-heading")
-                        }
-                        .frame(maxHeight: compact ? min(80, room * 0.4) : min(160, room * 0.32))
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
-
+            let width = min(540, max(1, space.size.width - 32))
+            let room = max(0, space.size.height - 8)
+            let compact = room < 380
+            let gap: CGFloat = compact ? 8 : 12
+            let height = min(width * 0.56, room * (isWriting ? 0.82 : 0.36))
+            VStack(spacing: gap) {
+                if !isWriting && !compact { today }
+                greeting(width: width, height: height)
                 if !isWriting {
-                    // Keep the viewport off the composer's safe-area boundary.
-                    // Otherwise iOS extends it under the input and the tab bar.
-                    suggestions
-                        .clipped()
-                        .contentShape(.rect)
-                        .padding(.bottom, 8)
+                    ScrollView {
+                        VStack(spacing: gap) {
+                            if hasCounters {
+                                counters(width: width, gap: gap)
+                                    .onGeometryChange(for: Bool.self) { proxy in
+                                        proxy.frame(in: .named("bento-scroll")).midY > 0
+                                    } action: { countersVisible = $0 }
+                            }
+                            suggestions(cards)
+                        }
+                        .padding(.bottom, 16)
+                    }
+                    .coordinateSpace(name: "bento-scroll")
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .clipped().contentShape(.rect)
+                    .accessibilityIdentifier("start-suggestions")
                 }
             }
-            .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
-            .padding(.top, top)
+            .frame(width: width, height: room, alignment: isWriting ? .center : .top)
+            .frame(maxWidth: .infinity)
         }
-        .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
+        .animation(still ? nil : .smooth(duration: 0.31), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
-    }
-
-    private func portraitSize(room: CGFloat, compact: Bool) -> CGFloat {
-        if isWriting { return room < 84 ? 0 : min(116, room * 0.52) }
-        if compact { return min(70, room * 0.34) }
-        return min(132, room * 0.27)
-    }
-
-    // Match the welcome animation's camera and keep the existing contact shadow.
-    // The wider pool of light stays below the face, even when the head moves.
-    private var homePortrait: some View {
-        HeadView(expression: isWriting ? .curious : .happy, plays: true)
-            .padding(132 * 0.14).offset(y: 132 * 0.04)
-            .frame(width: 132, height: 132)
-            .background {
-                EllipticalGradient(stops: [
-                    .init(color: Color.glow.opacity(0.55), location: 0),
-                    .init(color: Color.glow.opacity(0.24), location: 0.43),
-                    .init(color: Color.glow.opacity(0), location: 1)
-                ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
-                .frame(width: 128, height: 30)
-                .blur(radius: 3).offset(y: 46)
-                .allowsHitTesting(false).accessibilityHidden(true)
+        .task(id: mayRefresh ? mailbox.map { MailIdentity(server: ObjectIdentifier($0), revision: app.account?.mailbox) } : nil) {
+            guard mayRefresh, let server = mailbox else {
+                if mailbox == nil || phase != .active { unreadMail = nil }
+                return
             }
+            while !Task.isCancelled {
+                // Debounce transient appearances, navigation and keyboard changes.
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard mayRefresh, mailbox === server else { return }
+                let revision = app.account?.mailbox
+                let reply = try? await server.homeUnreadMail(cloud: app.isHosted)
+                guard !Task.isCancelled, mayRefresh, mailbox === server else { return }
+                mailOwner = ObjectIdentifier(server)
+                guard revision == app.account?.mailbox else { return }
+                mailRevision = revision
+                gmailPlugin = reply?.gmail == true
+                unreadMail = reply?.count
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            }
+        }
+        .task(id: mayRefresh && app.homeWeather.enabled && availableSlots > (mailCount == nil ? 0 : 1)) {
+            let weather = app.homeWeather
+            let visible = mayRefresh && weather.enabled && availableSlots > (mailCount == nil ? 0 : 1)
+            weather.setVisible(visible)
+            guard visible else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                weather.refresh()
+            }
+        }
+        .task {
+            // A new sign-in can open Home without a foreground transition.
+            guard jobs == nil || decisions == nil else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard app.chat === chat, !app.isSignedOut, !app.isLocked else { return }
+            if app.isHosted {
+                if !app.hasLoadedJobs { try? await app.loadJobs() }
+            } else {
+                if jobs == nil { await app.goals?.load() }
+                if !Task.isCancelled, app.chat === chat, decisions == nil { await app.inbox?.load() }
+            }
+        }
+        .onDisappear {
+            app.homeWeather.setVisible(false)
+            unreadMail = nil
+            selectedCard = nil
+            app.showsSuggestions = false
+        }
+        .onChange(of: app.tab) { _, tab in
+            if tab != .chat { selectedCard = nil; app.showsSuggestions = false }
+        }
+        .sheet(isPresented: $state.showsSuggestions, onDismiss: {
+            defer { selectedCard = nil }
+            guard let card = selectedCard, app.chat === chat, !app.isLocked,
+                  app.tab == .chat, chat.showsBento, chat.draft.isEmpty,
+                  chat.pending.isEmpty, !chat.isUploading,
+                  app.startCards.contains(card) else { return }
+            take(card)
+        }) { suggestionSheet }
+        .sheet(isPresented: $managesMail) {
+            if let cloud = app.cloud {
+                NavigationStack {
+                    CloudMailboxView(cloud: cloud)
+                        .toolbar { Button(t("Done", "Fertig")) { managesMail = false } }
+                }.environment(app)
+            }
+        }
     }
 
-    private var suggestions: some View {
-        ScrollView(.vertical) {
-            VStack(spacing: 14) {
-                ForEach(Array(app.startCards.enumerated()), id: \.element.id) { number, card in
-                    StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
-                        insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
-                        removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+    private var today: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(t("Today", "Heute")).font(.system(size: 50, weight: .black)).tracking(-2)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("start-heading")
+            Spacer(minLength: 0)
+            TimelineView(.everyMinute) { time in
+                Text(time.date.formatted(.dateTime.weekday(.abbreviated).day(.twoDigits).month(.abbreviated).locale(AppLanguage.locale)))
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 4)
+    }
+
+    private var salutation: String {
+        if let name = app.account?.name.split(whereSeparator: { $0.isWhitespace }).first, !name.contains("@") {
+            return "Hey, \(name)."
+        }
+        return t("Hello!", "Hallo!")
+    }
+
+    private var status: String {
+        if let count = decisions, count > 0 {
+            if app.isHosted {
+                return count == 1 ? t("Your result is ready.", "Dein Ergebnis ist da.")
+                    : t("\(count) new results.", "\(count) neue Ergebnisse.")
+            }
+            return count == 1 ? t("One approval pending.", "Eine Freigabe wartet.")
+                : t("\(count) approvals pending.", "\(count) Freigaben warten.")
+        }
+        if attention.working { return t("Working on it.", "Bin dran.") }
+        if app.conversations?.rows.contains(where: { $0.isUnread }) == true {
+            return t("You have a new reply.", "Eine neue Antwort ist da.")
+        }
+        return intro
+    }
+
+    private func greeting(width: CGFloat, height: CGFloat) -> some View {
+        let side = min(width * 0.52, height * (isWriting ? 1 : 1.06))
+        // Reserve the entire head and a gutter even for a long first name.
+        let textWidth = width * 0.925 - side
+        let radius = min(30, height * 0.18)
+        // The SceneKit viewport is larger than the visible head. Paint the
+        // card on the final frame so the viewport cannot fill the row gaps.
+        return ZStack(alignment: .trailing) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(isWriting ? t("What's on your mind?", "Was steht an?") : salutation)
+                    .font(.system(size: min(width * 0.11, height * 0.24), weight: .black))
+                    .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.38)
+                    .frame(width: textWidth, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                if !isWriting && height >= 108 {
+                    Spacer(minLength: 2)
+                    Text(status).font(.subheadline.weight(.semibold))
+                        .lineLimit(3).minimumScaleFactor(0.72)
+                        .frame(width: textWidth, alignment: .leading)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 0)
                 }
             }
-            .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 24)
+            .foregroundStyle(Color.onGlow)
+            .padding(.leading, width * 0.045).padding(.vertical, height * 0.09)
+            .frame(width: width, height: height, alignment: .leading)
+            HeadView(expression: isWriting ? .curious : .happy, plays: true, bento: attention)
+                .frame(width: 254, height: 254)
+                .scaleEffect(side / 254).rotationEffect(.degrees(-9))
+                .frame(width: side, height: side)
+                .contentShape(.circle).keepsSwipe()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    if !isWriting, frame.width > 0, !app.showsChats, app.chatsPull == nil, app.tab == .chat {
+                        app.portraitFrame = frame
+                    }
+                }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .accessibilityIdentifier("start-suggestions")
+        .frame(width: width, height: height)
+        .background(Color.glow, in: .rect(cornerRadius: radius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(.rect)
+        .zIndex(1)
+    }
+
+    private var decisionsTitle: String {
+        if app.isHosted { return decisions == 1 ? t("Result", "Ergebnis") : t("Results", "Ergebnisse") }
+        return decisions == 1 ? t("Approval", "Freigabe") : t("Approvals", "Freigaben")
+    }
+
+    private func showDecisions() {
+        if !app.isHosted { app.open(.inbox) }
+        else if app.news == 1, let job = app.jobs.first(where: { $0.news > 0 }), job.conversationId != nil {
+            app.open(job)
+        } else { app.tab = .goals }
+    }
+
+    private func counters(width: CGFloat, gap: CGFloat) -> some View {
+        let stack = typeSize.isAccessibilitySize
+        let layout = stack ? AnyLayout(VStackLayout(spacing: gap)) : AnyLayout(HStackLayout(spacing: gap))
+        let height = min(128, max(98, width * 0.32))
+        let work = jobs ?? 0
+        let pending = decisions ?? 0
+        return layout {
+            if work > 0 {
+                Button { app.tab = .goals } label: {
+                    BentoCount(title: work == 1 ? t("Job", "Auftrag") : t("Jobs", "Aufträge"),
+                               count: work, symbol: "square.3.layers.3d", dark: false, height: height)
+                }
+                .accessibilityIdentifier("bento-jobs")
+            }
+            if pending > 0 {
+                Button(action: showDecisions) {
+                    BentoCount(title: decisionsTitle, count: pending,
+                               symbol: app.isHosted ? "tray" : "checkmark.circle", dark: true, height: height)
+                }
+                .accessibilityIdentifier("bento-decisions")
+            }
+            if let count = mailCount {
+                Button {
+                    if app.isHosted { managesMail = true; return }
+                    if gmailPlugin { app.open(.plugins); return }
+                    chat.draft = t("Summarize my unread emails. Do not send anything.",
+                                   "Fasse meine ungelesenen E-Mails zusammen. Sende nichts.")
+                } label: {
+                    BentoCount(title: count == 1 ? t("Unread email", "Ungelesene E-Mail") : t("Unread emails", "Ungelesene E-Mails"),
+                               count: count, symbol: "envelope", dark: pending == 0, height: height)
+                }
+                .disabled(!chat.draft.isEmpty || !chat.pending.isEmpty || chat.isUploading)
+                .accessibilityHint(app.isHosted || gmailPlugin ? t("Manage connection", "Verbindung verwalten") : t("Prepare a draft", "Entwurf vorbereiten"))
+                .accessibilityIdentifier("bento-unread")
+            }
+            if let reading = localReading {
+                LocalWeatherTile(reading: reading, height: height)
+            }
+        }
+        .buttonStyle(.plain)
+        .animation(still ? nil : .smooth(duration: 0.32), value: [work, pending, mailCount ?? 0, localReading == nil ? 0 : 1])
+    }
+
+    @ViewBuilder private func suggestions(_ cards: [StartCard]) -> some View {
+        if let front = cards.first {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t("For you", "Für dich")).sectionCaption().padding(.leading, 5)
+                Button {
+                    if cards.count == 1 {
+                        guard chat.draft.isEmpty, chat.pending.isEmpty, !chat.isUploading,
+                              app.chat === chat, chat.showsBento, app.startCards.contains(front) else { return }
+                        if case .ask(let prompt) = front.step { chat.draft = prompt }
+                        else { take(front) }
+                    } else {
+                        detent = .fraction(0.44)
+                        app.showsSuggestions = true
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: front.icon.rawValue).font(.title3).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(front.title).font(.subheadline.weight(.semibold))
+                            if !front.text.isEmpty {
+                                Text(front.text).font(.footnote).foregroundStyle(.muted)
+                            }
+                        }
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: cards.count > 1 ? "chevron.up" : "arrow.up.right").font(.footnote.bold()).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 62)
+                    .cardSurface(21)
+                    .background {
+                        // Exactly one decorative back, regardless of feed size.
+                        if cards.count > 1 {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(Color.card)
+                                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.line) }
+                                .padding(.horizontal, 12).offset(y: 8)
+                                .shadow(color: .black.opacity(0.06), radius: 3, y: 2)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .padding(.bottom, cards.count > 1 ? 8 : 0)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!chat.draft.isEmpty || !chat.pending.isEmpty || chat.isUploading)
+                .accessibilityLabel(t("For you", "Für dich") + ", " + front.title)
+                .accessibilityValue(cards.count > 1 ? t("\(cards.count) suggestions", "\(cards.count) Vorschläge") : front.text)
+                .accessibilityIdentifier("bento-stack")
+            }
+        }
+    }
+
+    private var suggestionSheet: some View {
+        let cards = app.startCards
+        return VStack(spacing: 0) {
+            HStack {
+                Text(t("For you", "Für dich")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { app.showsSuggestions = false } label: {
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(t("Close", "Schließen")).accessibilityIdentifier("bento-collapse")
+            }.padding(.horizontal, 20).padding(.top, 14)
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                        StartCardView(card: card, featured: index == 0) {
+                            selectedCard = card
+                            app.showsSuggestions = false
+                        }
+                        .padding(.vertical, 6).cardSurface(23)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+            }
+            .accessibilityIdentifier("bento-all")
+        }
+        .foregroundStyle(.ink)
+        .presentationBackground(Color.paper)
+        .presentationDetents([.fraction(0.44), .fraction(0.82)], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.resizes)
+        .presentationBackgroundInteraction(.enabled)
+        .presentationCornerRadius(30)
+        .presentationCompactAdaptation(.none)
     }
 
     private func take(_ card: StartCard) {
@@ -416,12 +790,8 @@ private struct EmptyChat: View {
         case .open(let conversation, let draft): app.open(conversation); if !draft.isEmpty { app.chat?.draft = draft }
         case .inbox: app.open(.inbox)
         case .job(let job): app.open(job)
+        case .goals: app.tab = .goals
         }
-    }
-
-    private func title(_ text: String, isShown: Bool) -> some View {
-        Text(text).font(.title.weight(.heavy)).multilineTextAlignment(.center)
-            .opacity(isShown ? 1 : 0).blur(radius: isShown || still ? 0 : 8).accessibilityHidden(!isShown)
     }
 }
 
@@ -542,5 +912,55 @@ private struct LearnFromResult: View {
         app.diagnostics.record(.workflowOffered)
         offer = value
         note = value.note
+    }
+}
+
+
+private struct ActionReviewCard: View {
+    let chat: ChatModel
+    let action: ActionReview
+    @State private var choice: ReviewOutcome?
+    @State private var deferred = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                RowSymbol(name: ToolLabels.symbol(action.tool))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ToolLabels.label(action.tool, .request, language: AppLanguage.code)).font(.headline)
+                    Text(t("Action #\(action.id) · \(action.createdAt.full)", "Aktion #\(action.id) · \(action.createdAt.full)"))
+                        .font(.caption).foregroundStyle(.muted)
+                }
+            }
+            if deferred {
+                Button(t("Review open action", "Offenen Vorgang prüfen")) { deferred = false }.buttonStyle(.quietWide)
+            } else {
+                if action.tool == "send_sms" {
+                    Text(action.smsId.map { t("Check SMS #\($0) with the provider.", "Prüfe SMS #\($0) beim Anbieter.") }
+                         ?? t("Check the provider’s sending history.", "Prüfe den Versandverlauf beim Anbieter.")).font(.footnote)
+                }
+                Text(t("Did this action take effect? Check the result first. Approval alone is not proof.",
+                       "Ist die Aktion erfolgt? Prüfe zuerst das Ergebnis. Eine Freigabe allein ist kein Beleg.")).font(.subheadline)
+                if chat.reviewingAction == action.id { ProgressView() }
+                Button(t("Already happened", "Bereits erfolgt")) { choice = .done }.buttonStyle(.quietWide)
+                Button(t("Definitely did not happen", "Sicher nicht erfolgt")) { choice = .absent }.buttonStyle(.quietWide)
+                Button(t("Still unclear", "Noch unklar")) { deferred = true }.buttonStyle(.quietWide)
+            }
+        }
+        .disabled(chat.isBusy || chat.reviewingAction != nil)
+        .padding(18).cardSurface()
+        .accessibilityIdentifier("action-review-\(action.id)")
+        .confirmationDialog(t("Review action #\(action.id)", "Aktion #\(action.id) klären"),
+            isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
+            titleVisibility: .visible, presenting: choice) { selected in
+                Button(selected == .done ? t("Confirm it happened", "Als erfolgt bestätigen")
+                                         : t("Confirm it did not happen", "Als nicht erfolgt bestätigen")) {
+                    Task { await chat.review(action, as: selected) }
+                }
+                Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+            } message: { _ in
+                Text(t("This releases the hold. Nothing runs now. A later repeat will be possible.",
+                       "Du hebst die Sperre auf. Jetzt wird nichts ausgeführt. Eine spätere Wiederholung ist möglich."))
+            }
     }
 }

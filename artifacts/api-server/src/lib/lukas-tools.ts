@@ -31,7 +31,7 @@ import { checkPolicy, setMcpRiskTiers, policyHint, markExternalContent, riskFor 
 import { emergencyStopActive, emergencyStopNotice } from "./emergency-stop-state";
 import { needsActionLedger, withActionLedger } from "./action-ledger";
 import { type BrowserGuard } from "./browser-plan";
-import { canCacheRead, readOnce, invalidateReads } from "./read-cache";
+import { canCacheRead, readOnce, readWebOnce, invalidateReads } from "./read-cache";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { browserServiceConfigured } from "./browser-service";
 import { recordGoalWork, goalSummary, summaryLine } from "./goal-summary";
@@ -75,7 +75,11 @@ async function readDiagnose(hours: number): Promise<string> {
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-export type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletGrant?: import("./wallet-rpc").WalletGrant; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+export type ToolContext = {
+  onFormQuestion?: (visible: boolean) => void;
+  onAmbiguousTarget?: () => void;
+  onHumanCheck?: (session:string) => void;
+  /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletGrant?: import("./wallet-rpc").WalletGrant; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -228,6 +232,8 @@ export async function executeLukasTool(
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
+  if (readOnly && (name === "web_search" || name === "fetch_url" || name === "browse_page") && canCacheRead(name))
+    return readWebOnce(name, input, observeWeb => runToolImplementation(name, input, { ...ctx, observeWeb }), ctx.observeWeb, ctx.signal, ctx.rawUserMessage);
   if (readOnly && canCacheRead(name) && !(ctx.lease && name==="firmenwissen_lesen"))
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) invalidateReads();
@@ -288,7 +294,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return setupSkill(input,ctx.conversationId!,ctx.signal);
     }
     case "lies_ergebnis": {
-      const { readResultSlice } = await import("./ai/result-store");
+      const { readResultSlice, searchResult } = await import("./ai/result-store");
+      if(input.suchbegriffe!==undefined) {
+        const scope=ctx.conversationId && process.env.LUKAS_ISOLATED_WORKSPACE!=="workspace"
+          ? "chat/"+String(ctx.conversationId) : "";
+        return searchResult(input.ref,input.suchbegriffe,input.offset,scope);
+      }
       return readResultSlice(input.ref, input.offset, input.laenge);
     }
     case "plane_dauerauftrag": {

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
 import { createEngine, extractSearchResults, searchFit, searchProviders, showsAmount } from './engine.mjs';
 import { chromium } from 'playwright';
+import { humanCheck } from './live-form.mjs';
 import { startServer } from './server.mjs';
 
 test('independent search only uses alternate providers',()=>{
@@ -107,6 +108,7 @@ test('ambiguous targets stop the plan before any click or fill in either DOM ord
         assert.equal(result.ok, false);
         assert.equal(result.schritte.length, 1);
         assert.match(result.schritte[0].info, /Mehrere Treffer/);
+        assert.equal(result.schritte[0].reason, 'ambiguous_target');
         assert.equal(await page.title(), '');
         assert.deepEqual(await page.locator('input').evaluateAll(nodes => nodes.map(n => n.value)), ['', '']);
       }
@@ -267,4 +269,11 @@ test('read-only pages work even if the persistent profile store is unavailable',
     await new Promise(resolve => proxy.close(resolve));
     await rm(dir, {recursive:true, force:true});
   }
+});
+
+test('a verification prompt needs a person, without reading any response or interacting',async()=>{
+  const page=(count,title)=>({locator:()=>({count:async()=>count}),title:async()=>title});
+  assert.equal(await humanCheck(page(1,'Apply')),true);
+  assert.equal(await humanCheck(page(0,'Verify you are human')),true);
+  assert.equal(await humanCheck(page(0,'Apply')),false);
 });

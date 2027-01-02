@@ -1632,6 +1632,22 @@ export type UpdateWorkBudgetBody = {
   rates?: UpdateWorkBudgetBodyRates;
 };
 
+export type GetHomeUnreadMail200Source = typeof GetHomeUnreadMail200Source[keyof typeof GetHomeUnreadMail200Source];
+
+
+export const GetHomeUnreadMail200Source = {
+  gmail: 'gmail',
+} as const;
+
+export type GetHomeUnreadMail200 = {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  unread: number | null;
+  source?: GetHomeUnreadMail200Source;
+};
+
 export type GetPromptSuggestions200SuggestionsItemKind = typeof GetPromptSuggestions200SuggestionsItemKind[keyof typeof GetPromptSuggestions200SuggestionsItemKind];
 
 
@@ -1641,6 +1657,7 @@ export const GetPromptSuggestions200SuggestionsItemKind = {
   repository: 'repository',
   connection: 'connection',
   mail: 'mail',
+  gmail: 'gmail',
   calls: 'calls',
   goal: 'goal',
   conversation: 'conversation',
@@ -2153,6 +2170,57 @@ export type SetSkillStatusBody = {
   status: SetSkillStatusBodyStatus;
   /** Restore the exact archived predecessor when archiving this active revision. */
   restorePrevious?: boolean;
+};
+
+export type ListChatActionReviews200Item = {
+  id: number;
+  conversation: number;
+  tool: string;
+  revision: string;
+  createdAt: string;
+  smsId: number | null;
+};
+
+export type ReviewChatActionBodyOutcome = typeof ReviewChatActionBodyOutcome[keyof typeof ReviewChatActionBodyOutcome];
+
+
+export const ReviewChatActionBodyOutcome = {
+  done: 'done',
+  absent: 'absent',
+} as const;
+
+export type ReviewChatActionBody = {
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  revision: string;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  tool: string;
+  outcome: ReviewChatActionBodyOutcome;
+  /**
+     * Required only for SMS
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  reviewedSmsId?: number | null;
+};
+
+export type ReviewChatAction200Outcome = typeof ReviewChatAction200Outcome[keyof typeof ReviewChatAction200Outcome];
+
+
+export const ReviewChatAction200Outcome = {
+  done: 'done',
+  absent: 'absent',
+} as const;
+
+export type ReviewChatAction200 = {
+  id: number;
+  conversation: number;
+  outcome: ReviewChatAction200Outcome;
 };
 
 export type ListAktionenParams = {

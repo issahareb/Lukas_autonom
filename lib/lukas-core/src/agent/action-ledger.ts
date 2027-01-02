@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 export type ActionStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
 
 export type ActionStore = {
-  findUnresolved(tool: string, fingerprint: string): Promise<{ id: number }[]>;
+  findUnresolved(tool: string, fingerprint: string): Promise<{ id: number; conversation?: number | null }[]>;
   /** Atomically reserve the action. Return null if an existing attempt blocks it. */
   reserve(tool: string, fingerprint: string, context: number | string | undefined): Promise<number | null>;
   complete(id: number, status: ActionStatus, result: string): Promise<void>;
@@ -168,10 +168,19 @@ export async function withActionLedger(
   try {
     store = bindActionStore(storage);
     for (const key of [{ tool: ledgerTool, fingerprint: fp }, ...(effect?.aliases ?? [])]) {
-      if ((await store.findUnresolved(key.tool, key.fingerprint)).length) {
+      const unresolved = await store.findUnresolved(key.tool, key.fingerprint);
+      if (unresolved.length) {
+        const prior = unresolved[0]!;
+        const same = typeof context === "number" && context > 0 && prior?.conversation === context;
+        const where = same ? localizedCopy.chatReviewLocation : reviewLocation;
+        if (ledgerTool === "browser_do") {
+          // A permission number is not an action receipt. Never disclose another chat's id.
+          const ref = same && Number.isSafeInteger(prior.id) && prior.id > 0 ? " #" + prior.id : "";
+          return localizedCopy.unresolvedBrowser(ref, where);
+        }
         return (
           localizedCopy.withActionLedgerNotExpectedEarlierAttemptAction(`${tool}`) +
-          localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${reviewLocation}`)
+          localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, where)
         );
       }
     }

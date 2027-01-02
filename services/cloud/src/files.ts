@@ -54,5 +54,12 @@ export async function handOver(db: Db, conversation: number, message: number, fi
   for (const { name, type, data, layout } of files) await db.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data,pdf_layout) VALUES($1,$2,$3,$4,$5,$6,$7)", [conversation, message, name, type, data.length, data, layout ?? null]);
 }
 
-export const usedStorage = async (db: Db, account: string): Promise<number> =>
-  (await db.query<{ size: number }>("SELECT coalesce(sum(f.size_bytes + coalesce(octet_length(f.pdf_layout),0)),0)::float8 AS size FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE c.account_id=$1", [account])).rows[0].size;
+export const chatStorage = async (db: Db, account: string): Promise<number> =>
+  (await db.query<{ size: number }>("SELECT coalesce(sum(f.size_bytes::bigint + coalesce(octet_length(f.pdf_layout),0)),0)::float8 AS size FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE c.account_id=$1", [account])).rows[0].size;
+
+/** Count logical bytes, including incomplete uploads. Compression and chunk
+ * sharing never change the quota a person sees. */
+export async function usedStorage(db: Db, account: string) {
+  const { rows:[row] } = await db.query("SELECT coalesce(sum(bytes),0)::float8 AS bytes FROM vault_files WHERE account_id=$1",[account]);
+  return row.bytes + await chatStorage(db, account);
+}

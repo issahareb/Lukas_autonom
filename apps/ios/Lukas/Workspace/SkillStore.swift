@@ -20,7 +20,13 @@ struct SkillStore: View {
                             ForEach(state.proceeds,id:\.currency) { entry in
                                 LabeledContent(t("Creator share · minor units","Erstelleranteil · kleinste Währungseinheit"),value:entry.minor+" "+entry.currency)
                             }
-                            Text(t("Booked net proceeds only. No payout initiated.", "Nur gebuchte Nettoerlöse. Keine Auszahlung ausgelöst.")).font(.footnote)
+                            Text(t("Apple proceeds booked. No transfer initiated.", "Gebuchte Apple-Erlöse. Keine Überweisung ausgelöst.")).font(.footnote)
+                            if let web=state.webEarnings?.first, let gross=Int(web.gross), let commission=Int(web.commission) {
+                                LabeledContent(t("Web sales after refunds","Webumsatz nach Erstattungen"),value:euros(gross))
+                                LabeledContent(t("Platform fee","Plattformgebühr"),value:euros(commission))
+                                Text(t("Before payment fees and taxes. Your payment provider handles payouts.",
+                                       "Vor Zahlungsgebühren und Steuern. Auszahlungen verwaltet dein Zahlungsanbieter.")).font(.footnote)
+                            }
                         }
                     }
                     if state.mode != "off" {
@@ -42,6 +48,8 @@ struct SkillStore: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden).background(Color.paper)
+        .listSectionSpacing(16).tint(.glowText)
         .navigationTitle(t("Skills","Skills")).searchable(text:$search).refreshable { await model.reload() }
     }
     private func row(_ item:DeskState.Offer)->some View {
@@ -49,7 +57,11 @@ struct SkillStore: View {
             ListingDetails(model:model,edition:item.edition)
         } label: {
             HStack(spacing:12) {
-                if let cover=item.photos.first { RemoteSample(model:model,id:cover,size:64) }
+                if let cover=item.photos.first {
+                    RemoteSample(model:model,id:cover,size:64).clipShape(.rect(cornerRadius: 16, style: .continuous))
+                } else {
+                    RowSymbol(name: "graduationcap", color: .ink, surface: .sunken)
+                }
                 VStack(alignment:.leading,spacing:4) {
                     Text(item.title).font(.headline)
                     Text(item.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
@@ -80,12 +92,62 @@ struct SkillStore: View {
     }
 }
 
+private func euros(_ cents: Int) -> String {
+    (Decimal(cents) / 100).formatted(.currency(code:"EUR"))
+}
+
+private struct PricePreview: View {
+    let model: DeskModel
+    let cents: Int?
+    @Binding var quote: SkillPriceQuote?
+    @State private var failed = false
+    var body: some View {
+        Group {
+            if let cents, let quote, quote.target == cents {
+                let tier = quote.current
+                LabeledContent(t("Platform fee","Provision"),value:"\(tier.bps / 100) %")
+                LabeledContent(t("Apple price estimate","Apple-Richtpreis"),value:euros(tier.apple.gross))
+                Text(t("Estimate for Germany with \(tier.apple.vatBps/100)% VAT and \(tier.apple.appleBps/100)% Apple fee. The actual price depends on StoreKit.",
+                       "Schätzung für Deutschland mit \(tier.apple.vatBps/100) % USt. und \(tier.apple.appleBps/100) % Apple-Provision. Den tatsächlichen Preis bestimmt StoreKit.")).font(.footnote)
+                if quote.webConfigured {
+                    LabeledContent(t("Calculated web price","Kalkulierter Webpreis"),value:euros(tier.web.gross))
+                    LabeledContent(t("Estimated processing","Geschätzte Zahlungsgebühr"),value:euros(tier.web.processor))
+                    LabeledContent(t("Platform share","Anteil Hareb Digital"),value:euros(tier.web.platform))
+                    LabeledContent(t("Estimated earnings","Voraussichtlicher Erlös"),value:euros(tier.web.creator))
+                }
+            } else if failed {
+                Text(t("Price unavailable. Change the amount to retry.","Preis nicht verfügbar. Ändere den Betrag für einen neuen Versuch."))
+            } else if cents != nil {
+                ProgressView()
+            }
+        }.task(id:cents) {
+            failed=false
+            quote=nil
+            guard let cents else { return }
+            do {
+                try await Task.sleep(nanoseconds:350_000_000)
+                let value=try await model.cloud.workspace.priceQuote(cents)
+                guard !Task.isCancelled,model.current else { return }
+                quote=value
+            } catch { if !Task.isCancelled { failed=true } }
+        }
+    }
+}
+
 struct SubmitSkill: View {
     let model: DeskModel
     @Environment(\.dismiss) private var dismiss
     @State private var skill=""
     @State private var summary=""
     @State private var paid=false
+    @State private var wish=""
+    @State private var quote: SkillPriceQuote?
+    private var target: Int? {
+        let amount=wish.replacingOccurrences(of:",",with:".")
+        guard amount.range(of:#"^[0-9]{1,6}(\.[0-9]{1,2})?$"#,options:.regularExpression) != nil,
+              let value=Decimal(string:amount,locale:Locale(identifier:"en_US_POSIX")), value > 0 else { return nil }
+        return NSDecimalNumber(decimal:value * 100).intValue
+    }
     @State private var photos:[Data]=[]
     @State private var loading=false
     @State private var confirm=false
@@ -103,8 +165,9 @@ struct SubmitSkill: View {
                     Text(t("One-time purchase","Einmalkauf")).tag(true)
                 }.pickerStyle(.segmented)
                 if paid {
-                    Text(t("One approved Apple product per skill. 90% of settled net proceeds go to the creator, 10% to Hareb Digital. The price comes from Apple.",
-                           "Ein freigegebenes Apple-Produkt pro Skill. Vom abgerechneten Nettoerlös gehen 90 % an den Ersteller und 10 % an Hareb Digital. Apple liefert den Preis.")).font(.footnote)
+                    TextField(t("Desired earnings in EUR","Wunscherlös in Euro"),text:$wish).keyboardType(.decimalPad)
+                    Text(t("One approved Apple product per skill. From the first sale, the creator receives 95% of settled net proceeds and Hareb Digital receives 5%. The price comes from Apple.",
+                           "Ein freigegebenes Apple-Produkt pro Skill. Ab dem ersten Verkauf gehen 95 % des abgerechneten Nettoerlöses an den Ersteller und 5 % an Hareb Digital. Apple liefert den Preis.")).font(.footnote)
                 }
                 Text(t("Updates keep the original access type. The current public preview is replaced after approval.",
                        "Updates behalten die ursprüngliche Zugangsart. Nach der Freigabe ersetzen sie die bisherige Vorschau.")).font(.footnote)
@@ -118,11 +181,16 @@ struct SubmitSkill: View {
                     Text(t("Only these steps go into the listing. Your private notes and conversations stay private.",
                            "Nur diese Schritte kommen ins Angebot. Deine privaten Notizen und Gespräche bleiben privat.")).font(.footnote)
                     Button(t("Submit for review","Zur Prüfung einreichen")) { confirm=true }
-                        .disabled(loading || summary.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || summary.utf16.count>400)
+                        .disabled(loading || (paid && (target == nil || quote?.target != target)) || summary.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || summary.utf16.count>400)
                         .confirmationDialog(t("Submit this version including its public example images?", "Diese Fassung mit öffentlichen Beispielbildern einreichen?"),isPresented:$confirm,titleVisibility:.visible) {
                             Button(t("Submit","Einreichen")) {
-                                model.send(.market,"submit",["skill":selected.id,"paid":paid,"summary":summary,
-                                    "photos":photos.map { $0.base64EncodedString() },"confirmed":true]) { dismiss() }
+                                var fields: [String:Any]=["skill":selected.id,"paid":paid,"summary":summary,
+                                    "photos":photos.map { $0.base64EncodedString() },"confirmed":true]
+                                if paid {
+                                    guard let target, quote?.target == target else { return }
+                                    fields["targetEUR"]=String(target)
+                                }
+                                model.send(.market,"submit",fields) { dismiss() }
                             }
                         }
                 }
@@ -138,6 +206,7 @@ struct ListingDetails: View {
     @Environment(\.dismiss) private var dismiss
     @State private var product: Product?
     @State private var sku=""
+    @State private var reviewQuote: SkillPriceQuote?
     @State private var buying=false
     @State private var pending=false
     @State private var confirmSync=false
@@ -152,6 +221,9 @@ struct ListingDetails: View {
                         NavigationLink { CreatorPage(model:model,profile:profile,name:name) } label: { Label(name,systemImage:"person.circle") }
                     }
                     Text(item.summary)
+                    if let cents=item.targetEUR, item.mine || model.owner {
+                        LabeledContent(t("Desired earnings","Wunscherlös"),value:euros(cents))
+                    }
                     if item.withdrawn { Text(t("No longer on sale","Nicht mehr im Verkauf")).font(.footnote) }
                     ForEach(item.photos,id:\.self) { photo in
                         RemoteSample(model:model,id:photo,size:260).frame(maxWidth:.infinity)
@@ -209,7 +281,7 @@ struct ListingDetails: View {
                 }
             } else if pending {
                 Text(t("Waiting for Apple approval.","Wartet auf Bestätigung durch Apple."))
-            } else if let product,product.id==item.product,model.value?.mode != "off" {
+            } else if let product,product.id==item.product,model.value?.mode != "off",model.value?.salesOpen == true {
                 Button(t("Buy once · \(product.displayPrice)","Einmal kaufen · \(product.displayPrice)")) { buy(product) }.buttonStyle(.actionWide).disabled(buying)
             } else { Text(t("Currently unavailable from Apple.","Derzeit nicht über Apple verfügbar.")) }
         }
@@ -217,6 +289,11 @@ struct ListingDetails: View {
     @ViewBuilder private func moderation(_ item: DeskState.Offer)->some View {
         Section(t("Moderation","Moderation")) {
             if item.state=="pending" {
+                if item.paid,let cents=item.targetEUR {
+                    PricePreview(model:model,cents:cents,quote:$reviewQuote)
+                    Text(t("Set the actual price point in App Store Connect before approving.",
+                           "Lege die tatsächliche Preisstufe vor der Freigabe in App Store Connect fest.")).font(.footnote)
+                }
                 if item.paid && item.product==nil {
                     TextField("digital.hareb.lukas.skill.…",text:$sku).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
@@ -232,7 +309,7 @@ struct ListingDetails: View {
         model.send(.market,action,["edition":edition.uuidString,"id":item.id.uuidString,"product":sku]) { dismiss() }
     }
     private func buy(_ product:Product) {
-        guard model.current,!buying,model.value?.mode != "off",product.type == .nonConsumable,item?.product == product.id else { return }
+        guard model.current,!buying,model.value?.salesOpen == true,model.value?.mode != "off",product.type == .nonConsumable,item?.product == product.id else { return }
         buying=true
         Task {
             defer { buying=false }

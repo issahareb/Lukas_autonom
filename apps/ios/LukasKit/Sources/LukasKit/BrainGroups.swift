@@ -16,13 +16,35 @@ extension BrainSpace {
     /// Everything he knows as a list with headings, area by area and the largest groups first.
     public func groups(in only: Brain.Area? = nil, matching search: String = "") -> [BrainGroup] {
         let words = search.split(whereSeparator: \.isWhitespace)
-        func fits(_ node: Brain.Node) -> Bool {
-            words.allSatisfy { word in [node.title, node.text].contains { $0.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+        if words.isEmpty {
+            guard let only else { return listGroups }
+            return listGroups.filter { $0.area == only }
         }
+        // Filtering preserves the already sorted members. Only the relative
+        // sizes of groups can change the order of the headings.
+        var matches: [BrainGroup] = []
+        for group in listGroups where only == nil || group.area == only {
+            var members: [Int] = []
+            for number in group.members {
+                if Task.isCancelled { return [] }
+                let node = nodes[number]
+                if words.allSatisfy({ word in
+                    node.title.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil ||
+                    node.text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }) { members.append(number) }
+            }
+            if !members.isEmpty {
+                matches.append(BrainGroup(id: group.id, area: group.area, hub: group.hub, members: members))
+            }
+        }
+        return matches.sorted(by: Self.before)
+    }
+
+    func makeGroups() -> [BrainGroup] {
         var found: [String: (area: Brain.Area, hub: Int?, members: [Int])] = [:]
         for number in nodes.indices {
             let node = nodes[number]
-            guard !node.isSelf, !node.isHub, only == nil || node.area == only, fits(node) else { continue }
+            guard !node.isSelf, !node.isHub else { continue }
             let hub = hub(of: number), id = "\(node.area.rawValue)/" + (hub.map { nodes[$0].id } ?? "")
             found[id, default: (node.area, hub, [])].members.append(number)
         }
@@ -31,11 +53,13 @@ extension BrainSpace {
                 (linksOf[$0].count, nodes[$1].title, $1) > (linksOf[$1].count, nodes[$0].title, $0)
             })
         }
-        .sorted {
-            if $0.area != $1.area { return $0.area.rawValue < $1.area.rawValue }
-            if ($0.hub == nil) != ($1.hub == nil) { return $1.hub == nil }
-            return ($0.members.count, $1.id) > ($1.members.count, $0.id)
-        }
+        .sorted(by: Self.before)
+    }
+
+    private static func before(_ a: BrainGroup, _ b: BrainGroup) -> Bool {
+        if a.area != b.area { return a.area.rawValue < b.area.rawValue }
+        if (a.hub == nil) != (b.hub == nil) { return b.hub == nil }
+        return (a.members.count, b.id) > (b.members.count, a.id)
     }
 
     /// A memory hangs on one category and on several topics. The category says more.

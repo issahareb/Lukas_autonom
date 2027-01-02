@@ -64,8 +64,24 @@ public struct WorkspaceAPI: Sendable {
         let data = try await post("/event", ["trial":trial,"event":event])
         return try ServerLine.decoded(Reply.self, data).logged
     }
+    public func priceQuote(_ cents: Int) async throws -> SkillPriceQuote {
+        try await line.get(Self.path + "/quote/" + String(cents))
+    }
     public func receipt(_ signed: String) async throws {
         _ = try await post("/market", ["action":"receipt","signed":signed])
+    }
+}
+public struct SkillPriceQuote: Decodable, Sendable {
+    public let target: Int, regularFrom: String?, live: Bool, webConfigured: Bool, webEnabled: Bool
+    public let current: Tier, regular: Tier
+    public struct Tier: Decodable, Sendable {
+        public let bps: Int, web: Web, apple: Apple
+    }
+    public struct Web: Decodable, Sendable {
+        public let gross: Int, creator: Int, processor: Int, platform: Int
+    }
+    public struct Apple: Decodable, Sendable {
+        public let gross: Int, creator: Int, platform: Int, appleBps: Int, vatBps: Int
     }
 }
 public struct DeskTrial: Decodable, Sendable {
@@ -80,6 +96,8 @@ public struct DeskStart: Decodable, Sendable {
 }
 public struct DeskState: Decodable, Sendable {
     public let settings: DeskOptions, days: [Date], mode: String, trial: DeskTrial?, metrics: [Metric]
+    public let salesOpen: Bool?, marketStart: String?, regularFrom: String?, webEarnings: [WebEarning]?
+    public struct WebEarning: Decodable, Sendable { public let sales: Int, gross: String, commission: String }
     public let projects: [Project], links: [Link], feed: [Story], archive: [Fact], offers: [Offer], flows: [Flow], proceeds: [Earning]
     public struct Metric: Decodable, Sendable {
         public let trial: String, arm: String, assigned: Int, views: Int, checkouts: Int, eligible7: Int, day7: Int
@@ -99,6 +117,7 @@ public struct DeskState: Decodable, Sendable {
     public struct Offer: Decodable, Sendable, Identifiable {
         public let id: UUID, edition: UUID, title: String, summary: String, state: String
         public let paid: Bool, mine: Bool, hidden: Bool, withdrawn: Bool, entitled: Bool
+        public let targetEUR: Int?
         public let product: String?, steps: [String]?, author: String?, profile: UUID?, reports: Int
         public let installed: UUID?, installed_version: UUID?, sync: Bool?, photos: [UUID]
     }

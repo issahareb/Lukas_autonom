@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only authorized idempotent reads may share a response within one task.
 // Callers still run policy, provenance and stop checks separately.
+import type { WebObservation, ObserveWeb } from "./research-sources";
+import { needsFreshRead, searchKey } from "./search-choice";
 import { jobStorage } from "./ai/result-store";
 import { actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
 import { isReusableRead, unusableRead } from "./read-outcome";
@@ -41,12 +43,22 @@ function put(key: string, text: string, now: number): void {
   while (entries.size > maximum) entries.delete(entries.keys().next().value!);
 }
 
+// The GitHub adapter resolves path and paths:[path] identically. Never
+// normalize repo names, branch spelling, path case or unknown parameters.
+function readKey(name: string, input: Input) {
+  if (name === "github_read_path" && typeof input.path === "string" && !("paths" in input)) {
+    const { path, ...other } = input;
+    return actionFingerprint(name, {...other, paths:[path]});
+  }
+  return actionFingerprint(name, input);
+}
+
 export function cachedRead(name: string, input: Input, now = Date.now()): string | undefined {
-  return canCacheRead(name) ? get(actionFingerprint(name, input), now) : undefined;
+  return canCacheRead(name) ? get(readKey(name, input), now) : undefined;
 }
 
 export function rememberRead(name: string, input: Input, text: string, now = Date.now()): void {
-  if (canCacheRead(name)) put(actionFingerprint(name, input), text, now);
+  if (canCacheRead(name)) put(readKey(name, input), text, now);
 }
 
 export function invalidateReads(): void {
@@ -63,7 +75,7 @@ export async function readOnce(
   signal?.throwIfAborted();
   const state = canCacheRead(name) ? cache() : undefined;
   if (!state) return load();
-  const key = actionFingerprint(name, input);
+  const key = readKey(name, input);
   const known = get(key, Date.now());
   if (known !== undefined) return known;
   const current = state.pending.get(key);
@@ -96,3 +108,71 @@ export { canCacheRead as istCachebar, cachedRead as leseCacheHole,
 
 // Preserve the existing module API for consumers.
 export { readCacheStats as leseCacheStand };
+
+// A cached listing must remain a listing. Replay observations into each caller's
+// own evidence stage and let that caller commit only after successful publication.
+type WebRead = { text: string; evidence: WebObservation[] };
+type WebEntry = { generation: number; expires: number; value: Promise<WebRead>; signal?: AbortSignal };
+const webEntries = jobStorage(() => new Map<string,WebEntry>());
+
+export async function readWebOnce(name: "web_search" | "fetch_url" | "browse_page", input: Input,
+  load: (observe: ObserveWeb) => Promise<string>, observe?: ObserveWeb, signal?: AbortSignal, message = "") {
+  signal?.throwIfAborted();
+  const state = cache(), entries = webEntries();
+  if (!state || !entries || !canCacheRead(name)) return load(item => observe?.(item));
+  const fresh = name !== "browse_page" && (input.purpose === "fresh" ||
+    (input.purpose === "reference" && needsFreshRead(message)));
+  const args = name === "web_search" && !input.purpose && typeof input.query === "string"
+    ? { ...input, query: searchKey(input.query) } : input;
+  const key = actionFingerprint(name, fresh ? {...args, purpose:"fresh"} : args);
+  if (fresh) entries.delete(actionFingerprint(name, {...args, purpose:"reference"}));
+  let entry = entries.get(key);
+  if (!entry || entry.generation !== state.generation || entry.expires <= Date.now() ||
+      entry.signal?.aborted || (entry.expires === Infinity && entry.signal !== signal)) {
+    const evidence: WebObservation[] = [];
+    const value = Promise.resolve().then(async () => {
+      signal?.throwIfAborted();
+      return {text: await load(item => evidence.push({...item})), evidence};
+    });
+    const started: WebEntry = {generation:state.generation,expires:Infinity,value,signal};
+    entry = started;
+    if (entries.size >= 24) entries.delete(entries.keys().next().value!);
+    entries.set(key, started);
+    const forget = () => { if (entries.get(key) === started) entries.delete(key); };
+    void value.then(result => {
+      if (fresh || state.generation !== started.generation || signal?.aborted || !result.evidence.length ||
+          unusableRead(result.text) || result.text.length > 100_000) forget();
+      else started.expires = Date.now() + Math.min(ttl, 30_000);
+    }, forget);
+  } else state.hits++;
+  const result = await entry.value;
+  signal?.throwIfAborted();
+  if (state.generation !== entry.generation) throw Error("Source changed during read. Refresh evidence.");
+  for (const item of result.evidence) observe?.({...item});
+  return result.text;
+}
+
+// Coalesce only overlapping catalog lookups. A settled catalog is never
+// authoritative for a subsequent lookup, much less for executing a tool.
+export async function discoverTogether(query: string, signal: AbortSignal | undefined, load: () => Promise<string>) {
+  signal?.throwIfAborted();
+  const state = cache();
+  if (!state || !(ttl > 0 && Number.isFinite(ttl))) return load();
+  const key = actionFingerprint("mcp_find_tool", {query});
+  const pending = state.pending.get(key);
+  if (pending && pending.signal === signal) return pending.result;
+  if (state.pending.size >= maximum) return load();
+  const generation = state.generation;
+  const ticket = Symbol();
+  const result = Promise.resolve().then(async () => {
+    signal?.throwIfAborted();
+    const text = await load();
+    signal?.throwIfAborted();
+    if (generation !== state.generation) throw Error("Tool catalog changed. Repeat lookup.");
+    return text;
+  }).finally(() => {
+    if (state.pending.get(key)?.ticket === ticket) state.pending.delete(key);
+  });
+  state.pending.set(key, {ticket, signal, result});
+  return result;
+}

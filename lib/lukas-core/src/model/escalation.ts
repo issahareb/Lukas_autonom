@@ -93,6 +93,34 @@ export type Difficulty = {
 export const ESCALATION_FROM_FAILED_ROUNDS = 2;
 export const ESCALATION_FROM_ROUND = 25;
 
+/**
+ * A browser round may wait on the operator or the site. Count only errors the
+ * model can fix (invalid arguments or an ambiguous first target) and consecutive unfinished replies.
+ * No amount of page text or successful clicks is evidence for premium.
+ */
+export class BrowserProgress {
+  private failures = 0;
+  private unfinished = 0;
+  private blocked = false;
+
+  get waitingForInput(): boolean { return this.blocked; }
+
+  tools(total: number, invalid: number, blocked: boolean): void {
+    this.failures = total > 0 && invalid === total ? this.failures + 1 : 0;
+    this.unfinished = 0;
+    this.blocked = blocked && invalid !== total;
+  }
+
+  continued(): void {
+    this.failures = 0;
+    if (!this.blocked) this.unfinished++;
+  }
+
+  difficulty(): Difficulty {
+    return { fehlrunden: this.failures, weiterHinweise: this.unfinished >= 2 ? this.unfinished : 0 };
+  }
+}
+
 export type EscalationCause = "schwer" | "fehlrunden" | "unfertig" | "lang";
 /**
  * First the larger normal model, then the question for a frontier one. A task that looked small and
@@ -107,6 +135,7 @@ export class ModelSteps {
     if (this.raised) {
       // A round that worked resets the count of failures.
       this.raised.fehlrunden = Math.min(this.raised.fehlrunden, seen.fehlrunden);
+      this.raised.weiterHinweise = Math.min(this.raised.weiterHinweise, seen.weiterHinweise);
       return {
         route: routeFor(true), raised: false,
         difficulty: { schwer: now.schwer, fehlrunden: seen.fehlrunden - this.raised.fehlrunden, weiterHinweise: seen.weiterHinweise - this.raised.weiterHinweise, runde: seen.runde - this.raised.runde },

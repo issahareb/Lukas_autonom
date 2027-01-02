@@ -12,6 +12,13 @@ struct Composer: View {
     @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
     @Binding var isWriting: Bool
+    @Binding var addMenu: ComposerMenu
+    var bento = false
+    @Environment(\.colorScheme) private var scheme
+    private var darkBar: Bool {
+        bento && !isWriting && !hasFocus && chat.pending.isEmpty && !chat.isUploading &&
+        chat.about == nil && chat.waiting.isEmpty && chat.draft.isEmpty
+    }
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
@@ -30,7 +37,13 @@ struct Composer: View {
     @State private var photoFailed = false
     @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
-    @State private var lightStart: ContinuousClock.Instant?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lightStart: Date?
+
+    private var activeBar: Bool {
+        scenePhase == .active && !app.isLocked && !app.showsChats && !app.showsTools &&
+            app.tab == .chat && app.chat === chat
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,37 +61,44 @@ struct Composer: View {
             }
             OpeningRow(openness: isWriting ? 1 : 0) {
                 add
-                TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
-                    .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
-                    .accessibilityLabel(t("Message Lukas", "Nachricht an Lukas"))
-                    .accessibilityIdentifier("message")
-                    .onChange(of: hasFocus) { _, focused in
-                        if focused && !still { playLight() } else { lightStart = nil }
-                    }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if hasFocus && !still { playLight() }
-                    })
+                messageField
                 if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
+            .environment(\.colorScheme, darkBar ? .dark : scheme)
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
-        .glassTile(.rect(cornerRadius: 28, style: .continuous))
+        .background(darkBar ? BentoPalette.carbon : Color.card, in: .rect(cornerRadius: 28, style: .continuous))
         .overlay {
-            if hasFocus {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.line, lineWidth: 0.8).allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
+        .overlay {
+            if activeBar && (hasFocus || chat.isBusy) {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.38), lineWidth: still ? 2 : 1.25)
+                    .strokeBorder(Color.glowText.opacity(still ? 0.8 : 0.20), lineWidth: still ? 2 : 1)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                if !still, let lightStart {
-                    EdgeLight().id(lightStart).transition(.identity)
+                if !still && (chat.isBusy || lightStart != nil) {
+                    EdgeLight(working: chat.isBusy, tap: lightStart)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+        }
+        .task(id: lightStart) {
+            guard let start = lightStart else { return }
+            do { try await Task.sleep(for: .seconds(EdgeLight.duration)) } catch { return }
+            if lightStart == start { lightStart = nil }
         }
         .padding(.horizontal, 12)
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
-        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
+        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
+        .onChange(of: addMenu) { _, choice in perform(choice) }
+        .onChange(of: addUnavailable || app.showsChats || app.showsTools || app.tab != .chat) { _, hide in
+            if hide { addMenu = .closed }
+        }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
         .sheet(item: $media) { link in
             if let service = chat.service as? HTTPLukas {
@@ -115,6 +135,69 @@ struct Composer: View {
         }
     }
 
+    @State private var dismissedReply: ReplySuggestion?
+
+    private var suggestedReply: ReplySuggestion? {
+        guard hasFocus, !app.isLocked, app.chat === chat, chat.draft.isEmpty,
+              !chat.isBusy, !chat.isLoading, !chat.isUploading, chat.problem == nil,
+              chat.pending.isEmpty, chat.waiting.isEmpty, chat.about == nil,
+              chat.openApprovals.isEmpty, chat.clarification == nil, chat.handover == nil,
+              let id = chat.conversationId, chat.messages.last?.id != dismissedID(in: id)
+        else { return nil }
+        guard let preview = chat.replySuggestion, preview.conversationID == id,
+              preview.matches(chat.messages.last) else { return nil }
+        return preview
+    }
+
+    private func dismissedID(in conversation: Int) -> Int? {
+        dismissedReply?.conversationID == conversation ? dismissedReply?.messageID : nil
+    }
+
+    private func edit(_ value: String, preview: ReplySuggestion?) {
+        guard let preview else { chat.draft = value; return }
+        guard app.chat === chat, !app.isLocked, chat.conversationId == preview.conversationID else { return }
+        guard !value.isEmpty || !chat.draft.isEmpty else { return }
+        let current = suggestedReply
+        if current == preview { dismissedReply = preview }
+        chat.draft = preview.replacingSpace(value, draft: chat.draft, current: current)
+    }
+
+    private var messageField: some View {
+        let preview = suggestedReply
+        let label = t("Message Lukas", "Nachricht an Lukas")
+        let input = Binding(get: { chat.draft }, set: { edit($0, preview: preview) })
+        let hint = preview.map { $0.text + " " + t("Press Space to insert.", "Mit der Leertaste übernehmen.") } ?? ""
+        return ZStack(alignment: .topLeading) {
+            if let preview {
+                Text(verbatim: preview.text)
+                    .foregroundStyle(.secondary).lineLimit(7)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            TextField(label, text: input, prompt: Text(preview == nil ? label : ""), axis: .vertical)
+                .lineLimit(1...7).focused($hasFocus)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(label)
+                .accessibilityIdentifier("message")
+                .accessibilityHint(Text(hint))
+                .accessibilityActions {
+                    if let preview {
+                        Button(t("Insert suggestion", "Vorschlag übernehmen")) {
+                            guard suggestedReply == preview else { return }
+                            edit(" ", preview: preview)
+                        }
+                    }
+                }
+                .onChange(of: hasFocus) { _, focused in
+                    if focused && !still { playLight() } else { lightStart = nil }
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    if hasFocus && !still { playLight() }
+                })
+        }
+        .padding(.vertical, 11)
+    }
+
     private var searchText: String {
         if !chat.draft.isEmpty { return chat.draft }
         return chat.messages.last(where: { $0.role == .user })?.content ?? ""
@@ -131,36 +214,45 @@ struct Composer: View {
 
     private var free: Int { max(1, 5 - chat.pending.count) }
 
-    // A single touch can deliver both focus and tap. Let an in-flight lap finish.
+    // Coalesce focus and tap from one touch, but replay on the next tap.
     private func playLight() {
-        let now = ContinuousClock.now
-        if let lightStart, now - lightStart < .seconds(EdgeLight.duration) { return }
+        let now = Date.now
+        if let lightStart, now.timeIntervalSince(lightStart) < 0.12 { return }
         lightStart = now
     }
 
+    private var addUnavailable: Bool { chat.isBusy || chat.isUploading || chat.pending.count >= 5 }
+
     private var add: some View {
-        Menu {
-            if !app.isDemo && !app.isSignedOut {
-                Button { hasFocus = false; spokenChat = true } label: {
-                    Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
-                }.accessibilityIdentifier("spoken-chat")
-            }
-            if VNDocumentCameraViewController.isSupported {
-                Button { scansPages = true } label: { Label(t("Scan to PDF", "Als PDF scannen"), systemImage: "doc.viewfinder") }
-            }
-            Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
-            }
-            Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
-            Divider()
-            Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
-            Button { showsWorkbench = true } label: { Label(t("Workspace", "Arbeitsplatz"), systemImage: "laptopcomputer") }.accessibilityIdentifier("workspace")
-        } label: {
-            Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
+        let expanded = addMenu == .open
+        return Button { addMenu = expanded ? .closed : .open } label: {
+            Image(systemName: "plus").font(.title3.weight(.medium))
+                .rotationEffect(.degrees(expanded ? 45 : 0))
+                .frame(width: 38, height: 38)
+                .background(expanded ? Color.glowSoft : Color.sunken, in: .circle)
+                .frame(width: 44, height: 44).contentShape(.circle)
+                .animation(still ? nil : .easeInOut(duration: 0.18), value: expanded)
         }
-        .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
-        .accessibilityLabel(t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen")).accessibilityIdentifier("add")
+        .buttonStyle(.plain).foregroundStyle(.ink).disabled(addUnavailable)
+        .accessibilityLabel(expanded ? t("Close menu", "Menü schließen") : t("Add a file, search with Google or open the workspace", "Datei anhängen, mit Google suchen oder Arbeitsplatz öffnen"))
+        .accessibilityIdentifier("add")
+        .anchorPreference(key: AddButtonBounds.self, value: .bounds) { $0 }
+    }
+
+    private func perform(_ choice: ComposerMenu) {
+        guard choice != .open, choice != .closed else { return }
+        addMenu = .closed
+        guard !addUnavailable, app.chat === chat else { return }
+        switch choice {
+        case .voice: hasFocus = false; spokenChat = true
+        case .scan: scansPages = true
+        case .photos: picksPhotos = true
+        case .camera: takesPhoto = true
+        case .files: picksFiles = true
+        case .google: searches = true
+        case .workspace: showsWorkbench = true
+        case .closed, .open: break
+        }
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
@@ -178,20 +270,25 @@ struct Composer: View {
             showsWorkbench = true
             return
         }
-        if talks { AnswerReader.shared.stop() }
-        if talks && app.isHosted { spokenChat = true; return }
-        if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+        if talks { startVoice() } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+    }
+
+    private func startVoice() {
+        AnswerReader.shared.stop()
+        if app.isHosted { spokenChat = true }
+        else if !app.isDemo && !app.agreedToVoice { asksForVoice = true }
+        else { app.voice = CGPoint(x: button.midX, y: button.midY) }
     }
 
     private var send: some View {
         Button(action: press) {
             Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
-                .background(Color.action, in: .circle).padding(2)
+                .foregroundStyle(darkBar ? Color.glow : (stops ? Color.onAction : Color.onGlow)).frame(width: 40, height: 40)
+                .background(darkBar ? Color.clear : (stops ? Color.action : Color.glow), in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
         .opacity(chat.isBusy || chat.canSend || talks ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend || talks ? 1 : 0.88)
-        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend || talks)
+        .animation(still ? nil : .smooth(duration: 0.22), value: chat.isBusy || chat.canSend || talks)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
         .accessibilityLabel(stops ? t("Stop", "Stopp") : chat.canWait ? t("Queue message", "In die Warteschlange") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))
@@ -359,6 +456,123 @@ private struct CommandList: View {
     }
 }
 
+enum ComposerMenu: Equatable {
+    case closed, open, camera, photos, files, scan, voice, google, workspace
+}
+
+private struct AddButtonBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Draw outside the composer's safe-area inset. Opening the menu never changes
+/// the height of the chat or takes focus away from the editor.
+struct ComposerMenuLayer: ViewModifier {
+    @Binding var menu: ComposerMenu
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(AddButtonBounds.self) { anchor in
+            GeometryReader { space in
+                ZStack(alignment: .bottomLeading) {
+                    if menu == .open, let anchor {
+                        let button = space[anchor]
+                        // Keep a scrollable row reachable even in landscape with a tall draft.
+                        let bottom = min(max(0, space.size.height - 104), max(0, space.size.height - button.minY + 10))
+                        Color.black.opacity(0.08).ignoresSafeArea(.container)
+                            .onTapGesture { menu = .closed }
+                            .accessibilityHidden(true).transition(.opacity)
+                        ComposerMenuPanel(menu: $menu)
+                            .frame(width: max(0, min(320, space.size.width - 24)))
+                            .transition(still ? .opacity : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.97, anchor: .bottomLeading)),
+                                removal: .opacity.combined(with: .offset(y: 4))))
+                            .padding(.leading, 12).padding(.bottom, bottom).padding(.top, 8)
+                            .zIndex(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .animation(still ? .linear(duration: 0.12) : .easeOut(duration: menu == .open ? 0.21 : 0.14), value: menu == .open)
+            }
+            .allowsHitTesting(menu == .open)
+        }
+    }
+}
+
+private struct ComposerMenuPanel: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dynamicTypeSize) private var type
+    @Binding var menu: ComposerMenu
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            actions.fixedSize(horizontal: false, vertical: true)
+            ScrollView { actions }
+        }
+        .foregroundStyle(.ink)
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
+        .glass(.rect(cornerRadius: 26, style: .continuous))
+        .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { menu = .closed }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+            layout {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    shortcut(.camera, t("Camera", "Kamera"), "camera")
+                }
+                shortcut(.photos, app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), "photo.on.rectangle")
+                shortcut(.files, t("Files", "Dateien"), "folder")
+            }
+            .padding(.bottom, 8)
+            if VNDocumentCameraViewController.isSupported {
+                item(.scan, t("Scan to PDF", "Als PDF scannen"), "doc.viewfinder")
+            }
+            if !app.isDemo && !app.isSignedOut {
+                item(.voice, t("Spoken chat", "Sprachgespräch"), "waveform").accessibilityIdentifier("spoken-chat")
+            }
+            Divider().padding(.horizontal, 10).padding(.vertical, 4)
+            item(.google, t("Search with Google", "Mit Google suchen"), "globe").accessibilityIdentifier("google")
+            item(.workspace, t("Workspace", "Arbeitsplatz"), "laptopcomputer").accessibilityIdentifier("workspace")
+        }
+        .padding(10).buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func shortcut(_ choice: ComposerMenu, _ title: String, _ symbol: String) -> some View {
+        if type.isAccessibilitySize {
+            item(choice, title, symbol)
+        } else {
+            Button { menu = choice } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: symbol).font(.title3).frame(height: 26).accessibilityHidden(true)
+                    Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(Color.sunken, in: .rect(cornerRadius: 17, style: .continuous))
+                .contentShape(.rect)
+            }
+        }
+    }
+
+    private func item(_ choice: ComposerMenu, _ title: String, _ symbol: String) -> some View {
+        Button { menu = choice } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 24).accessibilityHidden(true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 46).contentShape(.rect)
+        }
+    }
+}
+
 /// Sign, text, model and send button: in one line when closed, the text above the rest when open.
 /// One layout for both, so the field keeps its cursor and everything glides to its new place.
 private struct OpeningRow: Layout {
@@ -393,68 +607,47 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// Start once per focus or deliberate retap. Give the keyboard a head start so the
-/// bright tip is visible while the field opens. No timer remains after the lap.
+/// Trace distance along the actual rounded outline. An angular gradient
+/// would race along the long edges and linger on the ends of the bar.
 private struct EdgeLight: View {
-    private static let lead = 0.16
-    static let duration = 1.56
-    @State private var progress: CGFloat = 0
+    static let duration = 1.25
+    let working: Bool
+    let tap: Date?
 
     var body: some View {
-        LightLap(progress: progress, accent: .glow, contrast: .glowText)
-            .onAppear {
-                withAnimation(.linear(duration: Self.duration - Self.lead).delay(Self.lead)) { progress = 1 }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Trim the live glass outline, so a change in text height preserves the path.
-private nonisolated struct LightLap: View, Animatable {
-    var progress: CGFloat
-    let accent: Color
-    let contrast: Color
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    var body: some View {
-        Canvas { context, size in
-            guard size.width > 6, size.height > 6, progress > 0, progress < 1 else { return }
-            let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .inset(by: 1.8).path(in: CGRect(origin: .zero, size: size))
-            let trail: CGFloat = 0.27
-            let head = progress * (1 + trail)
-            let lower = max(0, head - trail), upper = min(1, head)
-            let arc = edge.trimmedPath(from: lower, to: upper)
-            let fade = Double(min(1, (1 + trail - head) / trail))
-            // A deeper rim keeps very light accents legible against white glass.
-            context.drawLayer { halo in
-                halo.addFilter(.blur(radius: 3.5))
-                halo.stroke(arc, with: .color(accent.opacity(0.7 * fade)),
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
-            }
-            context.stroke(arc, with: .color(contrast.opacity(0.70 * fade)),
-                           style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-            let count = 24
-            let step = trail / CGFloat(count)
-            for index in 0..<count {
-                let start = head - trail + CGFloat(index) * step
-                let from = max(0, start), to = min(1, start + step)
-                guard to > from else { continue }
-                let intensity = Double(index + 1) / Double(count)
-                context.stroke(edge.trimmedPath(from: from, to: to),
-                               with: .color(accent.opacity(intensity * fade)),
-                               style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-            }
-            let tip = max(0, head - 0.036)
-            if tip < upper {
-                context.stroke(edge.trimmedPath(from: tip, to: upper), with: .color(.white.opacity(0.94)),
-                               style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
+            let elapsed = tap.map { max(0, tick.date.timeIntervalSince($0)) } ?? Self.duration
+            let progress = min(1.0, elapsed / Self.duration)
+            let flash = min(1.0, progress * 12, (1 - progress) * 7)
+            let phase = working ? (tick.date.timeIntervalSinceReferenceDate / 3.2).truncatingRemainder(dividingBy: 1) : progress
+            let strength = working ? 0.76 + 0.24 * flash : flash
+            beam(head: CGFloat(phase), strength: strength)
         }
+    }
+
+    private func beam(head: CGFloat, strength: Double) -> some View {
+        Canvas { context, size in
+            guard size.width > 4, size.height > 4 else { return }
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+            let edge = Path(roundedRect: rect, cornerRadius: 26.5, style: .continuous)
+            // Split at the seam so the tail remains visible across laps.
+            for part in 0..<12 {
+                let end = head - CGFloat(part) * 0.016
+                let to = end <= 0 ? end + 1 : end
+                let from = to - 0.016
+                let fade = Double(12 - part) / 12
+                let color = Color.glow.opacity(strength * fade * fade)
+                let style = StrokeStyle(lineWidth: 2.6, lineCap: .round)
+                context.stroke(edge.trimmedPath(from: max(0, from), to: to), with: .color(color), style: style)
+                if from < 0 {
+                    context.stroke(edge.trimmedPath(from: 1 + from, to: 1), with: .color(color), style: style)
+                }
+            }
+            let tip = head < 0.007 ? head + 1 : head
+            context.stroke(edge.trimmedPath(from: tip - 0.007, to: min(1, tip)),
+                           with: .color(.white.opacity(strength * 0.88)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        .shadow(color: Color.glow.opacity(0.65), radius: 4)
     }
 }
 

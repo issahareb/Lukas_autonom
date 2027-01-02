@@ -18,7 +18,7 @@ import type { ModelProfile } from "./model-router";
 export type TaskKind = "chat" | "question" | "data" | "web" | "text" | "effect" | "code" | "analysis" | "long";
 export type TaskLevel = "small" | "medium" | "large" | "top";
 export type DemandFactor = { factor: TaskKind | "thorough" | "product" | "steps" | "length" | "wanted" | "rounds" | "stuck"; points: number };
-export type TaskDemand = { kind: TaskKind; level: TaskLevel; points: number; factors: DemandFactor[]; profile: ModelProfile };
+export type TaskDemand = { browser?: "routine" | "complex"; kind: TaskKind; level: TaskLevel; points: number; factors: DemandFactor[]; profile: ModelProfile };
 export type DemandInput = {
   /** The task itself: for "continue" the one being continued. */
   task: string;
@@ -103,10 +103,37 @@ function kindOf(text: string): TaskKind {
   return text.length < 160 && !WORK.test(text) && !/[?].*[?]/s.test(text) ? "chat" : "text";
 }
 
+// Classify the person's instructions, never HTML, field values or URL paths.
+// Only hands-on work qualifies. Building or debugging a form is still coding.
+const FORM = /\b(?:\w*formular(?:e|en|s)?|bewerbung(?:sfragen?)?|antrag|form[s]?|application(?: questions?)?|fields?|feld(?:er)?)\b/i;
+const NAVIGATE = /\b(?:oeffne\w*|auf(?:rufen?|machen?)|ruf\w* .{0,80}\bauf|geh\w* (?:auf|zu)|besuch\w*|klick\w*|open|visit|navigate|click|go to)\b/i;
+const FILL = /\b(?:(?:aus|ein|vor)?fuell\w*|auszufuell\w*|eintrag\w*|trag\w* .{0,80}\bein|(?:pre)?fill\w*|complete|enter|submit|absende\w*)\b/i;
+const QUESTIONS = /\b(?:bewerbungsfragen?|motivation\w*|anschreiben|cover letter|application questions?|essay\w*|ueberzeugend\w*|persuasive|tailor\w*|justify|begruend\w*)\b/i;
+const DEVELOP = /\b(?:bau(?:e|en)?|implement\w*|programmier\w*|debug\w*|beheb\w*|entwick\w*|fix|build|develop\w*|refactor\w*)\b/i;
+
+/** An offer of tools only. Read-only instructions and permissions still apply. */
+export function requestsFormFill(task: string): boolean {
+  const request = fold(task).replace(/https?:\/\/\S+/gi, " URL ");
+  return (FORM.test(request) || /\b(?:browser|url|link)\b/i.test(request)) && FILL.test(request) &&
+    !DEVELOP.test(request) && !/\b(?:nicht|kein\w*|ohne)\s+(?:aus)?fuell\w*|\b(?:do not|don['’]t|never|without) (?:pre)?fill\w*/i.test(request);
+}
+
+function browserWork(text: string): TaskDemand["browser"] {
+  const request = text.replace(/https?:\/\/\S+/gi, " URL ");
+  if (WANTED.test(request) && /\b(?:modell?|frontier|premium-?modell?)\b/i.test(request)) return;
+  const form = FORM.test(request);
+  const target = /\b(?:browser|web-?seite|web-?site|seite|page|url|link)\b/i.test(request);
+  const answers = form && QUESTIONS.test(request) && /\b(?:beantwort\w*|formulier\w*|schreib\w*|answer|draft|write)\b/i.test(request);
+  if (!answers && !((target || form) && (FILL.test(request) || NAVIGATE.test(request)))) return;
+  if (DEVELOP.test(request) || MODULE_LINE.test(request) || CODE_SYNTAX.test(request) || PROGRAMMING.test(request)) return;
+  return answers || COMPLEX.test(request) || REVIEW.test(request) || QUESTIONS.test(request) ? "complex" : "routine";
+}
+
 export function taskDemand(input: DemandInput): TaskDemand {
   const text = fold((input.task ?? "").trim());
   const tools = new Set(input.usedTools ?? []);
-  let kind = kindOf(text);
+  const browser = browserWork(text);
+  let kind: TaskKind = browser === "routine" ? "effect" : browser === "complex" ? "analysis" : kindOf(text);
   // Work that is already running says more than the wording.
   if (kind !== "long" && (tools.has("execute_command") || tools.has("github_search_code") ||
       (tools.has("github_read_path") && (kind === "code" || input.continuation)))) kind = "code";
@@ -115,6 +142,14 @@ export function taskDemand(input: DemandInput): TaskDemand {
   const heavy = BASE[kind] >= 4;
   const factors: DemandFactor[] = [{ factor: kind, points: BASE[kind] }];
   const add = (factor: DemandFactor["factor"], points: number) => { if (points > 0) factors.push({ factor, points }); };
+  // Many fields, long pasted details and successful navigation are not failures.
+  // Stronger evidence (actual code tools or an explicit model request) wins.
+  if (browser && kind !== "code") {
+    if (input.stuck && !heavy) add("stuck", 4 - BASE[kind]);
+    const large = heavy || !!input.stuck;
+    return { browser, kind, factors, points: large ? 4 : BASE[kind],
+      level: large ? "large" : "medium", profile: large ? "reasoning" : "general" };
+  }
   const thorough = new Set((text.match(THOROUGH) ?? []).map((word) => word.toLowerCase().slice(0, 7))).size;
   // "Explain in detail" is a longer answer. "Analyse in detail" is harder work.
   add("thorough", thorough > 1 ? 3 : thorough ? (heavy ? 2 : 1) : 0);

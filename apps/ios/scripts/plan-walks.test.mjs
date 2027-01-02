@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matters, plan, results, split } from "./plan-walks.mjs";
+import { matters, plan, results, split, requirePasses } from "./plan-walks.mjs";
 
 const folder = "apps/ios/LukasUITests/";
 const source = (type, tests, around = "") => `final class ${type} {\n${around}${Object.entries(tests).map(([name, body]) => `    func ${name}() throws {\n        ${body}\n    }\n`).join("\n")}}\n`;
@@ -64,4 +64,17 @@ test("the log says how each test ended", () => {
   const log = "Test Case '-[LukasUITests.DemoTests testBrain]' started.\nTest Case '-[LukasUITests.DemoTests testBrain]' failed (9 seconds).\nTest Case '-[LukasUITests.DemoTests testVoice]' passed (2 seconds).";
   assert.deepEqual([...results(log)], [["DemoTests/testBrain", false], ["DemoTests/testVoice", true]]);
   assert.deepEqual([...split(now[`${folder}DemoTests.swift`]).keys()], ["", "testBrain", "testVoice"]);
+});
+
+test("a successful runner exit cannot hide a skipped, missing or failed test", () => {
+  const name = "DemoTests/testBrain";
+  const entry = "Test Case '-[LukasUITests.DemoTests testBrain]' ";
+  const pass = entry + "passed (1.0 seconds).";
+  requirePasses(pass, [name]);
+  assert.throws(() => requirePasses(pass, []));
+  assert.throws(() => requirePasses(pass, [name, "DemoTests/testVoice"]));
+  for (const outcome of ["skipped", "failed"]) {
+    assert.throws(() => requirePasses(pass + "\n" + entry + outcome, [name]));
+    assert.equal(results(entry + outcome).get(name), false);
+  }
 });

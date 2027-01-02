@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { liveForm, verificationPending } from './live-form.mjs';
+import { cloudForm } from './cloud-form.mjs';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -225,25 +227,26 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       return state;
     } catch (error) { sessions.delete(key); await state.context?.close().catch(() => {}); throw error; }
   }
+  class AmbiguousTarget extends Error {}
   async function target(page, selector) {
     if (typeof selector !== 'string' || !selector.trim()) throw new Error('Elementauswahl fehlt.');
     // Keep strict locators through dispatch, even if the DOM changes after count().
     const locator = page.locator(selector);
     const matches = await locator.count().catch(() => 0);
-    if (matches > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (matches > 1) throw new AmbiguousTarget();
     if (matches) return locator;
     const text = selector.startsWith('text=') || selector.startsWith('//') ? locator : page.getByText(selector, { exact: false });
     const texts = await text.count();
-    if (texts > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (texts > 1) throw new AmbiguousTarget();
     if (texts) return text;
     // Card fields usually live in a frame of the payment provider.
     const inner = [];
     for (const frame of page.frames()) if (frame !== page.mainFrame()) {
       const found = frame.locator(selector), count = await found.count().catch(() => 0);
-      if (count > 1) throw new Error('AMBIGUOUS_TARGET');
+      if (count > 1) throw new AmbiguousTarget();
       if (count) inner.push(found);
     }
-    if (inner.length > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (inner.length > 1) throw new AmbiguousTarget();
     return inner[0] ?? text;
   }
   async function navigate(page, url) {
@@ -414,11 +417,56 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     state.turn = turn.catch(() => {});
     return turn;
   }
+  // The key stays between the two backend services. Never create a persistent
+  // profile or fall back to another tab when a temporary session is missing.
+  async function cloudLive(input) {
+    if (!/^[0-9a-f-]{36}$/.test(input.key)) throw new Error('Invalid live session');
+    const name='cloud-form-'+input.key;
+    const key=createHash('sha256').update(name).digest('hex');
+    const unavailable={ok:false,offen:false,abgelaufen:true,dispatched:false};
+    let state=sessions.get(key);
+    if (input.phase==='close') {
+      if (state?.formOrigin) await close(key);
+      return {ok:true};
+    }
+    if (input.phase==='open') {
+      if (state || active>=2) return unavailable;
+      const url=new URL(input.url);
+      if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash) return unavailable;
+      active++;
+      try {
+        state=await session(name,true);
+        state.formOrigin=url.origin;
+        state.busy=true;
+        state.deadline=Date.now()+12*60_000;
+        await navigate(state.page,url.href);
+      } catch {
+        if (state) await close(key);
+        return unavailable;
+      } finally { active--; if(state) state.busy=false; }
+    }
+    if (!state?.formOrigin || state.busy || state.deadline<Date.now()) return unavailable;
+    if (!['open','apply','submit'].includes(input.phase)) return unavailable;
+    if (held(state)) return unavailable;
+    state.busy=true;
+    state.used=Date.now();
+    try {
+      return await liveForm(state,input,navigate);
+    } catch { return {ok:false,dispatched:input.phase==='submit' ? !!state.submitted : !!state.applied}; }
+    finally { state.busy=false; }
+  }
+
   const film = createFilm({ executablePath: launch.executablePath, env: launch.env, args });
   async function run(operation, input) {
     if (['watch', 'takeover', 'control'].includes(operation)) return oversee(operation, input);
+    if (operation === 'cloud-live') return cloudLive(input);
     if (operation === 'film') return film(input);
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');
+    if (operation === 'cloud-form') {
+      active++;
+      try { return await cloudForm(launch,allowed,input,configureContext); }
+      finally { active--; }
+    }
     if (operation === 'operate' && (!Array.isArray(input.schritte) || input.schritte.length < 1 || input.schritte.length > 40)) throw new Error('1 bis 40 Schritte erforderlich.');
     const name = operation === 'operate' ? input.sitzung : `read-${crypto.randomUUID()}`;
     if (typeof name !== 'string' || name.length > 200) throw new Error('Ungültige Sitzung.');
@@ -564,6 +612,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         return element;
       };
       const steps = []; let alone = false;
+      const verificationBlocked = () => ({ok:false,humanCheck:true,schritte:steps});
       for (const [index, step] of input.schritte.entries()) {
         if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
@@ -571,6 +620,8 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
             await checkPayment(payment);
             throw new Refused('Zahlung nur durch den Nutzer im geschützten Browser abschließen.');
           }
+          if (step.art!=='oeffne' && await verificationPending(state.page)) return verificationBlocked();
+          if (interrupted()) break;
           const checked = await watch(step);
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
@@ -591,13 +642,15 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           steps.push({ nummer:index+1, art:step.art, ok:true, info:'ausgeführt' });
         } catch (error) {
           alone ||= error instanceof Refused && error.message === ALONE;
-          const info = error instanceof Refused ? error.message : error?.message === 'AMBIGUOUS_TARGET'
+          const info = error instanceof Refused ? error.message : error instanceof AmbiguousTarget
             ? 'Mehrere Treffer. Ziel eindeutig auswählen und Zustand prüfen.'
             : 'Schritt fehlgeschlagen. Nicht automatisch wiederholen. Seitenzustand prüfen.';
-          steps.push({ nummer:index+1, art:step.art, ok:false, info });
+          steps.push({ nummer:index+1, art:step.art, ok:false, info,
+            ...(error instanceof AmbiguousTarget ? { reason: 'ambiguous_target' } : {}) });
           break;
         }
       }
+      if (await verificationPending(state.page)) return verificationBlocked();
       // A quick takeover and release still invalidates the old plan and its snapshot.
       const result = interrupted() ? null : await snapshot(state, true);
       if (!result || interrupted()) return { ok: false, uebernommen: true, schritte: steps };
@@ -605,7 +658,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     } catch { return { ok:false, fehler:'Browserauftrag fehlgeschlagen. Erreichbarkeit, Seitenzugriff oder Sitzung prüfen; ausgeführte Aktionen nicht blind wiederholen.' }; }
     finally { clearTimeout(timer); active--; if(state) { state.busy=false; state.used=Date.now(); if(operation!=='operate') await close(state.key); } }
   }
-  const cleanup = setInterval(() => { for(const [key,state] of sessions) if(!state.busy && !held(state) && Date.now()-state.used>600000) void close(key); },60000);
+  const cleanup = setInterval(() => { for(const [key,state] of sessions) if(!state.busy && (state.deadline<Date.now() || (!held(state) && Date.now()-state.used>600000))) void close(key); },60000);
   cleanup.unref();
   return { run, async ready() { const b=await chromium.launch(launch); try { const p=await b.newPage(); await p.setContent('<body><script>document.body.dataset.ready="yes"</script></body>'); if(await p.locator('body').getAttribute('data-ready')!=='yes') throw new Error('Browser probe failed'); } finally { await b.close(); } }, async close() { clearInterval(cleanup); await Promise.all([...sessions.keys()].map(close)); } };
 }

@@ -11,9 +11,15 @@ import Testing
 
 /// The demo, with a line that can break at a chosen place.
 private final class Shaky: LukasService, @unchecked Sendable {
-    enum Cut { case none, beforeArrival, afterArrival, afterSaved, refused }
+    enum Cut { case none, beforeArrival, afterArrival, afterSaved, failedAfterSave, refused }
     let demo: DemoLukas
     init(pace: Double = 0) { demo = DemoLukas(language: "en", pace: pace) }
+    var reviews: [ActionReview] = []
+    var reviewed: [Int] = []
+    func actionReviews(in conversation: Int) async throws -> [ActionReview] { reviews }
+    func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws {
+        reviewed.append(action.id)
+    }
     var cut: Cut = .none
     /// A slow line for the files of a conversation.
     var slowFiles = Duration.zero
@@ -25,19 +31,28 @@ private final class Shaky: LukasService, @unchecked Sendable {
         let cut = cut, demo = demo
         return AsyncThrowingStream { continuation in
             Task {
-                switch cut {
-                case .refused: continuation.finish(throwing: LukasError.server(status: 409, message: "busy")); return
-                case .beforeArrival: continuation.finish(throwing: LukasError.offline); return
-                default: break
-                }
-                for try await event in demo.send(message, to: conversation) {
-                    if cut == .afterArrival { continue }
-                    continuation.yield(event)
-                    if cut == .afterSaved, case .saved = event {
-                        continuation.finish()
+                do {
+                    switch cut {
+                    case .refused: throw LukasError.server(status: 409, message: "busy")
+                    case .beforeArrival: throw LukasError.offline
+                    default: break
                     }
+                    for try await event in demo.send(message, to: conversation) {
+                        if cut == .afterArrival { continue }
+                        continuation.yield(event)
+                        if cut == .failedAfterSave, case .saved = event {
+                            continuation.yield(.failure("No model available"))
+                            continuation.finish()
+                            return
+                        }
+                        // A disconnected client must not stop the demo server from saving its reply.
+                        if cut == .afterSaved, case .saved = event { continuation.finish() }
+                    }
+                    if cut == .afterArrival { throw LukasError.offline }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                if cut == .afterArrival { continuation.finish(throwing: LukasError.offline) } else { continuation.finish() }
             }
         }
     }
@@ -60,7 +75,14 @@ private final class Shaky: LukasService, @unchecked Sendable {
     func enter(balance usd: Double, for account: String) async throws { try await demo.enter(balance: usd, for: account) }
     func conversations() async throws -> [Conversation] { try await demo.conversations() }
     func createConversation(title: String) async throws -> Conversation { try await demo.createConversation(title: title) }
-    func conversation(_ id: Int) async throws -> ConversationDetail { try await demo.conversation(id) }
+    func conversation(_ id: Int) async throws -> ConversationDetail {
+        var detail = try await demo.conversation(id)
+        if cut == .failedAfterSave {
+            detail.messages.removeAll { $0.role == .assistant }
+            detail.laeuft = false
+        }
+        return detail
+    }
     func deleteConversation(_ id: Int) async throws { try await demo.deleteConversation(id) }
     func stop(conversation: Int, turn: UUID?) async throws { try await demo.stop(conversation: conversation, turn: turn) }
     func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {}
@@ -186,6 +208,17 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.draft.isEmpty && chat.problem == nil && service.sent.count == 1)
     }
 
+    @Test func aSavedMessageKeepsItsServerFailureOnReload() async {
+        let service = Shaky(), chat = model(service)
+        service.cut = .failedAfterSave
+        chat.draft = "Summarize this statement"
+        chat.send()
+        await until("saved question") { !chat.isBusy && chat.messages.last?.role == .user }
+        await chat.load()
+        #expect(chat.problem == .failed("No model available"))
+        #expect(chat.draft.isEmpty && service.sent.count == 1)
+    }
+
     @Test func aBrokenLineWaitsForTheSavedAnswer() async {
         let service = Shaky(), chat = model(service)
         service.cut = .afterSaved
@@ -206,6 +239,22 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.isCatchingUp && chat.turn == nil)
         await until("the answer") { !chat.isBusy }
         #expect(chat.messages.count == 2 && chat.problem == nil && chat.draft.isEmpty)
+    }
+
+    @Test func actionReviewIsScopedAndDoesNotSendAContinuation() async {
+        let service = Shaky(), chat = model(service, 2)
+        let local = ActionReview(id: 17, conversation: 2, tool: "browser_do", createdAt: Date(), revision: "v1", smsId: nil)
+        let foreign = ActionReview(id: 18, conversation: 3, tool: "browser_do", createdAt: Date(), revision: "v1", smsId: nil)
+        service.reviews = [foreign, local]
+        await chat.load()
+        chat.draft = "keep this"
+        #expect(chat.actionReviews == [local])
+        await chat.review(foreign, as: .absent)
+        await chat.review(local, as: .done)
+        await chat.review(local, as: .absent)
+        #expect(service.reviewed == [17])
+        #expect(chat.lastReviewed == 17 && chat.actionReviews.isEmpty)
+        #expect(service.sent.isEmpty && chat.draft == "keep this")
     }
 
     @Test func aYesContinuesExactlyThatAction() async throws {

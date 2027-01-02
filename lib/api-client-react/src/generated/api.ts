@@ -112,6 +112,7 @@ import type {
   GetExterneWebsiteAnalyticsParams,
   GetGroupParams,
   GetHiggsfieldModels200,
+  GetHomeUnreadMail200,
   GetKennzahlen200,
   GetLimitsParams,
   GetLukasModelleParams,
@@ -152,6 +153,7 @@ import type {
   ListAktionen200Item,
   ListAktionenParams,
   ListBankrollHistoryParams,
+  ListChatActionReviews200Item,
   ListFirmenwissenParams,
   ListMcpServers200,
   ListReplyCorrections200,
@@ -187,6 +189,8 @@ import type {
   ReplyCorrection,
   ResearchWithGoogleBody,
   ResetLukasPersoenlichBody,
+  ReviewChatAction200,
+  ReviewChatActionBody,
   ReviewPersonalPluginBody,
   ReviewSmsHold200,
   ReviewSmsHoldBody,
@@ -4569,6 +4573,107 @@ export const useUpdateWorkBudget = <TError = ErrorType<void>,
       return useMutation(getUpdateWorkBudgetMutationOptions(options), queryClient);
     }
 
+export const getGetHomeUnreadMailUrl = () => {
+
+
+
+
+  return `/api/lukas/home/unread-mail`
+}
+
+/**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+export const getHomeUnreadMail = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetHomeUnreadMail200> => {
+
+  return customFetch<GetHomeUnreadMail200>(getGetHomeUnreadMailUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHomeUnreadMailQueryKey = () => {
+    return [
+    `/api/lukas/home/unread-mail`
+    ] as const;
+    }
+
+
+export const getGetHomeUnreadMailQueryOptions = <TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHomeUnreadMailQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHomeUnreadMail>>> = ({ signal }) => getHomeUnreadMail({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHomeUnreadMailQueryResult = NonNullable<Awaited<ReturnType<typeof getHomeUnreadMail>>>
+export type GetHomeUnreadMailQueryError = ErrorType<void>
+
+
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeUnreadMail>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeUnreadMail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeUnreadMail>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeUnreadMail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the personal inbox count without retrieving message bodies.
+ */
+
+export function useGetHomeUnreadMail<TData = Awaited<ReturnType<typeof getHomeUnreadMail>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeUnreadMail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHomeUnreadMailQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetPromptSuggestionsUrl = () => {
 
 
@@ -8773,6 +8878,198 @@ export const useSetSkillStatus = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSetSkillStatusMutationOptions(options), queryClient);
+    }
+
+export const getListChatActionReviewsUrl = (conversation: number,) => {
+
+
+
+
+  return `/api/lukas/aktionen/chat/${conversation}`
+}
+
+/**
+ * @summary Unresolved actions of one private conversation, without payloads
+ */
+export const listChatActionReviews = async (conversation: number, options?: Parameters<typeof customFetch>[1]): Promise<ListChatActionReviews200Item[]> => {
+
+  return customFetch<ListChatActionReviews200Item[]>(getListChatActionReviewsUrl(conversation),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListChatActionReviewsQueryKey = (conversation: number,) => {
+    return [
+    `/api/lukas/aktionen/chat/${conversation}`
+    ] as const;
+    }
+
+
+export const getListChatActionReviewsQueryOptions = <TData = Awaited<ReturnType<typeof listChatActionReviews>>, TError = ErrorType<void>>(conversation: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListChatActionReviewsQueryKey(conversation);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listChatActionReviews>>> = ({ signal }) => listChatActionReviews(conversation, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: conversation !== null && conversation !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListChatActionReviewsQueryResult = NonNullable<Awaited<ReturnType<typeof listChatActionReviews>>>
+export type ListChatActionReviewsQueryError = ErrorType<void>
+
+
+export function useListChatActionReviews<TData = Awaited<ReturnType<typeof listChatActionReviews>>, TError = ErrorType<void>>(
+ conversation: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChatActionReviews>>,
+          TError,
+          Awaited<ReturnType<typeof listChatActionReviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListChatActionReviews<TData = Awaited<ReturnType<typeof listChatActionReviews>>, TError = ErrorType<void>>(
+ conversation: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChatActionReviews>>,
+          TError,
+          Awaited<ReturnType<typeof listChatActionReviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListChatActionReviews<TData = Awaited<ReturnType<typeof listChatActionReviews>>, TError = ErrorType<void>>(
+ conversation: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Unresolved actions of one private conversation, without payloads
+ */
+
+export function useListChatActionReviews<TData = Awaited<ReturnType<typeof listChatActionReviews>>, TError = ErrorType<void>>(
+ conversation: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChatActionReviews>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListChatActionReviewsQueryOptions(conversation,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReviewChatActionUrl = (conversation: number,
+    id: number,) => {
+
+
+
+
+  return `/api/lukas/aktionen/chat/${conversation}/${id}`
+}
+
+/**
+ * @summary Record an operator observation without executing the action
+ */
+export const reviewChatAction = async (conversation: number,
+    id: number,
+    reviewChatActionBody: ReviewChatActionBody, options?: Parameters<typeof customFetch>[1]): Promise<ReviewChatAction200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ReviewChatAction200>(getReviewChatActionUrl(conversation,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(reviewChatActionBody)
+  }
+);}
+
+
+
+
+
+export const getReviewChatActionMutationKey = () => ['reviewChatAction'] as const;
+
+export const getReviewChatActionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewChatAction>>, TError,ReviewChatActionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewChatAction>>, TError,ReviewChatActionMutationVariables, TContext> => {
+
+const mutationKey = getReviewChatActionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewChatAction>>, ReviewChatActionMutationVariables> = (props) => {
+          const {conversation,id,data} = props ?? {};
+
+          return  reviewChatAction(conversation,id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewChatActionMutationResult = NonNullable<Awaited<ReturnType<typeof reviewChatAction>>>
+    export type ReviewChatActionMutationBody = BodyType<ReviewChatActionBody>
+    export type ReviewChatActionMutationError = ErrorType<void>
+    export type ReviewChatActionMutationVariables = {conversation: number;id: number;data: BodyType<ReviewChatActionBody>}
+
+    /**
+ * @summary Record an operator observation without executing the action
+ */
+export const useReviewChatAction = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewChatAction>>, TError,ReviewChatActionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reviewChatAction>>,
+        TError,
+        ReviewChatActionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviewChatActionMutationOptions(options), queryClient);
     }
 
 export const getListAktionenUrl = (params?: ListAktionenParams,) => {

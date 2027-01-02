@@ -4,8 +4,8 @@ import LukasKit
 import SwiftUI
 
 /// One thing Lukas offers to do on the start page: an icon, what it is about, and one button.
-struct StartCard: Identifiable {
-    enum Step { case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job) }
+struct StartCard: Identifiable, Equatable {
+    enum Step: Equatable { case ask(String), open(Int, draft: String), inbox, job(LukasCloud.Job), goals }
     enum Icon: String {
         case inbox = "tray"
         case alarm = "alarm"
@@ -20,11 +20,6 @@ struct StartCard: Identifiable {
         case tasks = "checklist"
         case numbers = "chart.bar"
         case files = "doc.on.doc"
-        case plug = "puzzlepiece.extension"
-        case news = "newspaper"
-        case calculator = "plusminus"
-        case meal = "fork.knife"
-        case write = "square.and.pencil"
         case globe = "globe"
         case wand = "wand.and.stars"
         case post = "megaphone"
@@ -39,21 +34,39 @@ struct StartCard: Identifiable {
 
 struct StartCardView: View {
     let card: StartCard
+    var featured = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+
+    private var sendsPrompt: Bool {
+        if case .ask = card.step { return true }
+        return false
+    }
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 14) {
-                    RowSymbol(name: card.icon.rawValue).frame(width: 46, height: 46)
-                    Text(card.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: 12) {
+                if !type.isAccessibilitySize {
+                    RowSymbol(name: card.icon.rawValue, color: featured ? .onGlow : .ink,
+                              surface: featured ? .glow : .sunken)
                 }
-                if !card.text.isEmpty { Text(card.text).font(.subheadline).foregroundStyle(.muted).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading) }
-                Text(card.button).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay { Capsule().strokeBorder(Color.line) }.padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title).font(.body.weight(.semibold))
+                    if !card.text.isEmpty {
+                        Text(card.text).font(.subheadline).foregroundStyle(.muted)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2)
+                    }
+                    if featured || sendsPrompt || type.isAccessibilitySize {
+                        Text(card.button).font(.footnote.weight(.semibold)).foregroundStyle(.glowText)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: sendsPrompt ? "arrow.up.right" : "chevron.forward").font(.footnote.weight(.medium))
+                    .foregroundStyle(.muted).padding(.top, 4).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).foregroundStyle(.ink)
-            .padding(18).cardSurface(28).contentShape(.rect(cornerRadius: 28))
+            .padding(16).contentShape(.rect)
         }
         .buttonStyle(StartCardPress())
         // The entire card is one action. Its visible text must still be spoken
@@ -66,7 +79,7 @@ struct StartCardView: View {
 
 private struct StartCardPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.98 : 1).opacity(configuration.isPressed ? 0.85 : 1).animation(.snappy(duration: 0.18), value: configuration.isPressed)
+        configuration.label.opacity(configuration.isPressed ? 0.62 : 1).animation(.easeOut(duration: 0.13), value: configuration.isPressed)
     }
 }
 
@@ -81,27 +94,66 @@ extension AppState {
         }
     }
 
-    /// What waits comes first, then what there is to go on, then ideas of the day.
+    /// Reuse only this session's loaded work. An empty account has no feed.
     var startCards: [StartCard] {
+        guard service != nil, !isSignedOut, !isLocked else { return [] }
         if isDemo { return Self.demoCards }
+        if isHosted && (account?.isLoose != false || account?.guest != nil) { return [] }
+
         var cards: [StartCard] = []
-        if waiting > 0 {
-            cards.append(StartCard(icon: .inbox, title: waiting == 1 ? t("One thing is waiting for you", "Eine Sache wartet auf dich") : t("\(waiting) things are waiting for you", "\(waiting) Sachen warten auf dich"),
-                                   text: t("Lukas needs your answer to go on.", "Lukas braucht deine Antwort, um weiterzumachen."), button: t("Have a look", "Ansehen"), step: .inbox))
+        var shown = Set<Int>()
+        if waiting > 0, inbox?.openApprovals.isEmpty == true {
+            cards.append(StartCard(icon: .inbox, title: t("Check your inbox", "Posteingang prüfen"),
+                                   text: waiting == 1 ? t("One new item", "Ein neuer Eintrag") : t("\(waiting) new items", "\(waiting) neue Einträge"),
+                                   button: t("Open inbox", "Posteingang öffnen"), step: .inbox))
         }
-        if let job = jobs.first(where: { $0.news > 0 && $0.conversationId != nil }) {
-            cards.append(StartCard(icon: .alarm, title: t("Your result is ready", "Dein Ergebnis ist da"), text: job.title, button: t("Read it", "Lesen"), step: .job(job)))
+        for job in jobs where job.news > 0 {
+            guard let id = job.conversationId, shown.insert(id).inserted else { continue }
+            cards.append(StartCard(icon: .alarm, title: job.title, text: t("Your result is ready", "Dein Ergebnis ist da"),
+                                   button: t("Read result", "Ergebnis lesen"), step: .job(job)))
         }
-        let rows = conversations?.rows ?? [], unread = rows.first(where: \.isUnread)
-        if let unread, !jobs.contains(where: { $0.conversationId == unread.id && $0.news > 0 }) {
-            cards.append(StartCard(icon: .talk, title: t("I have an answer for you", "Ich habe eine Antwort für dich"), text: unread.title, button: t("Read it", "Lesen"), step: .open(unread.id, draft: "")))
+        if let job = jobs.first(where: { ["failed", "missed", "budget", "asleep"].contains($0.state) && $0.news == 0 }) {
+            cards.append(StartCard(icon: .tasks, title: job.title,
+                                   text: t("The last run did not finish.", "Der letzte Lauf wurde nicht abgeschlossen."),
+                                   button: t("Review schedule", "Zeitplan prüfen"), step: .goals))
         }
-        cards += hints.filter { $0.conversationId == nil || $0.conversationId != unread?.id }.compactMap(Self.card)
-        if hints.isEmpty, let last = rows.first(where: { !$0.isRunning && $0.id != unread?.id }) {
-            cards.append(StartCard(icon: .talk, title: t("Go on where we stopped", "Da weitermachen, wo wir waren"), text: last.title, button: t("Open conversation", "Gespräch öffnen"), step: .open(last.id, draft: "")))
+
+        let rows = conversations?.rows ?? []
+        for row in rows where row.isUnread {
+            guard shown.insert(row.id).inserted else { continue }
+            cards.append(StartCard(icon: .talk, title: row.title, text: t("New answer", "Neue Antwort"),
+                                   button: t("Read answer", "Antwort lesen"), step: .open(row.id, draft: "")))
         }
-        cards = Array(cards.prefix(5))
-        return cards + StartIdeas.pick(max(2, 4 - cards.count), of: Self.ideas)
+
+        // Preserve the server's ranking for interrupted work, connected tools
+        // and active goals. A chat already covered by a result appears once.
+        for hint in hints {
+            guard let suggestion = Self.card(hint) else { continue }
+            if let id = hint.conversationId, !shown.insert(id).inserted { continue }
+            cards.append(suggestion)
+        }
+        if !isHosted && !hints.contains(where: { $0.kind == "goal" }), let goal = goals?.wished.first {
+            cards.append(StartCard(icon: .goal, title: goal.title,
+                                   text: t("Review progress on this goal.", "Fortschritt für dieses Ziel ansehen."),
+                                   button: t("Open goals", "Ziele öffnen"), step: .goals))
+        }
+
+        // Keep pinned work at hand and let old, unpinned chats fall away.
+        // Never fetch message bodies or call a model just to render Home.
+        let cutoff = Date.now.addingTimeInterval(-14 * 86_400)
+        let candidates = rows.filter {
+            !$0.isRunning && !$0.isUnread && !shown.contains($0.id) && $0.id != chat?.conversationId &&
+            ($0.pinned == true || $0.lastDate >= cutoff) &&
+            !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        let pinned = candidates.filter { $0.pinned == true }.max { $0.lastDate < $1.lastDate }
+        let recent = candidates.filter { $0.pinned != true }.max { $0.lastDate < $1.lastDate }
+        for row in [pinned, recent].compactMap({ $0 }) {
+            cards.append(StartCard(icon: .talk, title: row.title,
+                                   text: row.pinned == true ? t("Pinned conversation", "Angeheftetes Gespräch") : t("Continue conversation", "Gespräch fortsetzen"),
+                                   button: t("Open conversation", "Gespräch öffnen"), step: .open(row.id, draft: "")))
+        }
+        return cards
     }
 
     private static func card(_ hint: StartHint) -> StartCard? {
@@ -115,7 +167,7 @@ extension AppState {
             return card(.resume, t("This is not finished yet", "Das ist noch nicht fertig"), name, t("Go on", "Weitermachen"), t("Continue the interrupted task. Check the current state.", "Setze den unterbrochenen Auftrag fort. Prüfe den aktuellen Stand."))
         case "conversation" where hint.conversationId != nil:
             return card(.talk, t("Go on where we stopped", "Da weitermachen, wo wir waren"), name, t("Open conversation", "Gespräch öffnen"), "")
-        case "pulls":
+        case "pulls" where count > 0:
             let project = name.split(separator: "/").last.map(String.init) ?? name
             return card(.pulls, count == 1 ? t("One open pull request in \(project)", "Ein offener Pull Request in \(project)") : t("\(count) open pull requests in \(project)", "\(count) offene Pull Requests in \(project)"),
                         detail.isEmpty ? t("I look at what they change, what blocks them and which one comes next.", "Ich sehe nach, was sie ändern, was sie blockiert und welcher als Nächstes dran ist.") : t("The newest: \(detail)", "Der neueste: \(detail)"),
@@ -128,10 +180,15 @@ extension AppState {
         case "goal":
             return card(.goal, name, detail.isEmpty ? t("I name the next step that brings you closer.", "Ich nenne dir den nächsten Schritt, der dich weiterbringt.") : detail, t("Next step", "Nächster Schritt"),
                         t("What is the next concrete step for my goal “\(name)”?", "Was ist der nächste konkrete Schritt für mein Ziel „\(name)“?"))
-        case "mail":
+        case "mail" where count > 0:
+            return card(.mail, count == 1 ? t("One unread email", "Eine ungelesene E-Mail") : t("\(count) unread emails", "\(count) ungelesene E-Mails"),
+                        t("Find out which messages need a reply.", "Welche brauchen eine Antwort?"),
+                        t("Review", "Durchsehen"),
+                        t("Summarize my unread emails. Do not send anything.", "Fasse meine ungelesenen E-Mails zusammen. Sende nichts."))
+        case "mail" where hint.count == nil:
             return card(.mail, t("Sum up your e-mails", "Deine E-Mails zusammenfassen"), t("I read what is new and tell you what needs an answer. Nothing is sent.", "Ich lese, was neu ist, und sage dir, was eine Antwort braucht. Gesendet wird nichts."), t("Read e-mails", "E-Mails lesen"),
                         t("Sum up my new e-mails and tell me what needs an answer. Send nothing yet.", "Fasse meine neuen E-Mails zusammen und sag mir, was eine Antwort braucht. Sende noch nichts."))
-        case "calls":
+        case "calls" where count > 0:
             return card(.phone, count == 1 ? t("One new phone request", "Eine neue Telefonanfrage") : t("\(count) new phone requests", "\(count) neue Telefonanfragen"), t("I tell you what it is about and whom to call back first.", "Ich sage dir, worum es geht und wen du zuerst zurückrufst."), t("Sum up", "Zusammenfassen"),
                         t("Sum up the new phone requests and tell me whom I should call back first.", "Fasse die neuen Telefonanfragen zusammen und sag mir, wen ich zuerst zurückrufen sollte."))
         case "connection":
@@ -150,29 +207,10 @@ extension AppState {
                             t("What do the current numbers from \(name) show, and what stands out?", "Was zeigen die aktuellen Zahlen aus \(name), und was fällt daran auf?"))
             case "files":
                 return card(.files, t("New in your files", "Neu in deinen Dateien"), t("I tell you what changed last in \(name).", "Ich sage dir, was sich in \(name) zuletzt geändert hat."), t("Have a look", "Nachsehen"), t("What changed last in \(name)?", "Was wurde in \(name) zuletzt geändert?"))
-            default:
-                return card(.plug, t("More out of \(name)", "Mehr aus \(name) machen"), t("I show you three things I can take off your hands there.", "Ich zeige dir drei Dinge, die ich dir damit abnehmen kann."), t("Show ideas", "Ideen zeigen"),
-                            t("Name three things you can do for me with \(name).", "Nenne mir drei Dinge, die du mit \(name) für mich erledigen kannst."))
+            default: return nil
             }
         default: return nil
         }
-    }
-
-    private static var ideas: [StartCard] {
-        [StartCard(icon: .news, title: t("The news of today", "Das Wichtigste von heute"), text: t("I search the web and sum it up in a few lines, with sources.", "Ich suche im Internet und fasse es in wenigen Zeilen zusammen, mit Quellen."), button: t("Get the news", "Nachrichten holen"),
-                   step: .ask(t("What is in the news today? Sum up the most important things briefly and name the sources.", "Was gibt es heute Neues? Fasse das Wichtigste kurz zusammen und nenne die Quellen."))),
-         StartCard(icon: .calculator, title: t("Does your idea pay off?", "Rechnet sich deine Idee?"), text: t("Move customers and price and see the profit at once.", "Verschiebe Kundenzahl und Preis und sieh sofort den Gewinn."), button: t("Do the maths", "Idee durchrechnen"),
-                   step: .ask(t("I want to see whether a business idea pays off. Ask me briefly about the idea, the price and the costs, and then give me a calculator with sliders.", "Ich möchte wissen, ob sich eine Geschäftsidee rechnet. Frag mich kurz nach Idee, Preis und Kosten und gib mir dann einen Rechner mit Schiebereglern."))),
-         StartCard(icon: .meal, title: t("A week of quick dinners", "Eine Woche schnelle Abendessen"), text: t("Seven ideas and one shopping list.", "Sieben Ideen und eine Einkaufsliste."), button: t("Plan the week", "Woche planen"),
-                   step: .ask(t("Plan a week of quick dinners with a shopping list. Ask me first what I do not eat.", "Plane mir eine Woche schnelle Abendessen mit Einkaufsliste. Frag mich zuerst, was ich nicht esse."))),
-         StartCard(icon: .write, title: t("A difficult message", "Eine schwierige Nachricht"), text: t("Tell me what it is about, and I write it clearly and kindly.", "Sag mir, worum es geht, und ich schreibe sie klar und freundlich."), button: t("Write it together", "Zusammen schreiben"),
-                   step: .ask(t("Help me write a difficult message. Ask me who it is for and what it is about.", "Hilf mir, eine schwierige Nachricht zu schreiben. Frag mich, an wen sie geht und worum es geht."))),
-         StartCard(icon: .globe, title: t("Compare before you buy", "Vergleichen, bevor du kaufst"), text: t("I look for prices and reviews and tell you what I would take.", "Ich suche Preise und Bewertungen und sage dir, was ich nehmen würde."), button: t("Compare", "Vergleich starten"),
-                   step: .ask(t("I want to buy something and need a comparison with prices and sources. Ask me what it is and what matters to me.", "Ich möchte etwas kaufen und brauche einen Vergleich mit Preisen und Quellen. Frag mich, was es ist und was mir wichtig ist."))),
-         StartCard(icon: .tasks, title: t("Sort out your head", "Kopf freibekommen"), text: t("Tell me everything you have to do, and I put it in order.", "Sag mir alles, was ansteht, und ich bringe es in eine Reihenfolge."), button: t("Sort my day", "Tag sortieren"),
-                   step: .ask(t("Help me sort my day. Ask me what I have to do and give me an order that works.", "Hilf mir, meinen Tag zu sortieren. Frag mich, was ansteht, und gib mir eine Reihenfolge, die funktioniert."))),
-         StartCard(icon: .wand, title: t("What Lukas can do", "Was Lukas alles kann"), text: t("Three things that save you time today.", "Drei Dinge, die dir heute Zeit sparen."), button: t("Show me", "Zeig es mir"),
-                   step: .ask(t("What can you do for me? Name three things that save me time today.", "Was kannst du für mich tun? Nenne mir drei Dinge, die mir heute Zeit sparen.")))]
     }
 
     private static var demoCards: [StartCard] {

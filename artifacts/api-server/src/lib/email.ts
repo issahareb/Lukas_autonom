@@ -50,6 +50,42 @@ async function withImap<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
   }
 }
 
+// Personal has one mailbox per server. Never resolve a mailbox from a
+// request parameter. STATUS neither selects INBOX nor fetches any messages.
+let pendingUnread: Promise<number | null> | undefined;
+export function homeUnread(): Promise<number | null> {
+  if (!moduleEnabled("mail") || !process.env.EMAIL_USER || !process.env.EMAIL_APP_PASSWORD)
+    return Promise.resolve(null);
+  if (!pendingUnread) {
+    pendingUnread = readInboxStatus().catch(() => null).finally(() => { pendingUnread = undefined; });
+  }
+  return pendingUnread;
+}
+
+async function readInboxStatus(): Promise<number | null> {
+  const { user, pass } = requireEmailEnv();
+  const client = new ImapFlow({
+    host: process.env.EMAIL_IMAP_HOST ?? "imap.gmail.com",
+    port: Number(process.env.EMAIL_IMAP_PORT ?? 993),
+    secure: true, auth: { user, pass }, logger: false,
+    connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 8000,
+  });
+  // This optional tile must never take down the API on a socket error.
+  client.on("error", () => {});
+  const deadline = setTimeout(() => client.close(), 12000);
+  try {
+    await client.connect();
+    const status = await client.status("INBOX", { unseen: true });
+    const count = status && status.unseen;
+    return moduleEnabled("mail") && process.env.EMAIL_USER === user &&
+      process.env.EMAIL_APP_PASSWORD === pass && typeof count === "number" &&
+      Number.isSafeInteger(count) && count >= 0 ? count : null;
+  } finally {
+    clearTimeout(deadline);
+    client.close();
+  }
+}
+
 type MailPage={mailboxVersion?:unknown;beforeUid?:unknown;offset?:unknown;messageUid?:unknown};
 
 function mailboxVersion(client:ImapFlow,expected:unknown,continuation:boolean){

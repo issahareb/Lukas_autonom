@@ -49,7 +49,7 @@ export async function connectorFor(name:string,input:Record<string,unknown>) {
 }
 
 // Search all permitted tools. Favorites affect order only.
-export async function mcpFindTool(query: string): Promise<string> {
+export async function mcpFindTool(query: string, names?:readonly string[]): Promise<string> {
   const servers = moduleEnabled("mcp") ? (await activeServers()).filter((s) => s.enabled) : [];
 
 
@@ -58,14 +58,14 @@ export async function mcpFindTool(query: string): Promise<string> {
   const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name) && !profileBlocks(t.function.name));
+  const internal = isolated || names ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name) && !profileBlocks(t.function.name));
   for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
   const internalCount = hits.length;
   const external: { name: string; description: string; schema: string }[] = [];
-  const compact = !isolated && search !== "" && process.env.LUKAS_COMPACT_DISCOVERY !== "0";
+  const compact = !isolated && (search !== "" || !!names) && process.env.LUKAS_COMPACT_DISCOVERY !== "0";
   let total = internal.length;
 
   for (const server of servers) {
@@ -77,7 +77,7 @@ export async function mcpFindTool(query: string): Promise<string> {
       total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
       const name = `${MCP_TOOL_PREFIX}${server.slug}__${tool.name}`;
-      if (!matches(text) && !(compact && name === query.trim())) continue;
+      if(names ? !names.includes(name) : !matches(text) && !(compact && name === query.trim())) continue;
       const schema = JSON.stringify(tool.inputSchema ?? {});
       if (compact) external.push({
         name, description: (tool.description ?? "").slice(0, 400),
@@ -91,6 +91,21 @@ export async function mcpFindTool(query: string): Promise<string> {
     }
   }
 
+  if(names) {
+    // All schemas come from this single filtered snapshot. Never infer a
+    // missing tool, or return an ambiguous ID as a callable match.
+    if(!compact) return "Fehler: Einzelne Namen mit query nachschlagen.";
+    const matches=names.map(tool=>{
+      const found=external.filter(t=>t.name===tool);
+      if(found.length!==1) return {tool,unavailable:true};
+      const entry=found[0]!;
+      if(entry.schema.length>3000) return {tool,refine:"mcp_find_tool"};
+      return {tool,description:entry.description,args:JSON.parse(entry.schema)};
+    });
+    const data=JSON.stringify({via:"mcp_call",matches});
+    if(data.length<=10000) return data;
+    return JSON.stringify({refine:"mcp_find_tool",reason:"Split exactTools into smaller groups",tools:names});
+  }
   // Only rank within the already allowed catalogue. A fully qualified ID
   // disambiguates connectors even when their tools have identical names.
   const exact = external.filter(t => t.name === query.trim());

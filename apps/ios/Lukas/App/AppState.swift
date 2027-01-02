@@ -12,6 +12,7 @@ final class AppState {
     static let shared = AppState()
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
+    let homeWeather = HomeWeather()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -76,6 +77,7 @@ final class AppState {
     private(set) var asksForNews = false
     /// What the hosted Lukas does on his own.
     private(set) var jobs: [LukasCloud.Job] = []
+    private(set) var hasLoadedJobs = false
     /// Jobs with a result that was not opened yet.
     var news: Int { jobs.count { $0.news > 0 } }
     /// How one can sign in there and which plans exist. The last answer is kept, so that the start page is complete at once.
@@ -90,6 +92,17 @@ final class AppState {
     /// The last word after an account was deleted.
     var farewell: String?
     var approvalTap: ApprovalTap?
+    var routineTap: RoutineTap?
+    var readyRoutine: RoutineTap? {
+        guard !isLocked, !isSignedOut, !isConnecting, !isMeeting, !isArriving, newProviders.isEmpty,
+              let routineTap, routineTap.account == account?.id, chat != nil else { return nil }
+        return routineTap
+    }
+
+    func updateRoutines() {
+        guard let cloud, let account, !account.isLoose else { return }
+        SkillReturn.schedule(cloud, account: account.id, force: true)
+    }
     var tab: Tab = .chat { didSet { showsTools = false } }
     /// The page of the own server that is open in the app.
     private(set) var webTool = Tool.studio
@@ -98,6 +111,7 @@ final class AppState {
     /// How far a finger has pulled it in, from 0 to 1. Nothing while no finger does.
     var chatsPull: Double?
     var showsTools = false
+    var showsSuggestions = false
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
@@ -310,9 +324,10 @@ final class AppState {
         isMeeting = isNew && isOnStage
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         if let prior = UserDefaults.standard.string(forKey: SkillReturn.key), prior != candidate.account?.id.uuidString {
-            SkillReturn.cancel(forget: true)
+            SkillReturn.cancel(in: self)
         }
         account = candidate.account
+        updateRoutines()
         if let talk { open(talk) }
         if !isOnStage { chat?.draft = draft }
         if isNew && !isOnStage {
@@ -348,6 +363,7 @@ final class AppState {
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         AnswerReader.shared.stop()
+        if self.service != nil { homeWeather.setVisible(false); homeWeather.setEnabled(false) }
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
@@ -355,6 +371,8 @@ final class AppState {
         workbench = Workbench()
         self.address = address
         self.cloud = cloud
+        jobs = []
+        hasLoadedJobs = false
         account = nil
         brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
@@ -371,6 +389,7 @@ final class AppState {
         signIn = nil
         tab = .chat
         showsChats = false
+        showsSuggestions = false
         chatsPull = nil
     }
 
@@ -392,9 +411,11 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        homeWeather.setVisible(false)
+        homeWeather.setEnabled(false)
         matchedMessage = nil
         AnswerReader.shared.stop()
-        SkillReturn.cancel(forget: true)
+        SkillReturn.cancel(in: self)
         chat?.close()
         diagnostics.enable(false)
         reviewCadence.resetSession()
@@ -411,7 +432,7 @@ final class AppState {
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         approvalTap = nil
-        service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
+        service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []; hasLoadedJobs = false
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
@@ -453,7 +474,7 @@ final class AppState {
         }
         catch LukasError.unauthorized {
             guard self.cloud === cloud else { return false }
-            SkillReturn.cancel(forget: true)
+            SkillReturn.cancel(in: self)
             AnswerReader.shared.stop()
             isSignedOut = true
         }
@@ -503,9 +524,14 @@ final class AppState {
     func agreeToNewProviders() async throws {
         let current = providers
         if let cloud {
-            try await cloud.allowAI(current)
-            guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
-            await readAccount()
+            // Same policy as first connection. Private builds may have only local consent.
+            guard let account, !Self.isStoreBuild || account.aiAllowed != nil else { throw LukasError.notLukas }
+            if account.aiAllowed != nil {
+                try await cloud.allowAI(current)
+                guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+                await readAccount()
+                guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+            }
         }
         agree(to: current)
     }
@@ -529,7 +555,8 @@ final class AppState {
     func loadJobs() async throws {
         guard let cloud else { return }
         let current = try await cloud.jobs()
-        withAnimation(.smooth) { jobs = current }
+        guard self.cloud === cloud else { return }
+        withAnimation(.smooth) { jobs = current; hasLoadedJobs = true }
     }
     func delete(_ job: LukasCloud.Job) async throws {
         try await cloud?.delete(job: job.id)
@@ -649,6 +676,7 @@ final class AppState {
     func lockIfNeeded() {
         guard locksWithFaceID, service != nil else { return }
         AnswerReader.shared.stop()
+        showsSuggestions = false
         isLocked = true
         asksToUnlock = true
     }

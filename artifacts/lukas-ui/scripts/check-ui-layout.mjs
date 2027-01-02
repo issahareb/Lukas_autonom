@@ -106,6 +106,7 @@ try {
       else if (path === "/api/lukas/sms") body = { bereit: false, sms: [] };
       else if (path === "/api/lukas/notstopp") body = { aktiv: false, grund: "", geaendertAt: null, startsperre: null };
       else if (path === "/api/lukas/aktionen") body = [];
+      else if (method === "GET" && /^\/api\/lukas\/aktionen\/chat\/[123]$/.test(path)) body = [];
       else if (path === "/api/lukas/google" && method === "GET") body = { open: true, research: true };
       else if (path === "/api/lukas/google") { researched.push(route.request().postDataJSON()); body = { text: "Der Beispielpark öffnet täglich um neun Uhr.", sources: [{ title: "beispielpark.example", url: "https://beispielpark.example/zeiten" }], searched: true, suggestions: '<script>parent.document.title="fremd"</script><a href="https://www.google.com/search?q=park">Park Öffnungszeiten</a>' }; }
       else if (path === "/api/lukas/wartet") body = { freigaben: [], meldungen: [], gesamt: { freigaben: 0, meldungen: 0 } };

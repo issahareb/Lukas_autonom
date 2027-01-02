@@ -8,6 +8,9 @@ struct WorkbenchView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Bindable var book: Workbench
+    var fromTools = false
+    @State private var machineState: String?
+    @State private var stateRequest = UUID()
     @State private var section = 0
     @State private var filename = ""
     @State private var naming = false
@@ -22,6 +25,8 @@ struct WorkbenchView: View {
     @State private var console = ""
     @State private var request: Job?
     @State private var running: Task<Void, Never>?
+    @State private var phase: LukasCloud.ComputerPhase?
+    @State private var started = Date()
     @FocusState private var typing: Bool
 
     private struct Job: Identifiable {
@@ -40,6 +45,13 @@ struct WorkbenchView: View {
     }
 
     private var status: String {
+        if running != nil {
+            switch phase {
+            case .preparing: return t("Preparing your computer…", "Dein Rechner wird vorbereitet …")
+            case .running: return t("Running your request…", "Dein Auftrag läuft …")
+            case nil: return t("Waiting for confirmation…", "Warte auf Bestätigung …")
+            }
+        }
         if !app.isHosted { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
         if checking { return t("Checking cloud access…", "Cloud-Zugang wird geprüft …") }
         guard let account = app.account, verifiedAccount == account.id else {
@@ -48,9 +60,22 @@ struct WorkbenchView: View {
         if account.guest != nil { return t("Guest · Local editor", "Gast · Lokaler Editor") }
         if account.isFree { return t("Free · Local editor", "Free · Lokaler Editor") }
         if !ready { return t("Cloud IDE unavailable", "Cloud-IDE nicht verfügbar") }
-        return app.account?.computer?.running == true
-            ? t("Your Linux computer is running", "Dein Linux-Rechner läuft")
-            : t("Linux starts on demand", "Linux startet bei Bedarf")
+        switch machineState {
+        case "running": return t("Your Linux computer is running", "Dein Linux-Rechner läuft")
+        case "sleeping", "stopped": return t("Linux is paused", "Dein Linux-Rechner pausiert")
+        case "not_created": return t("Linux starts on first use", "Linux startet bei der ersten Nutzung")
+        case nil: return t("Checking computer status…", "Rechnerstatus wird geladen …")
+        default: return t("Linux status unknown", "Linux-Status unbekannt")
+        }
+    }
+
+    private func readStatus() async {
+        guard ready, let user = verifiedAccount, let cloud = app.cloud else { return }
+        let ticket = UUID()
+        stateRequest = ticket
+        let state = try? await cloud.computerStatus()
+        guard !Task.isCancelled, stateRequest == ticket, cloud === app.cloud, user == app.account?.id, user == verifiedAccount else { return }
+        machineState = state ?? "unknown"
     }
 
     var body: some View {
@@ -58,9 +83,22 @@ struct WorkbenchView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label(status, systemImage: ready ? "desktopcomputer" : "iphone").font(.footnote)
+                        .accessibilityIdentifier("workspace-status")
+                    if ready && running == nil {
+                        Button { attempt += 1 } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel(t("Refresh computer status", "Rechnerstatus aktualisieren"))
+                    }
                     Spacer()
-                    if running != nil { ProgressView() }
+                    if running != nil {
+                        ProgressView()
+                        Text(started, style: .timer).monospacedDigit().font(.caption).fixedSize()
+                    }
                     files
+                }
+                if running != nil && phase == .preparing {
+                    Text(t("The first start can take up to four minutes. You can stop it below.",
+                           "Der erste Start kann bis zu vier Minuten dauern. Du kannst ihn unten stoppen."))
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Picker(t("View", "Ansicht"), selection: $section) {
                     Text("Editor").tag(0)
@@ -106,11 +144,12 @@ struct WorkbenchView: View {
             }
         }
         .task(id: attempt) {
-            if attempt == 0 { typing = true }
+            if attempt == 0 && !fromTools { typing = true }
             guard app.isHosted else { checking = false; return }
             let current = app.cloud
             checking = true
             verifiedAccount = nil
+            machineState = nil
             do {
                 try await app.loadOffer(refresh: true)
                 let updated = await app.refreshAccount()
@@ -118,6 +157,7 @@ struct WorkbenchView: View {
                 if updated { verifiedAccount = app.account?.id }
             } catch { if Task.isCancelled { return } }
             checking = false
+            await readStatus()
         }
         .onChange(of: app.workbench !== book || app.isLocked || app.isSignedOut) { _, leave in if leave { dismiss() } }
         .onDisappear { running?.cancel() }
@@ -218,9 +258,11 @@ struct WorkbenchView: View {
             if running != nil {
                 Button(t("Stop", "Stopp"), role: .destructive) { running?.cancel() }
             } else if ready, let user = app.account {
-                Button(t("Linux files", "Linux-Dateien")) {
-                    request = Job(kind: "files", source: "", name: "ls -la", account: user.id)
-                }
+                Button(machineState == "not_created" || machineState == "stopped" || machineState == "sleeping"
+                       ? t("Start Linux and show files", "Linux starten und Dateien anzeigen")
+                       : t("Linux files", "Linux-Dateien")) {
+                    request = Job(kind: "files", source: "", name: t("Linux files", "Linux-Dateien"), account: user.id)
+                }.accessibilityIdentifier("workspace-linux-files")
                 Spacer()
                 if let kind = book.current.language {
                     Button(t("Run", "Ausführen")) {
@@ -239,8 +281,19 @@ struct WorkbenchView: View {
         typing = false
         problem = ""
         console = job.name + "\n"
+        started = Date()
+        phase = nil
         running = Task {
-            defer { running = nil }
+            let progress = Task {
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+                    guard app.cloud === cloud, app.account?.id == job.account else { return }
+                    let current = try? await cloud.computerPhase(job.id)
+                    guard !Task.isCancelled, app.cloud === cloud, app.account?.id == job.account else { return }
+                    phase = current
+                }
+            }
+            defer { progress.cancel(); phase = nil; running = nil }
             do {
                 let file = job.kind == "read" || job.kind == "save"
                 let result = try await cloud.run(kind: job.kind, source: job.source, requestID: job.id, filename: file ? job.name : nil)
@@ -249,8 +302,11 @@ struct WorkbenchView: View {
                 if job.kind == "read", result.code == 0, !result.truncated, !result.timedOut {
                     let local = book.files.contains(where: { $0.name.lowercased() == job.name.lowercased() }) ? "Linux-" + job.name : job.name
                     add(local, result.output)
+                } else if job.kind == "read" {
+                    console += t("Couldn’t open this file. Check its name, size and text encoding.",
+                                 "Datei konnte nicht geöffnet werden. Prüfe Namen, Größe und Textkodierung.")
                 } else if file {
-                    console += result.code == 0 ? t("Saved", "Gesichert") : t("Check the name. Existing files are never overwritten.", "Prüfe den Namen. Vorhandene Dateien bleiben erhalten.")
+                    console += result.code == 0 && !result.timedOut ? t("Saved", "Gesichert") : t("Check the name. Existing files are never overwritten.", "Prüfe den Namen. Vorhandene Dateien bleiben erhalten.")
                 } else {
                     console += result.output
                 }
@@ -260,9 +316,48 @@ struct WorkbenchView: View {
                 else if let code = result.code { console += "\nExit \(code)" }
                 else { console += t("\nExit status unknown", "\nEndstatus unbekannt") }
                 await app.readAccount()
+                await readStatus()
             } catch {
-                console += t("Execution unconfirmed. Check your files before retrying.", "Ausführung unbestätigt. Prüfe vor einem neuen Versuch deine Dateien.")
+                guard app.account?.id == job.account, app.cloud === cloud, app.workbench === book else { return }
+                if let issue = error as? LukasCloud.ComputerProblem {
+                    console += describe(issue)
+                } else if Task.isCancelled {
+                    console += t("Stopped waiting. Check your files before retrying.",
+                                 "Warten beendet. Prüfe deine Dateien vor einem neuen Versuch.")
+                } else {
+                    console += describe(.unknown)
+                }
             }
+        }
+    }
+
+    private func describe(_ issue: LukasCloud.ComputerProblem) -> String {
+        switch issue {
+        case .filename:
+            t("Enter a file name such as main.py without folders.", "Gib einen Dateinamen wie main.py ohne Ordner ein.")
+        case .fields, .requestID, .operation:
+            t("The request format is invalid. No command ran.", "Die Anfrage hat ein ungültiges Format. Es wurde nichts ausgeführt.")
+        case .source:
+            t("Check the text or enter a program.", "Prüfe den Text oder gib ein Programm ein.")
+        case .size:
+            t("The file exceeds 64 KB.", "Die Datei ist größer als 64 KB.")
+        case .busy:
+            t("Wait for the current task to finish.", "Warte, bis der laufende Auftrag fertig ist.")
+        case .duplicate:
+            t("Already submitted. Check the result first.", "Schon abgeschickt. Prüfe zuerst das Ergebnis.")
+        case .unavailable, .access:
+            t("Computer unavailable. Check your plan and emergency stop.", "Rechner nicht verfügbar. Prüfe deinen Tarif und den Notstopp.")
+        case .monthly:
+            t("Your remaining plan credit is too low for this operation.", "Dein verbleibendes Tarifkontingent reicht für diesen Auftrag nicht aus.")
+        case .shared:
+            t("The service’s shared budget is currently full. Try again later.",
+              "Das gemeinsame Betriebsbudget ist ausgeschöpft. Versuche es später erneut.")
+        case .frequency:
+            t("Too many requests. Wait a minute.", "Zu viele Anfragen. Warte eine Minute.")
+        case .startup:
+            t("The computer didn’t start in time. No command ran.", "Der Rechner war nicht rechtzeitig bereit. Es wurde nichts ausgeführt.")
+        case .unknown:
+            t("Execution unconfirmed. Check your files before retrying.", "Ausführung unbestätigt. Prüfe vor einem neuen Versuch deine Dateien.")
         }
     }
 

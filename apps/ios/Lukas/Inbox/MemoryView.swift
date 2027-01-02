@@ -61,11 +61,24 @@ struct MemoryView: View {
             .navigationTitle(part == .jobs ? t("Jobs", "Aufträge") : t("Memory", "Gedächtnis"))
             .safeAreaInset(edge: .top, spacing: 0) {
                 if part == .facts {
-                    Picker(t("Storage area", "Ablagebereich"), selection: $space) {
-                        ForEach(spaces, id: \.self) { key in Text(title(key)).tag(key) }
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(spaces, id: \.self) { key in
+                                    Button { space = key; reader.scrollTo(key, anchor: .center) } label: {
+                                        Text(title(key)).font(.subheadline.weight(.medium))
+                                            .foregroundStyle(space == key ? Color.onAction : .ink)
+                                            .padding(.horizontal, 16).frame(minHeight: 44)
+                                            .background(space == key ? Color.action : .sunken, in: .capsule)
+                                    }
+                                    .buttonStyle(.plain).id(key)
+                                    .accessibilityAddTraits(space == key ? .isSelected : [])
+                                }
+                            }.padding(.horizontal, 16)
+                        }
                     }
-                    .pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).background(Color.paper)
+                    .padding(.vertical, 8).background(Color.paper)
+                    .accessibilityElement(children: .contain).accessibilityLabel(t("Storage area", "Ablagebereich"))
                     .onChange(of: space) { _, _ in
                         generation += 1
                         facts = []; olderThan = nil; problem = nil; isLoaded = false
@@ -89,7 +102,7 @@ struct MemoryView: View {
     private func row(_ fact: LukasCloud.Fact) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(fact.text).font(.subheadline.weight(.medium)).textSelection(.enabled)
+                Text(fact.text).font(.body).textSelection(.enabled)
                 if space == "all", let area = fact.contextSpace { Text(title(area)).font(.caption) }
                 ForEach(fact.goalRefs ?? [], id: \.self) { id in
                     Text(t("Goal #\(id)", "Ziel #\(id)")).font(.caption).foregroundStyle(.glowText)
@@ -101,13 +114,14 @@ struct MemoryView: View {
                 .buttonStyle(.plain).foregroundStyle(.muted).padding(.vertical, -8).padding(.trailing, -8)
                 .accessibilityLabel(t("Forget: \(fact.text)", "Vergessen: \(fact.text)"))
         }
-        .padding(18).cardSurface()
+        .padding(.horizontal, 4).padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private var empty: some View {
         VStack(spacing: 16) {
             Portrait(expression: .curious, size: 124)
-            Text(part == .jobs ? t("What shall I do on my own?", "Was soll ich von allein erledigen?") : t("Tell me about you", "Erzähl mir von dir")).font(.title2.weight(.heavy)).multilineTextAlignment(.center)
+            Text(part == .jobs ? t("What shall I do on my own?", "Was soll ich von allein erledigen?") : t("Tell me about you", "Erzähl mir von dir")).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
             Text(part == .facts ? t("Say in the chat what I should remember, for example your name or how you like your answers. It then appears here, and you can delete it.",
                                     "Sag mir im Chat, was ich mir merken soll, zum Beispiel deinen Namen oder wie du Antworten magst. Dann steht es hier, und du kannst es löschen.")
                  : app.account?.isFree == false ? t("Tell me in the chat what and when. I do it at that time, and the results wait here.", "Sag mir im Chat, was und wann. Ich erledige es dann, und die Ergebnisse warten hier.")

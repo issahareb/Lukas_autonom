@@ -8,6 +8,9 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
 ### Added
 
+- **Lukas picks the best search for each question.** News, places, prices, videos or anything else: Brave, OpenAI, Claude,
+  DuckDuckGo or his own browser, whichever suits it best right now, by experience, speed and price. For important
+  questions he asks two at the same time and compares them. Hits fit the country and the language of the person.
 - **A new way around the app and the dashboard on the phone.** Home on the left (a second tap leads to the start
   page), goals in the middle, all tools on the right: studio, notifications, agents, editor and more. The side bar
   holds the chats, the search and the settings. A chat in which Lukas works pulses, an unread answer has a dot.

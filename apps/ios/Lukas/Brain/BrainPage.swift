@@ -18,15 +18,18 @@ struct BrainPage: View {
     @State private var listHeight = BrainList.low
     /// The list went down by itself because fingers came closer. Then it comes back by itself too.
     @State private var steppedAside = false
+    @State private var raised = false
     @State private var cardHeight: CGFloat = 0
 
     private var space: BrainSpace? { app.brain.space }
-    private var showsList: Bool { isInside && !isLeaving && chosen == nil && space?.nodes.contains { !$0.isSelf } == true }
+    private var showsList: Bool { isInside && !isLeaving && chosen == nil && (space?.thoughtCount ?? 0) > 0 }
 
     var body: some View {
         ZStack {
             if isReady {
-                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen != nil ? cardHeight : showsList && listHeight != BrainList.tucked ? 96 : 0, isLeaving: isLeaving) {
+                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen != nil ? cardHeight : showsList && listHeight != BrainList.tucked ? 96 : 0,
+                            reading: showsList && raised, obscured: showsList && listHeight == .large,
+                            isLeaving: isLeaving) {
                     app.brain.hidesHead = true
                 } arrived: { withAnimation(.smooth(duration: 0.5)) { isInside = true }; if kit == nil { listHeight = .large } } left: {
                     app.brain.hidesHead = false
@@ -53,7 +56,12 @@ struct BrainPage: View {
         }
         // It steps aside for the card of one thought and is back when that is closed.
         .sheet(isPresented: .constant(showsList)) {
-            if let space { BrainList(space: space, area: $area, height: $listHeight, searches: $searches) { choose($0) } }
+            if let space {
+                BrainList(space: space, area: $area, height: $listHeight, searches: $searches) { choose($0) }
+                    // Cross the threshold once per drag, never publish continuous height to the canvas.
+                    .onGeometryChange(for: Bool.self) { $0.size.height > 136 } action: { raised = $0 }
+                    .onDisappear { raised = false }
+            }
         }
         // Pulled up by hand, it belongs to the hand again.
         .onChange(of: listHeight) { _, height in if height != BrainList.tucked { steppedAside = false } }
@@ -90,7 +98,7 @@ struct BrainPage: View {
         if app.brain.failed {
             ProblemNote(text: t("Lukas' brain could not be loaded.", "Lukas’ Gehirn ließ sich nicht laden."), action: (t("Try again", "Nochmal"), { Task { await app.brain.load(app) } }))
         } else if let space {
-            if space.nodes.allSatisfy(\.isSelf) {
+            if space.thoughtCount == 0 {
                 Text(t("Still empty. With every conversation something is added here.", "Noch leer. Mit jedem Gespräch kommt hier etwas dazu.")).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center).padding(.bottom, 24)
             } else if let chosen, space.nodes.indices.contains(chosen) {
                 card(space, chosen).id(chosen).transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
@@ -148,7 +156,7 @@ struct BrainPage: View {
 
     private var summary: String {
         guard let space else { return t("Lukas' brain is loading", "Lukas’ Gehirn wird geladen") }
-        let cells = space.nodes.count { !$0.isSelf }.formatted(.number.locale(AppLanguage.locale)), links = space.links.count.formatted(.number.locale(AppLanguage.locale))
+        let cells = space.thoughtCount.formatted(.number.locale(AppLanguage.locale)), links = space.links.count.formatted(.number.locale(AppLanguage.locale))
         return t("\(cells) thoughts, \(links) connections", "\(cells) Gedanken, \(links) Verbindungen")
     }
 
@@ -174,8 +182,8 @@ struct BrainList: View {
     @Binding var searches: Bool
     let choose: (Int) -> Void
     @State private var search = ""
-    @State private var groups: [BrainGroup] = []
-    @State private var isSorted = false
+    @State private var results: [BrainGroup]?
+    private var groups: [BrainGroup] { results ?? space.listGroups }
     @FocusState private var isTyping: Bool
 
     /// Only the handle, the search, and all of it.
@@ -195,7 +203,7 @@ struct BrainList: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.immediately)
-            .overlay { if isSorted && groups.isEmpty { ContentUnavailableView.search(text: search) } }
+            .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
         }
         .foregroundStyle(.ink)
         .opacity(height == Self.tucked ? 0 : 1).accessibilityHidden(height == Self.tucked)
@@ -205,21 +213,20 @@ struct BrainList: View {
                     .buttonStyle(.plain).accessibilityLabel(t("Show what Lukas knows", "Zeigen, was Lukas weiß")).accessibilityIdentifier("brain-list-up")
             }
         }
-        .animation(.smooth(duration: 0.25), value: height)
         .task(id: Question(search: search, area: area)) {
-            // A few letters in a row are one question.
-            if isSorted && !search.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
-            guard !Task.isCancelled else { return }
             let space = space, area = area, search = search
-            let found = await Task.detached(priority: .userInitiated) { space.groups(in: area, matching: search) }.value
+            if area == nil && search.isEmpty { results = nil; return }
+            if !search.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
             guard !Task.isCancelled else { return }
-            groups = found
-            isSorted = true
+            let work = Task.detached(priority: .userInitiated) { space.groups(in: area, matching: search) }
+            let found = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            results = found
         }
         .onChange(of: isTyping) { _, typing in if typing { height = .large } }
         .onChange(of: searches, initial: true) { _, wanted in if wanted { searches = false; height = .large; isTyping = true } }
         .presentationDetents([Self.tucked, Self.low, .medium, .large], selection: $height)
-        .presentationBackgroundInteraction(.enabled(upThrough: .medium)).presentationContentInteraction(.resizes)
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium)).presentationContentInteraction(height == .medium || height == .large ? .scrolls : .resizes)
         .presentationDragIndicator(.visible).presentationCornerRadius(28).presentationBackground(Self.ground)
         .interactiveDismissDisabled().preferredColorScheme(.dark)
     }
@@ -241,7 +248,7 @@ struct BrainList: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Brain.Area.allCases, id: \.self) { one in
-                    let count = space.nodes.count { $0.area == one && !$0.isSelf && !$0.isHub }
+                    let count = space.areaCounts[one, default: 0]
                     if count > 0 {
                         Button { withAnimation(.smooth(duration: 0.3)) { area = area == one ? nil : one } } label: {
                             HStack(spacing: 7) {

@@ -79,15 +79,28 @@ export async function buildSystemPrompt(
       "", "", "", "", "", "", "", "", "", "",
     ));
   }
+  const task = [userQuery, opts.routingTask].filter(Boolean).join(" ");
+  const prompt = chooseLukasPrompt(task);
+  // Keep the full credit, identity, safety and approval sections. Skip pending
+  // code proposal text only on clearly unrelated, self-contained tasks.
+  const proposalRelevant = !prompt.module.some(m => ["telefon","sms","email","video"].includes(m)) ||
+    prompt.module.some(m => ["code","diagnose","team","autonomie"].includes(m)) ||
+    /vorschl|proposal|revision|freigab|approval|änderung|patch|pull.request|\bpr\b|\b(das|dazu|diese[snmr]?|weiter|it|that|continue)\b|#\d/i.test(task);
   const shortVersion = opts.ohneZieleUndTagebuch === true;
   const needsGoals = !shortVersion && /ziel|plan|woche|priorit|fortschritt|aufgab/i.test(userQuery ?? "");
   const needsDiary = !shortVersion && /tagebuch|rückblick|recap|gestern|letzte.*woche/i.test(userQuery ?? "");
   // Only task-relevant memories enter the prompt. No second broad memory feed.
   // It asks for an embedding, the slowest step here, so it starts first and runs beside the rest.
-  const recall = userQuery
+  // Keep the original question together with the tail of long instructions
+  // so semantic retrieval sees corrections and project references at the end.
+  const full = opts.routingTask?.trim();
+  const recallQuery = userQuery && full && full.startsWith(userQuery) && full.length > userQuery.length
+    ? userQuery + "\n" + full.slice(Math.max(userQuery.length, full.length - 800))
+    : userQuery;
+  const recall = recallQuery
     ? import("./memory-retrieval")
         .then(({ memoryContextWithout }) =>
-          memoryContextWithout(userQuery, 6, new Set(), async () => {
+          memoryContextWithout(recallQuery, 6, new Set(), async () => {
             const { markExternalContent } = await import("./source-exposure");
             await markExternalContent(opts.conversationId, "external_memory_recall", opts.progressKey);
           }),
@@ -118,7 +131,7 @@ export async function buildSystemPrompt(
     needsDiary ? db.select().from(diaryTable).orderBy(desc(diaryTable.createdAt)).limit(1) : Promise.resolve([]),
     getEmotionalContext(),
     getCharacterContext(),
-    getProposalContext().catch(() => ""),
+    proposalRelevant ? getProposalContext().catch(() => "") : Promise.resolve(""),
     /*
      * What he knows from his own experiments. What's different from everything else here: Memories,
      * goals, and diary are things that someone told him or wrote down himself. This is counted —
@@ -162,7 +175,7 @@ export async function buildSystemPrompt(
    */
   // The core remains stable for prompt caching, special instructions deliberately follow only AFTER
   // the separating mark.
-  const prompt = chooseLukasPrompt([userQuery ?? "", opts.routingTask ?? ""].join(" "));
+
   logger.info({ module: prompt.module, kernZeichen: prompt.stabil.length,
     spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule selected");
   // Operator and author are in the stable part: they rarely change.

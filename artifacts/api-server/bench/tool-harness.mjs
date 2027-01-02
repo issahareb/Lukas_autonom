@@ -66,6 +66,8 @@ export async function toolHarness({baselineRef,live=false}={}) {
     const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
     import {moduleEnabled,toolEnabled} from '../src/lib/modules';
+    import {nimbleEnabled} from '@workspace/lukas-core/research/nimble-config';
+    import {SEARCH_PURPOSES} from '../src/lib/search-choice';
     import {profileBlocks} from '../src/lib/sensitive-profile';
     import {ordneMcpWerkzeuge} from '../src/lib/mcp-selection';
     const chooseTools=waehleWerkzeuge, stableToolSet=stabilerWerkzeugsatz, policyHint=policyHinweis;

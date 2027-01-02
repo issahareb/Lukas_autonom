@@ -41,12 +41,15 @@ operators.push(
   ["pending",subscriptions,["portfolio","sum(pending_delta)","sum(pending_delta)*0"]],
   ["fx",subscriptions,["portfolio","least(p.rate,$3::numeric,p.actual_rate)","least(p.rate,$3::numeric)"]],
   ["last-cent",competition,["plans","micros>maximum","micros>=maximum"]],
-  ["closing",competition,["plans","item.closing ? Infinity : room, left.paidRoom ?? 0","item.closing ? Infinity : room, item.closing ? Infinity : left.paidRoom ?? 0"]],
+  ["closing",competition,["plans","item.closing ? Infinity : room, fundingRoom","item.closing ? Infinity : room, item.closing ? Infinity : fundingRoom"]],
   ["minimum",competition,["plans","micros<(item.least ?? 0)","micros<=(item.least ?? 0)"]],
   ["conflict",settlements,["settlement","receipt.digest===digest","true"]],
   ["service-time",settlements,["settlement","item.estimated,h.service_time,id,index","item.estimated,new Date(),id,index"]],
-  ["idle",machine,["pool-meter","IDLE = 3 * 60","IDLE = 1 * 60"]],
-  ["stale",machine,["pool-meter","meterDelta(before,sample)","meterDelta({up:0,cpu:0},sample)"]],
+  ["idle",machine,["computer-budget","IDLE = 3 * 60","IDLE = 1 * 60"]],
+  ["stale",machine,["pool-meter","boundedReading(before,sample)","meterDelta({up:0,cpu:0},sample)"]],
+  ["guest-clock",machine,["pool-meter","Math.max(0,before.elapsed)+0.05","Infinity"]],
+  ["cpu-bound",machine,["pool-meter","computerResources.cpu*(seconds+0.02)","Infinity"]],
+  ["memory-bound",machine,["pool-meter","Math.min(sample.gb, computerResources.memoryGB)","sample.gb"]],
 );
 operators.push(
   ["unequal-share",policyCases,["pool-policy","free+alreadyShared","free"]],

@@ -23,12 +23,18 @@ public final class ChatModel {
     public private(set) var messages: [Message] = []
     public private(set) var attachments: [ChatFile] = []
     public private(set) var approvals: [Approval] = []
+    public private(set) var actionReviews: [ActionReview] = []
+    public private(set) var reviewingAction: Int?
+    public private(set) var lastReviewed: Int?
+    public private(set) var recoveredCard: FrontierCard?
+    @ObservationIgnored private var settledReviews: Set<Int> = []
     public private(set) var turn: ChatTurn?
     /// The line is gone, Lukas keeps working. The app asks until the answer is there.
     public private(set) var isCatchingUp = false
     public private(set) var isLoading = false
     public private(set) var isUploading = false
     public private(set) var ratings: [Int: Bool] = [:]
+    @ObservationIgnored private var failedSavedID: Int?
     public var problem: Problem?
     public var draft = ""
     public private(set) var pending: [ChatFile] = []
@@ -62,6 +68,7 @@ public final class ChatModel {
     @ObservationIgnored private var corrections: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
+    public private(set) var replySuggestion: ReplySuggestion?
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -196,12 +203,19 @@ public final class ChatModel {
             let detail = try await service.conversation(id)
             guard conversationId == id, turn == nil else { return }
             take(detail)
+            // A successful GET acknowledges storage, not a successful answer.
+            if let failedSavedID, case .failed = problem, messages.last?.role == .user,
+               messages.last?.id == failedSavedID {
+                await loadSides(id)
+                return
+            }
+            failedSavedID = nil
             problem = nil
             await loadSides(id)
             if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
         } catch {
             if case .server(status: 404, message: _) = Self.reason(error) {
-                title = ""; messages = []; attachments = []; pending = []; approvals = []; waiting = []
+                title = ""; messages = []; attachments = []; pending = []; approvals = []; actionReviews = []; waiting = []
             }
             if messages.isEmpty { problem = .couldNotLoad(Self.reason(error)) }
         }
@@ -230,12 +244,13 @@ public final class ChatModel {
         }
     }
 
-    private typealias Sides = (files: [ChatFile]?, requests: [Approval]?)
+    private typealias Sides = (files: [ChatFile]?, requests: [Approval]?, reviews: [ActionReview]?)
 
     private func sides(_ id: Int) async -> Sides {
         async let files = try? service.attachments(conversation: id)
         async let requests = try? service.approvals(conversation: id)
-        return await (files, requests)
+        async let reviews = try? service.actionReviews(in: id)
+        return await (files, requests, reviews)
     }
 
     private func take(_ sides: Sides) {
@@ -245,6 +260,7 @@ public final class ChatModel {
             pending = files.filter { known.contains($0.id) && $0.messageId == nil }
         }
         if let requests = sides.requests { approvals = requests }
+        if let reviews = sides.reviews { takeReviews(reviews) }
     }
 
     private func loadSides(_ id: Int) async { take(await sides(id)) }
@@ -272,8 +288,11 @@ public final class ChatModel {
     }
 
     private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
+        lastReviewed = nil
+        recoveredCard = nil
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
+        failedSavedID = nil
         problem = nil
         stopRequested = false
         onFlow?(.started)
@@ -282,6 +301,7 @@ public final class ChatModel {
         live = start
         turn = start
         let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
+        replySuggestion = nil
         turnKey = message.turn
         work = Task { [weak self] in
             await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
@@ -315,6 +335,7 @@ public final class ChatModel {
         if let failure = result.failure {
             onFlow?(.failed)
             finishTurn()
+            failedSavedID = result.savedMessageId
             problem = .failed(failure)
             if !result.isSaved { giveBack() } else { await load() }
         } else if result.isDone {
@@ -398,6 +419,7 @@ public final class ChatModel {
 
     private func finishTurn() {
         if let live, let model = live.model { lastUsed = (model, live.depth, live.ownServer) }
+        recoveredCard = nil
         live = nil
         turn = nil
         turnKey = nil
@@ -413,11 +435,15 @@ public final class ChatModel {
             let sides = await sides(id)
             await writing.finish()
             guard conversationId == id, key == turnKey else { return }
+            let preview = live?.replyPreview
             finishTurn()
             take(detail)
             take(sides)
             if let saved, let last = messages.last, last.role == .assistant, last.id > saved,
                !last.content.isEmpty, !stopRequested {
+                if let preview, preview.matches(last), preview.conversationID == id {
+                    replySuggestion = preview
+                }
                 onFlow?(.answerSaved)
                 confirmedAnswers += 1
             }
@@ -475,7 +501,10 @@ public final class ChatModel {
                 guard !Task.isCancelled, self.conversationId == id else { return }
                 if let detail {
                     let answered = detail.messages.contains { $0.role == .assistant && $0.id > saved }
-                    if detail.laeuft != true {
+                    let pending = try? await self.service.frontierCard(in: id)
+                    guard !Task.isCancelled, self.conversationId == id else { return }
+                    self.recoveredCard = pending.flatMap { $0.isOpen && $0.bis > Date() ? $0 : nil }
+                    if detail.laeuft != true && self.recoveredCard == nil {
                         quiet += 1
                         if answered || quiet >= 3 {
                             self.take(detail)
@@ -502,6 +531,30 @@ public final class ChatModel {
 
     private func refreshApprovals(_ id: Int) async {
         if let rows = try? await service.approvals(conversation: id), conversationId == id { approvals = rows }
+    }
+
+    private func takeReviews(_ rows: [ActionReview]) {
+        actionReviews = rows.filter { $0.conversation == conversationId && !settledReviews.contains($0.id) }
+    }
+
+    // Recording a result never calls decide(), queues a grant or sends a message.
+    public func review(_ action: ActionReview, as outcome: ReviewOutcome) async {
+        guard !isBusy, reviewingAction == nil, conversationId == action.conversation,
+              actionReviews.contains(action) else { return }
+        reviewingAction = action.id
+        defer { reviewingAction = nil }
+        do {
+            try await service.review(action, as: outcome)
+            guard conversationId == action.conversation else { return }
+            settledReviews.insert(action.id)
+            lastReviewed = action.id
+            actionReviews.removeAll { $0.id == action.id }
+            if problem == .decisionFailed { problem = nil }
+        } catch {
+            guard conversationId == action.conversation else { return }
+            problem = .decisionFailed
+            if let rows = try? await service.actionReviews(in: action.conversation) { takeReviews(rows) }
+        }
     }
 
     public func decide(_ approval: Approval, _ decision: ApprovalDecision) async {
@@ -541,12 +594,14 @@ public final class ChatModel {
         guard let id = conversationId else { return }
         do {
             let updated = try await service.decideFrontier(card, in: id, allow: allow, model: model, language: language)
-            live?.update(frontier: updated)
+            if recoveredCard?.id == card.id { recoveredCard = nil }
+            if live?.frontier?.id == card.id { live?.update(frontier: updated) }
             paint()
         } catch {
             // The turn went on without an answer.
             let current = try? await service.frontierCard(in: id)
-            live?.update(frontier: current ?? nil)
+            if recoveredCard?.id == card.id { recoveredCard = current }
+            if live?.frontier?.id == card.id { live?.update(frontier: current ?? nil) }
             paint()
         }
     }

@@ -72,10 +72,13 @@ try {
     finally { process.env.LUKAS_API_TOKEN = ownerToken; }
   });
   await check("Private tool-enabled session cannot be overridden by request fields", async () => {
-    const response = await request(createPath, { sdp: offer, instructions: "attacker prompt", allowTools: false });
+    const response = await request(createPath, { sdp: offer, instructions: "attacker prompt", allowTools: false, connectionSignal: "client override" });
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
     assert.deepEqual(await response.json(), session);
-    assert.deepEqual(state.createCalls.at(-1), { sdp: offer, instructions: privatePrompt, visibility: "private", allowTools: true });
+    const call = state.createCalls.at(-1);
+    assert.ok(call.connectionSignal instanceof AbortSignal);
+    assert.equal(call.connectionSignal.aborted, false);
+    assert.deepEqual(call, { sdp: offer, instructions: privatePrompt, visibility: "private", allowTools: true, connectionSignal: call.connectionSignal });
   });
   await check("Invalid and oversized SDP never reach the provider", async () => {
     const before = state.createCalls.length;

@@ -5,7 +5,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { loadEmergencyStop, setEmergencyStop } from "../lib/emergency-stop";
 import { startupLockReason } from "../lib/emergency-stop-state";
-import { listActions, reviewOutcome } from "../lib/action-ledger";
+import { chatReviews, listActions, reviewOutcome } from "../lib/action-ledger";
 import { logger } from "../lib/logger";
 import { checkOutcome } from "../lib/order-resolution";
 import { orderChannel } from "../lib/mcp";
@@ -35,6 +35,31 @@ router.post("/lukas/notstopp", async (req, res) => {
     logger.error({ err }, "Not able to save emergency stop");
     res.status(503).json({ error: localizedCopy.notStopCouldNotSaved });
   }
+});
+
+// Operator-only, like dashboard review. Recording an observation cannot
+// grant a tool, run a retry, or submit anything on the operator's behalf.
+router.get("/lukas/aktionen/chat/:conversation", async (req, res) => {
+  const chat = actionId.safeParse(req.params.conversation);
+  res.setHeader("Cache-Control", "no-store");
+  if (!chat.success) { res.status(400).json({ error: localizedCopy.invalidId }); return; }
+  res.json(await chatReviews(chat.data));
+});
+
+router.post("/lukas/aktionen/chat/:conversation/:id", async (req, res) => {
+  const chat = actionId.safeParse(req.params.conversation), id = actionId.safeParse(req.params.id);
+  const review = z.object({
+    revision: z.string().min(1).max(64), tool: z.string().min(1).max(256),
+    outcome: z.enum(["done", "absent"]), reviewedSmsId: z.number().int().positive().max(2147483647).nullable().optional(),
+  }).strict().safeParse(req.body);
+  if (!chat.success || !id.success || !review.success ||
+      (review.data.tool === "send_sms") !== (review.data.reviewedSmsId !== undefined)) {
+    res.status(400).json({ error: localizedCopy.badReview }); return;
+  }
+  const { reviewedSmsId, ...choice } = review.data;
+  const outcome = await reviewOutcome(id.data, reviewedSmsId, { ...choice, conversation: chat.data });
+  if (outcome !== "reviewed") { res.status(409).json({error: localizedCopy.reviewConflict}); return; }
+  res.json({ id: id.data, conversation: chat.data, outcome: choice.outcome });
 });
 
 router.get("/lukas/aktionen", async (req, res) => {

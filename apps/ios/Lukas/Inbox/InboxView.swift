@@ -143,7 +143,7 @@ struct InboxView: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.title3.weight(.bold)).foregroundStyle(.ink).padding(.top, 10).accessibilityAddTraits(.isHeader)
+        Text(text).sectionCaption().padding(.leading, 4).padding(.top, 10)
     }
 }
 

@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
 import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
+import { questionEvidence } from "./evidence-windows.ts";
+import { analysisCache } from "./reusable-analysis.ts";
 import type OpenAI from "openai";
-import { storeResult as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
-import { contextAnchors } from "./context-facts.ts";
+import { storeResult, previewResult, resultCapacity, restrictedView } from "./result-store.ts";
+import { contextAnchors, messageTextChars } from "./context-facts.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Depth = { geschont?: number; abZeichen?: number };
@@ -63,19 +65,43 @@ function foldRepeatedLines(text: string): string {
 }
 
 // Offsets are UTF-16 indices, matching lies_ergebnis. Never split a surrogate pair.
-function shorten(text: string, retrievable: boolean, source?: string): string {
+// Local navigation index over the omitted range, never a new assertion.
+// Offsets always refer to the unmodified original. Do not copy arbitrary
+// untrusted text into instructions or split a file to obtain these counts.
+const cachedIndex = analysisCache<string>();
+function evidenceIndex(text: string, start: number, end: number) {
+  return cachedIndex(JSON.stringify(["offsets-v1",start,end]),text,() => scanEvidence(text,start,end));
+}
+function scanEvidence(text: string, start: number, end: number) {
+  const pattern = /^(?:diff --git |@@ |───── |(?:export (?:default )?)?(?:async )?(?:class|function|interface|def|type) [\w$]+|(?:FAIL|ERROR|FATAL|Fehler)\b|https?:\/\/|[ \t]{1,6}https?:\/\/)/gm;
+  const offsets: number[] = [];
+  pattern.lastIndex = start;
+  while (offsets.length < 10) {
+    const found = pattern.exec(text);
+    if (!found || found.index >= end) break;
+    offsets.push(found.index);
+  }
+  return offsets.length ? "[Datei-, Symbol-, Diff-, Fehler- oder Linkpositionen im Original: " + offsets.join(", ") + "]\n" : "";
+}
+
+function shorten(createFrom:typeof storeResult, text: string, retrievable: boolean, source?: string, requireOriginal = false, question = ""): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
   const ref = retrievable ? createFrom(text, undefined, source) : undefined;
-  if (compactProfile && !ref) return text;
+  if ((compactProfile || requireOriginal) && !ref) return text;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
     : localizedCopy.noticeShortenNoLocalRetrieval;
   const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + localizedCopy.gapShortenSignsWouldPaidAgain + notice + "\n";
   if (gap.length >= end - start) return text;
   const anchors = contextAnchors(text, start, end, Math.min(740, end-start-gap.length-1));
-  return text.slice(0, start) + gap + anchors + text.slice(end);
+  const index = ref ? evidenceIndex(text, start, end) : "";
+  const extra = gap.length + anchors.length + index.length < end - start ? index : "";
+  const excerpts=ref && question && source && /^(?:browse_page|fetch_url|github_read_path|read_file|read_document|lies_datei)$/.test(source)
+    ? questionEvidence(text,question,start,end) : "";
+  const room=end-start-gap.length-anchors.length-extra.length;
+  return text.slice(0, start) + gap + anchors + extra + (excerpts.length<room ? excerpts : "") + text.slice(end);
 }
 
 function eligible(message: Message, min: number): message is OpenAI.Chat.Completions.ChatCompletionToolMessageParam & {content: string} {
@@ -120,11 +146,35 @@ export const COMPACTION_BATCH = setting(process.env.LUKAS_VERDICHTEN_BUENDEL, 40
 /** Prepare a disposable view of the transcript. Only tool text changes.
  * Keep call/result ordering, the original inputs, and the newest results.
  * An increased depth can always recover the original text. */
-export function compactToolResults(
+// Only IDs already past the protected tail can enter a first-use handoff.
+export function handoffCandidates(messages:Message[], retrievable:boolean, depth?:Depth) {
+  const ids=new Set<string>();
+  if(!retrievable) return ids;
+  const {min,protect}=retention(messages,depth);
+  let protectedLeft=protect;
+  for(let i=messages.length-1;i>=0;i--){
+    const m=messages[i];
+    if(m.role==="tool" && protectedLeft--<=0 && eligible(m,min)) ids.add(m.tool_call_id);
+  }
+  return ids;
+}
+
+export function compactToolResults(messages:Message[], retrievable=true, depth?:Depth,
+    batch=0, handoffReads?:ReadonlySet<string>):Message[] {
+  return compactView(storeResult,messages,retrievable,depth,batch,handoffReads);
+}
+
+export function immediateCompactChars(messages:Message[],retrievable:boolean,depth?:Depth) {
+  return messageTextChars(compactView(previewResult,messages,retrievable,depth));
+}
+
+function compactView(
+  createFrom:typeof storeResult,
   messages: Message[],
   retrievable = true,
   depth?: Depth,
   batch = 0,
+  handoffReads?: ReadonlySet<string>,
 ): Message[] {
   messages = restrictedView(messages);
   const { min, protect: recentResults } = retention(messages, depth);
@@ -135,12 +185,22 @@ export function compactToolResults(
   }
   let protect = keep;
   const retained = new Set<number>();
+  const early = new Set<number>();
   const addressable = new Set<string>();
   const foldedByText = new Map<string, string>();
   for (let i = messages.length - 1; i >= 0; --i) {
     const message = messages[i];
     if (message.role !== "tool") continue;
-    if (protect-- > 0) retained.add(i);
+    const normallyKept = protect-- > 0;
+    // A changed model cannot reuse the old model's cached prefix. Compact
+    // earlier successful reads once, keeping the latest batch and depth limits.
+    // A handoff keeps the same representation past the batch threshold.
+    // Otherwise an old duplicate can suddenly become a reference to a
+    // different message and invalidate every later byte.
+    const transition = retrievable && protect < keep - recentResults &&
+      handoffReads?.has(message.tool_call_id) && eligible(message, min);
+    if (transition) early.add(i);
+    if (normallyKept && !transition) retained.add(i);
     // Never print a reference that this very pass would evict.
     else if (retrievable && addressable.size < resultCapacity && eligible(message, min)) {
       const folded = foldedByText.get(message.content) ?? foldRepeatedLines(message.content);
@@ -150,15 +210,26 @@ export function compactToolResults(
   }
   const seen = new Map<string, number>();
   const sources = new Map<string,string>();
+  let question="";
   let changed = false;
   const view = messages.map((message, index) => {
     if (message.role === "assistant") for (const call of message.tool_calls ?? []) {
       if (call.type === "function") sources.set(call.id,call.function.name);
     }
-    if (message.role === "user") seen.clear();
+    if (message.role === "user") {
+      seen.clear();
+      question=typeof message.content==="string" ? message.content : "";
+    }
     if (message.role !== "tool" || retained.has(index) || typeof message.content !== "string") return message;
     const original = message.content;
     if (original.includes(COMPACTED_MARKER)) return message;
+    if (early.has(index)) {
+      if (!addressable.has(original)) return message;
+      const content = shorten(createFrom, original, true, sources.get(message.tool_call_id), true, question);
+      if (content === original) return message;
+      changed = true;
+      return { ...message, content };
+    }
     const previous = seen.get(original);
     if (previous !== undefined) {
       changed = true;
@@ -168,7 +239,7 @@ export function compactToolResults(
     const folded = foldedByText.get(original) ?? foldRepeatedLines(original);
     // Never use offsets from the folded view to page through the full result.
     const content = folded.length > Math.max(min, head + tail + 64)
-      ? shorten(original, addressable.has(original), sources.get(message.tool_call_id)) : folded;
+      ? shorten(createFrom, original, addressable.has(original), sources.get(message.tool_call_id), false, question) : folded;
     if (content === original) return message;
     changed = true;
     return { ...message, content };

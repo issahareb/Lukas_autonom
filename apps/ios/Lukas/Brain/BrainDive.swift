@@ -150,6 +150,8 @@ struct BrainCanvas: UIViewRepresentable {
     @Binding var chosen: Int?
     let area: Brain.Area?
     let covered: CGFloat
+    let reading: Bool
+    let obscured: Bool
     let isLeaving: Bool
     let ready: () -> Void
     let arrived: () -> Void
@@ -169,6 +171,8 @@ struct BrainCanvas: UIViewRepresentable {
 
     func updateUIView(_ view: BrainDive, context: Context) {
         if let space { view.brain?.show(space) }
+        view.brain?.reading = reading
+        if let brain = view.brain, brain.rests != obscured { brain.rests = obscured }
         view.brain?.covered = covered
         view.brain?.highlight(area)
         view.brain?.select(chosen)

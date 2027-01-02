@@ -34,6 +34,7 @@ public final class LukasCloud: Sendable {
             public var atOnce: Int
             public var storage: Int
             public var messageFiles: Int
+            public var maxFile: Int?
             /// Jobs that Lukas does on his own at a fixed time.
             public var jobs: Int?
             /// A computer of his own for this person.
@@ -62,7 +63,7 @@ public final class LukasCloud: Sendable {
         case confirm(email: String, ticket: String)
     }
     public struct Account: Decodable, Equatable, Sendable {
-        public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int }
+        public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int; public var maxFile: Int?; public var chatLimit: Int?; public var chatUsed: Int? }
         public struct Computer: Decodable, Equatable, Sendable { public var since: Date; public var running: Bool }
         /// Travels inside a purchase, so that Apple's messages find their way back.
         public var id: UUID
@@ -81,7 +82,12 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var phoneRequests: Bool?
+        /// Present only on the account paired with a personal installation.
+        public var personalKnowledge: String?
+        public var personalHistory: Bool?
         public var owner: Bool?
+        public var canGrantPlans: Bool?
+        public var temporaryPlan: Bool?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
         /// The AI providers this account pays itself, the one in use first. nil: this service keeps no keys.
@@ -91,6 +97,7 @@ public final class LukasCloud: Sendable {
         /// Questions left without signing in. nil: not a guest.
         public var guest: Int?
         /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
+        public var mailbox: UUID?
         public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
     }
@@ -310,6 +317,32 @@ public final class LukasCloud: Sendable {
     /// For somebody who already has an account.
     public func redeem(invite code: String) async throws { _ = try await line.call("POST", "/cloud/invite", body: ["code": code]) }
 
+    public struct Mailbox: Decodable, Sendable {
+        public let provider: String?
+        public let choices: [String]
+    }
+    public struct GmailGrant: Decodable, Sendable {
+        public let url: URL
+        public let state: String
+        public let verifier: String
+    }
+    public func mailbox() async throws -> Mailbox { try await line.get("/cloud/mailbox") }
+    public func startGmail() async throws -> GmailGrant {
+        try ServerLine.decoded(GmailGrant.self, await line.call("POST", "/cloud/mailbox/gmail", body: [:]))
+    }
+    public func finishGmail(_ grant: GmailGrant, code: String) async throws -> Mailbox {
+        try ServerLine.decoded(Mailbox.self, await line.call("POST", "/cloud/mailbox/gmail/finish",
+            body: ["state": grant.state, "verifier": grant.verifier, "code": code]))
+    }
+    public func connectIMAP(_ provider: String, user: String, password: String) async throws -> Mailbox {
+        guard line.request("PUT", "/cloud/mailbox/imap").url?.scheme == "https" else { throw URLError(.secureConnectionFailed) }
+        return try ServerLine.decoded(Mailbox.self, await line.call("PUT", "/cloud/mailbox/imap",
+            body: ["provider": provider, "user": user, "password": password]))
+    }
+    public func disconnectMailbox() async throws -> Mailbox {
+        try ServerLine.decoded(Mailbox.self, await line.call("DELETE", "/cloud/mailbox"))
+    }
+
     // MARK: Keys of one's own
 
     public func ownKeys() async throws -> [OwnKey] { try await line.get("/cloud/keys") }
@@ -392,6 +425,29 @@ public final class LukasCloud: Sendable {
         _ = try await line.call("PUT", "/cloud/phone-review/\(id.uuidString.lowercased())", body: body)
     }
 
+    // MARK: Temporary access for existing accounts
+
+    public struct TemporaryPlan: Decodable, Identifiable, Sendable {
+        public let id: UUID
+        public let email: String
+        public let plan: InvitePlan
+        public let until: Date
+    }
+
+    public func temporaryPlans() async throws -> [TemporaryPlan] {
+        try await line.get("/cloud/temporary-plans")
+    }
+
+    public func grantTemporaryPlan(email: String, plan: InvitePlan, minutes: Int, requestID: UUID) async throws -> TemporaryPlan {
+        let body: [String: Any] = ["email": email, "plan": plan.rawValue, "minutes": minutes,
+                                   "requestID": requestID.uuidString.lowercased()]
+        return try ServerLine.decoded(TemporaryPlan.self, await line.call("POST", "/cloud/temporary-plans", body: body))
+    }
+
+    public func revokeTemporaryPlan(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", "/cloud/temporary-plans/\(id.uuidString.lowercased())")
+    }
+
     // MARK: Invitations, only for the owner
 
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
@@ -423,6 +479,22 @@ public final class LukasCloud: Sendable {
 
     // MARK: What he remembers
 
+    public struct HistoryItem: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let title: String
+        public let detail, date, uses, successes, failures, score, samples: String?
+        public let room, file: Int?
+    }
+    public func history(_ section: String, before: Int?, room: Int?) async throws -> [HistoryItem] {
+        var query = ["section": section]
+        if let before { query["before"] = String(before) }
+        if let room { query["room"] = String(room) }
+        return try await line.get("/cloud/personal-history", query: query)
+    }
+    public func historyFile(_ id: Int) async throws -> Data {
+        try await line.call("GET", "/attachments/file/\(id)", limit: 256 * 1024 * 1024)
+    }
+
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func memoryPage(before: Int? = nil, limit: Int = 100, space: String? = nil) async throws -> [Fact] {
         var query = ["limit": String(max(1, min(200, limit)))]
@@ -432,21 +504,52 @@ public final class LukasCloud: Sendable {
     }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
 
+    /// Read-only, including before the account's first run.
+    public func computerStatus() async throws -> String {
+        struct Reply: Decodable, Sendable { let state: String }
+        let reply: Reply = try await line.get("/cloud/computer/status")
+        return reply.state
+    }
+
     public struct Execution: Decodable, Sendable {
         public let output: String
         public let code: Int?
         public let timedOut, truncated, lost: Bool
     }
 
+    public enum ComputerProblem: String, Error, Decodable, Sendable {
+        case filename, fields, operation, source, size, busy, duplicate, unavailable, access
+        case monthly, shared, startup, unknown, frequency
+        case requestID = "request_id"
+    }
+
+    public enum ComputerPhase: String, Decodable, Sendable { case preparing, running }
+
+    /// The status endpoint never creates a machine or replays the operation.
+    public func computerPhase(_ requestID: UUID) async throws -> ComputerPhase {
+        struct Status: Decodable { let phase: ComputerPhase }
+        let status: Status = try await line.get("/cloud/computer/run/\(requestID.uuidString.lowercased())")
+        return status.phase
+    }
+
     /// One deliberately submitted program. No automatic retry on timeout.
     public func run(kind: String, source: String, requestID: UUID, filename: String? = nil) async throws -> Execution {
         var request = line.request("POST", "/cloud/computer/run")
-        request.timeoutInterval = 120
+        // Provisioning, command, settlement and the response have distinct deadlines.
+        request.timeoutInterval = 315
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body = ["kind": kind, "source": source, "requestID": requestID.uuidString]
         if let filename { body["name"] = filename }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (head, data) = try await line.transport.load(request, limit: 512 * 1024)
+        if head.statusCode >= 400 {
+            struct Rejection: Decodable { let reason: ComputerProblem }
+            if let refusal = try? JSONDecoder().decode(Rejection.self, from: data) { throw refusal.reason }
+            if head.statusCode == 429 {
+                if ServerLine.reason(in: data) == "Computer budget exhausted" { throw ComputerProblem.monthly }
+                throw ComputerProblem.frequency
+            }
+        }
         try ServerLine.check(head, data)
         return try ServerLine.decoded(Execution.self, data)
     }
@@ -491,6 +594,13 @@ extension LukasCloud {
         let data = try await line.call("POST", "/cloud/learned/suggest/\(message)", body: ["action": manual ? "review" : "auto"])
         return try ServerLine.decoded(ReviewResult.self, data)
     }
+    public struct Routine: Decodable, Sendable {
+        public let id: UUID
+        public let title: String
+        public let revision: Int
+        public let uses: [Date]
+    }
+    public func routines() async throws -> [Routine] { try await line.get("/cloud/learned/routines") }
     public func skills() async throws -> [Skill] { try await line.get("/cloud/learned") }
     public func catalog(search: String = "") async throws -> [SharedSkill] {
         try await line.get("/cloud/learned/catalog", query: search.isEmpty ? [:] : ["q":search])
@@ -683,5 +793,85 @@ extension LukasCloud {
         try ServerLine.check(head,data)
         guard head.mimeType == "image/png" else { throw URLError(.cannotDecodeContentData) }
         return data
+    }
+}
+
+extension LukasCloud {
+    public struct VaultFile: Decodable, Identifiable, Sendable {
+        public let id: UUID
+        public let name: String
+        public let bytes: Int
+        public let archived: Bool
+    }
+    private struct UploadTicket: Decodable { let id: UUID; let partSize: Int }
+    private func vaultPath(_ id: UUID) -> String { "/cloud/vault/" + id.uuidString.lowercased() }
+
+    public func vaultFiles() async throws -> [VaultFile] { try await line.get("/cloud/vault") }
+
+    public func removeVaultFile(_ id: UUID) async throws {
+        _ = try await line.call("DELETE", vaultPath(id))
+    }
+
+    /// The security-scoped URL stays open on the caller's side throughout the transfer.
+    public func storeFile(_ url: URL, maximum: Int, progress: @Sendable (Double) async -> Void) async throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let length = try handle.seekToEnd()
+        guard length > 0, length <= UInt64(maximum) else { throw CocoaError(.fileReadTooLarge) }
+        try handle.seek(toOffset: 0)
+        let ticket = try ServerLine.decoded(UploadTicket.self, await line.call("POST", "/cloud/vault",
+            body: ["name": url.lastPathComponent, "bytes": Int(length)]))
+        let path = vaultPath(ticket.id)
+        do {
+            guard ticket.partSize == 4 * 1024 * 1024 else { throw URLError(.badServerResponse) }
+            var offset = 0
+            while offset < Int(length) {
+                try Task.checkCancellation()
+                let size = min(ticket.partSize, Int(length) - offset)
+                guard let data = try handle.read(upToCount: size), data.count == size else { throw CocoaError(.fileReadCorruptFile) }
+                var request = line.request("PUT", path + "/" + String(offset / ticket.partSize))
+                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                request.httpBody = data
+                let (head, response) = try await line.transport.load(request, limit: 64_000)
+                try ServerLine.check(head, response)
+                offset += size
+                await progress(Double(offset) / Double(length))
+            }
+            guard try handle.seekToEnd() == length else { throw CocoaError(.fileReadCorruptFile) }
+            _ = try await line.call("POST", path + "/complete")
+        } catch {
+            // Never delete a completed file when only the acknowledgement was lost.
+            _ = try? await Task.detached { [self] in
+                try await line.call("DELETE", path, query: ["pending": "1"])
+            }.value
+            throw error
+        }
+    }
+
+    public func retrieveFile(_ file: VaultFile, progress: @Sendable (Double) async -> Void) async throws -> URL {
+        guard !["", ".", ".."].contains(file.name), !file.name.contains("/"), !file.name.contains("\\"),
+              file.bytes > 0, file.bytes <= 2_147_483_648 else { throw URLError(.badServerResponse) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = folder.appendingPathComponent(file.name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            try Data().write(to: url, options: .withoutOverwriting)
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            let part = 4 * 1024 * 1024
+            for offset in stride(from: 0, to: file.bytes, by: part) {
+                try Task.checkCancellation()
+                let data = try await line.call("GET", vaultPath(file.id) + "/" + String(offset / part), limit: part)
+                guard data.count == min(part, file.bytes - offset) else { throw URLError(.badServerResponse) }
+                try handle.write(contentsOf: data)
+                await progress(Double(offset + data.count) / Double(file.bytes))
+            }
+            try handle.synchronize()
+            try Task.checkCancellation()
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
     }
 }

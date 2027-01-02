@@ -49,9 +49,11 @@ FILES = (
     "lib/lukas-core/src/model/compact.ts",
     "lib/lukas-core/src/model/context-facts.ts",
     "lib/lukas-core/src/model/continuation.ts",
+    "lib/lukas-core/src/model/evidence-windows.ts",
     "lib/lukas-core/src/model/image-marker.ts",
     "lib/lukas-core/src/model/media.ts",
     "lib/lukas-core/src/model/result-store.ts",
+    "lib/lukas-core/src/model/reusable-analysis.ts",
 )
 
 START = """# L.U.K.A.S. independent review kit

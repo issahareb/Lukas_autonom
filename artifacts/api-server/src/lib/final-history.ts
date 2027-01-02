@@ -124,3 +124,6 @@ export { stoppedAnswer as gestoppteAntwort };
 export { completionMessages as abschlussNachrichten };
 export { historyWithoutToolBlocks as verlaufOhneWerkzeugBloecke };
 export { withoutPseudoCalls as ohneScheinaufrufe };
+
+// Planning hint only. The existing executor decides which calls may run together.
+export const readPlanningHint = "\nGruppiere unabhängige Leseabfragen in einer Werkzeugrunde, sofern erlaubt. Nutze aktuelle, vollständige Ergebnisse derselben Aufgabe erneut. Bei Änderungen, Abhängigkeiten, fehlenden Belegen oder nötiger Aktualität erneut prüfen. Freigaben, Schreibvorgänge und Verifikation getrennt lassen.";

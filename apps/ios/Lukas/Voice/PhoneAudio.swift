@@ -63,7 +63,7 @@ final class PhoneInput {
         guard UIApplication.shared.applicationState == .active else { throw PhoneProblem.permission }
         recognizer = device
         let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
+        try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
         try audio.setActive(true)
         ownsAudio = true
         let node = engine.inputNode

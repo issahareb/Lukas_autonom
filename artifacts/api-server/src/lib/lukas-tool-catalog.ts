@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { toolEnabled } from "./modules";
+import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
+import { SEARCH_PURPOSES } from "./search-choice";
 import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
 /*
  * Tool catalogue: what Lukas can call, with description and schema. Pure data, without execution.
@@ -108,10 +110,13 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "lies_ergebnis",
-      description: localizedCopy.readSectionShortenedToolResult,
+      description: localizedCopy.readSectionShortenedToolResult +
+        " Für mehrere Fundstellen im selben Original alle unabhängigen Suchbegriffe gemeinsam übergeben. Wörtlich, Groß-/Kleinschreibung beachten. Bei Bedarf am Offset vollständig nachlesen.",
       parameters: {
         type: "object",
-        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" } },
+        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" },
+          suchbegriffe: { type:"array", minItems:1, maxItems:8, items:{type:"string",maxLength:128},
+            description:"Bis zu acht Begriffe. Liefert Trefferzahlen und Originalauszüge ab offset. Ersetzt laenge." } },
         required: ["ref"],
       },
     },
@@ -332,6 +337,7 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           url: { type: "string", description: localizedCopy.urlFullUrlHttps },
           query: { type: "string", description: localizedCopy.queryOptionalSearchTermDesiredSection },
+          ...(nimbleEnabled() ? { purpose: { type: "string", enum: ["reference", "fresh"], description: localizedCopy.publicPagePurpose } } : {}),
           offset: {
             type: "integer",
             description:
@@ -395,6 +401,10 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: "object",
         properties: {
           query: { type: "string", description: localizedCopy.querySearchRequest },
+          kind: { type: "string", enum: ["general", "news", "places", "prices", "videos"], description: localizedCopy.kindOfSearch },
+          age: { type: "string", enum: ["day", "week", "month", "year"], description: localizedCopy.ageOfHits },
+          thorough: { type: "boolean", description: localizedCopy.thoroughSearch },
+          ...(nimbleEnabled() ? { purpose: { type: "string", enum: [...SEARCH_PURPOSES], description: localizedCopy.publicSearchPurpose } } : {}),
         },
         required: ["query"],
       },
@@ -675,6 +685,8 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             type: "string",
             description: localizedCopy.queryKeywordNameDescriptionLeaveBlank,
           },
+          exactTools: { type:"array", minItems:1, maxItems:8, items:{type:"string",maxLength:200},
+            description:"Bis zu acht bekannte vollständige mcp__server__tool Namen gemeinsam nachschlagen. Ohne query. Keine Ausführung." },
         },
       },
     },
@@ -899,7 +911,7 @@ const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           sitzung: { type: "string", description: localizedCopy.handoverSession },
           grund: { type: "string", maxLength: 300, description: localizedCopy.handoverReason },
-          art: { type: "string", enum: ["anmeldung", "code", "captcha", "zahlung", "angaben"] },
+          art: { type: "string", enum: ["anmeldung", "code", "zahlung", "angaben"] },
           seite: { type: "string", maxLength: 2000, description: localizedCopy.handoverPage },
         },
         required: ["sitzung", "grund", "art"],

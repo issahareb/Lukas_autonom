@@ -4,24 +4,27 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { changed, line, uuid, Rejected, type Data } from "./rooms";
+import { minor } from "./pricing";
 import { productID, storeMode } from "./store";
 
-const eligible=`o.active=e.id AND NOT o.hidden AND NOT o.author_hidden AND e.state='listed'
+export const eligible=`o.active=e.id AND NOT o.hidden AND NOT o.author_hidden AND e.state='listed'
  AND NOT EXISTS(SELECT FROM skill_suspensions WHERE creator=o.creator)
  AND NOT EXISTS(SELECT FROM skill_blocks WHERE viewer=$1 AND creator=o.creator)
  AND NOT EXISTS(SELECT FROM desk_reports WHERE person=$1 AND offer=o.id)`;
 // Removed from sale is different from suspended for safety. Previous buyers keep
 // their approved downloads after the creator withdraws a product.
 const previousBuyer=`o.paid AND NOT o.hidden AND o.active=e.id AND e.state='listed'
- AND EXISTS(SELECT FROM desk_sales x WHERE x.buyer=$1 AND x.offer=o.id AND NOT x.revoked AND x.environment=$2)
+ AND (EXISTS(SELECT FROM desk_sales x WHERE x.buyer=$1 AND x.offer=o.id AND NOT x.revoked AND x.environment=$2)
+   OR EXISTS(SELECT FROM desk_web_orders w WHERE w.buyer=$1 AND w.offer=o.id AND w.state='paid' AND w.environment=$2))
  AND NOT EXISTS(SELECT FROM skill_suspensions WHERE creator=o.creator)
  AND NOT EXISTS(SELECT FROM skill_blocks WHERE viewer=$1 AND creator=o.creator)
  AND NOT EXISTS(SELECT FROM desk_reports WHERE person=$1 AND offer=o.id)`;
 const purchased=`(NOT o.paid OR EXISTS(SELECT FROM desk_sales s WHERE s.offer=o.id
-  AND s.buyer=$1 AND NOT s.revoked AND s.environment=$2 AND $2<>'off'))`;
+  AND s.buyer=$1 AND NOT s.revoked AND s.environment=$2 AND $2<>'off') OR EXISTS(SELECT FROM desk_web_orders w WHERE w.offer=o.id AND w.buyer=$1 AND w.state='paid' AND w.environment=$2))`;
 
 export async function offers(db:PoolClient,a:string,owner:boolean) {
   return (await db.query(`SELECT o.id,e.id AS edition,e.title,e.summary,o.paid,o.product,e.state,
+    CASE WHEN o.creator=$1 OR $3 THEN e.target_eur END AS "targetEUR",
     coalesce(o.creator=$1,false) AS mine,o.hidden,o.author_hidden AS withdrawn,
     d.nickname AS author,d.profile_key AS profile,${purchased} AS entitled,
     CASE WHEN (${purchased} OR o.creator=$1 OR $3) THEN e.steps END steps,
@@ -76,8 +79,9 @@ export async function submit(db:PoolClient,a:string,b:Data) {
   if(!existing) changed((await db.query(`INSERT INTO desk_offers(id,creator,source,paid)
     SELECT $1,$2,$3,$4 WHERE (SELECT count(*) FROM desk_offers WHERE creator=$2)<100`,[id,a,skill.id,b.paid])).rowCount);
   if((await db.query("SELECT FROM desk_editions WHERE offer=$1 AND state='pending'",[id])).rowCount) throw new Rejected(409);
-  await db.query("INSERT INTO desk_editions(id,offer,title,summary,steps) VALUES($1,$2,$3,$4,$5)",
-    [edition,id,title,summary,skill.shared_items]);
+  const target=b.paid && b.targetEUR!=null ? minor(b.targetEUR) : null;
+  await db.query("INSERT INTO desk_editions(id,offer,title,summary,steps,target_eur) VALUES($1,$2,$3,$4,$5,$6)",
+    [edition,id,title,summary,skill.shared_items,target]);
   for(const [position,raw] of b.photos.entries()) {
     await db.query("INSERT INTO desk_photos(id,edition,position,photo) VALUES($1,$2,$3,$4)",
       [randomUUID(),edition,position,await reencode(raw)]);

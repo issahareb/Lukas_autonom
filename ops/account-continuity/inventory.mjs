@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Operator-only. Read an isolated restored copy via a local PostgreSQL socket.
 // No app entry point, automatic migration, sign-in or mail. See README.md.
+import { pathToFileURL } from 'node:url';
 import { createHash, createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,13 +19,13 @@ function address(s) {
 
 // An allowlist, not a discovery-based export. Never query other schemas for data.
 const personal = [
-  'profil', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
+  'faktenpruefung', 'meldungen', 'profil', 'firmenwissen', 'telefon_gedaechtnis', 'tagesberichte', 'memories', 'claims', 'episodes', 'actions', 'strategies', 'erfahrungen',
   'known_agents', 'status', 'emotions', 'character', 'diary', 'goals', 'ziel_arbeit',
   'ziel_berichte', 'skills', 'subagents', 'gruppen', 'gruppen_nachrichten',
   'conversations', 'messages', 'source_marks', 'attachments', 'attachment_chunks',
   'arbeitsfortschritt', 'lauf_schritte', 'media_jobs', 'dauerauftraege', 'code_proposals'
 ];
-const direct = ['facts', 'conversations', 'jobs', 'learned_skills', 'learning_drafts'];
+const direct = ['project_books', 'facts', 'conversations', 'jobs', 'learned_skills', 'learning_drafts'];
 const relations = {
   messages: 'cloud.messages r JOIN cloud.conversations c ON c.id=r.conversation_id WHERE c.account_id=$1',
   files: 'cloud.files r JOIN cloud.conversations c ON c.id=r.conversation_id WHERE c.account_id=$1',
@@ -34,6 +35,14 @@ const relations = {
 };
 const personalCheck = `
  SELECT
+   EXISTS (SELECT FROM public.lukas_messages m WHERE NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=m.conversation_id)) AS missing_chat,
+   EXISTS (SELECT FROM public.lukas_gruppen_nachrichten m WHERE NOT EXISTS
+     (SELECT FROM public.lukas_gruppen g WHERE g.id=m.gruppe_id)) AS missing_group,
+   EXISTS (SELECT FROM public.lukas_attachment_chunks p WHERE NOT EXISTS
+     (SELECT FROM public.lukas_attachments a WHERE a.id=p.attachment_id)) AS orphan_chunk,
+   EXISTS (SELECT FROM public.lukas_attachments a WHERE a.size_bytes<0 OR NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=a.conversation_id)) AS missing_file_chat,
    (SELECT count(*) FROM public.lukas_profil WHERE id=1) <> 1 AS profile_missing,
    EXISTS (SELECT FROM public.lukas_memories m WHERE m.ersetzt_durch IS NOT NULL AND NOT EXISTS
      (SELECT FROM public.lukas_memories n WHERE n.id=m.ersetzt_durch)) AS memory_link,
@@ -42,6 +51,8 @@ const personalCheck = `
    EXISTS (SELECT FROM public.lukas_erfahrungen r WHERE
      (r.episode_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.lukas_episodes e WHERE e.id=r.episode_id)) OR
      (r.conversation_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.lukas_conversations c WHERE c.id=r.conversation_id))) AS learning_link,
+   EXISTS (SELECT FROM public.lukas_arbeitsfortschritt r WHERE r.conversation_id IS NOT NULL AND NOT EXISTS
+     (SELECT FROM public.lukas_conversations c WHERE c.id=r.conversation_id)) AS progress_link,
    EXISTS (SELECT FROM public.lukas_ziel_arbeit z WHERE NOT EXISTS
      (SELECT FROM public.lukas_goals g WHERE g.id=z.goal_id)) AS goal_link,
    EXISTS (SELECT FROM public.lukas_attachments a WHERE a.message_id IS NOT NULL AND NOT EXISTS
@@ -78,6 +89,27 @@ const cloudCheck = `
 
 // Bind to a UUID obtained independently from an authenticated session.
 // A contact address or an approximate account count is never proof.
+// This path deliberately does NOT add an email alias to an old Cloud UUID.
+// An independently registered target can be paired to Personal on its own.
+async function destination(db, input) {
+  if (typeof input.account !== 'string' || typeof input.source !== 'string' || !uuid.test(input.account) || !uuid.test(input.source) || input.source === input.account) hold('LINK_IDS');
+  const next = address(input.next);
+  const { rows: [r] } = await db.query(`
+    SELECT
+      EXISTS (SELECT FROM cloud.accounts a JOIN cloud.identities i ON i.account_id=a.id
+        WHERE a.id=$1 AND a.guest_left IS NULL AND a.stopped_at IS NULL
+          AND i.provider='email' AND i.subject=$2) AS verified,
+      EXISTS (SELECT FROM cloud.accounts WHERE lower(btrim(email))=$2 AND id<>$1) AS collision,
+      EXISTS (SELECT FROM cloud.identities WHERE provider='email' AND lower(btrim(subject))=$2
+        AND (account_id<>$1 OR subject<>$2)) AS identity_collision,
+      EXISTS (SELECT FROM cloud.identities WHERE account_id=$1
+        AND NOT (provider='email' AND subject=$2)) AS other_methods
+  `, [input.account, next]);
+  if (!r.verified || r.collision || r.identity_collision) hold('UNVERIFIED_OR_AMBIGUOUS_DESTINATION');
+  if (r.other_methods) hold('VERIFY_ALL_SIGN_IN_METHODS');
+  return { destinationVerified: true };
+}
+
 async function classify(db, input) {
   const id = input.account;
   if (typeof id !== 'string' || !uuid.test(id)) hold('EXPECTED_ACCOUNT_REQUIRED');
@@ -159,10 +191,15 @@ async function inventory(db, input) {
   if (typeof input.key !== 'string' || !/^[0-9a-f]{64}$/.test(input.key)) hold('LOCAL_KEY_REQUIRED');
   const key = Buffer.from(input.key, 'hex');
   const args = cloud ? [input.account] : [];
-  const identity = cloud ? await classify(db, input) : undefined;
+  const pairing = input.purpose === 'personal-link';
+  if (input.purpose !== undefined && !pairing) hold('PURPOSE');
+  if (pairing && (typeof input.account !== 'string' || typeof input.source !== 'string' || !uuid.test(input.source) || !uuid.test(input.account) || input.source === input.account ||
+      input.old !== undefined || input.phase === 'retired')) hold('PAIRING_SCOPE');
+  const identity = cloud ? (pairing ? await destination(db, input) : await classify(db, input)) : undefined;
   // Bind even a not-yet-linked destination to the original request.
   const binding = createHmac('sha256', key)
-    .update(JSON.stringify(cloud ? [input.scope, input.account, input.old, input.next] : [input.scope]))
+    .update(JSON.stringify(pairing ? [input.scope, input.purpose, input.source, input.account, address(input.next)]
+      : cloud ? [input.scope, input.account, input.old, input.next] : [input.scope]))
     .digest('hex');
   const { rows: [checks] } = await db.query(cloud ? cloudCheck : personalCheck, args);
   const review = Object.keys(checks).filter(k => checks[k] !== false);
@@ -177,7 +214,9 @@ async function inventory(db, input) {
     await record('profile', 'cloud.accounts r WHERE r.id=$1',
       "to_jsonb(r) - ARRAY['email','session_start','week_start']::text[]");
     for (const name of direct) await record(name, `cloud.${name} r WHERE r.account_id=$1`);
-    for (const [name, from] of Object.entries(relations)) await record(name, from);
+    for (const [name, from] of Object.entries(relations)) await record(name, from, name==='files'
+      ? "jsonb_build_array(r.id,r.conversation_id,r.message_id,r.filename,r.mime_type,r.size_bytes,sha256(r.data),r.created_at,r.pdf_layout)"
+      : undefined);
     await record('workspace', 'cloud.computers r WHERE r.account_id=$1',
       'jsonb_build_array(r.account_id,r.name,r.saved)');
     for (const name of ['devices', 'own_keys', 'purchases', 'invites', 'quotas', 'news_consents', 'ide_runs']) {
@@ -187,11 +226,21 @@ async function inventory(db, input) {
   } else {
     await verifyVideos(db);
     for (const name of personal) await record(name, `public.lukas_${name} r`);
+    if (pairing) {
+      // A new table must never disappear silently from a source/restore comparison.
+      // No automatic SELECT on an unknown relation, even on the isolated copy.
+      const { rows } = await db.query(`SELECT relname FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace
+        WHERE n.nspname='public' AND t.relkind IN ('r','p','f','m') ORDER BY relname`);
+      const unclassified = rows.map(r => r.relname).filter(name => !personal.some(table => name === 'lukas_' + table));
+      const approved = input.archiveOnly ?? [];
+      if (!Array.isArray(approved) || !isDeepStrictEqual(approved, unclassified)) hold('REVIEW_ARCHIVE_ONLY_TABLES');
+      tables.archiveOnly = { count: unclassified.length, mac: createHmac('sha256',key).update(JSON.stringify(unclassified)).digest('hex') };
+    }
   }
   const before = input.baseline;
   if (before) {
     if (before.version !== 1 || before.binding !== binding || before.scope !== input.scope || before.phase !== 'before' ||
-        before.status !== 'INVENTORY_ONLY' || (cloud && before.identity?.previous !== true)) hold('WRONG_BASELINE');
+        before.status !== 'INVENTORY_ONLY' || (cloud && (pairing ? before.identity?.destinationVerified !== true : before.identity?.previous !== true))) hold('WRONG_BASELINE');
     if (!isDeepStrictEqual(before.tables, tables)) hold('DATA_DRIFT');
     if (cloud && input.phase === 'rollback' && !isDeepStrictEqual(before.identity, identity)) hold('IDENTITY_DRIFT');
   }
@@ -230,7 +279,8 @@ async function main() {
     process.stdout.write(JSON.stringify(result) + '\n');
   } finally { await db.end(); }
 }
-main().catch(error => {
+export { personal, inventory, manifest, destination };
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main().catch(error => {
   process.stderr.write('HOLD ' + (error instanceof Hold ? error.message : 'INVENTORY_UNAVAILABLE') + '\n');
   process.exitCode = 2;
 });

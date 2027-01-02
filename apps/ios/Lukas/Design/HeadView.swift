@@ -11,12 +11,22 @@ extension EnvironmentValues {
     @Entry var chatReaction: FaceExpression? = nil
 }
 
+/// Only the portrait on the start page looks towards the two counters.
+struct BentoAttention: Equatable {
+    let active: Bool
+    let seesTiles: Bool
+    let jobs: Int?
+    let decisions: Int?
+    let working: Bool
+}
+
 /// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
 /// from one expression to the next. Large heads turn with the finger and do something else at every tap.
 struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    var bento: BentoAttention? = nil
     /// Looks after the finger. The small head beside an answer keeps its eyes on its work.
     var follows = true
     var onStage = false
@@ -44,7 +54,7 @@ struct HeadView: View {
             if let model {
                 GeometryReader { space in
                     let room = plays ? HeadPlayer.room : 1
-                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, follows: follows, voice: voice,
+                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, follows: follows, bento: bento, voice: voice,
                               still: still, accent: accent, onStage: onStage, greeting: greeting, revealed: revealed, stroked: stroked) {
                         rendered = true
                     }
@@ -348,6 +358,7 @@ private struct HeadScene: UIViewRepresentable {
     let thinks: Bool
     let plays: Bool
     let follows: Bool
+    let bento: BentoAttention?
     let voice: VoiceModel?
     let still: Bool
     let accent: Accent
@@ -366,7 +377,7 @@ private struct HeadScene: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         model.wear(accent, animated: false)
         context.coordinator.roundEyes = context.environment.chatReaction == .sad
-        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false, waiting: onStage && !revealed, greeting: greeting)
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false, waiting: onStage && !revealed, greeting: greeting, bento: bento)
         context.coordinator.talk(voice)
         context.coordinator.stroked = stroked
         context.coordinator.follows = follows
@@ -376,7 +387,7 @@ private struct HeadScene: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         model.wear(accent, animated: !still)
         context.coordinator.roundEyes = context.environment.chatReaction == .sad
-        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still, waiting: onStage && !revealed, greeting: greeting)
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still, waiting: onStage && !revealed, greeting: greeting, bento: bento)
         context.coordinator.talk(voice)
         context.coordinator.stroked = stroked
         context.coordinator.follows = follows
@@ -417,6 +428,9 @@ private struct HeadScene: UIViewRepresentable {
     private let purr = UIImpactFeedbackGenerator(style: .soft)
     private var still = false
     private var trackingFinger = false
+    private var bento: BentoAttention?
+    private var turnAfterEyes: Task<Void, Never>?
+    private var returnFromTile: Task<Void, Never>?
     /// Idle motion stays out of the way of typing and recent gestures.
     private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
@@ -509,21 +523,28 @@ private struct HeadScene: UIViewRepresentable {
     }
 
     func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool,
-                waiting: Bool = false, greeting: Bool = false) {
-        self.waiting = waiting
+                waiting: Bool = false, greeting: Bool = false, bento: BentoAttention? = nil) {
+        let previous = self.bento
+        self.bento = bento
+        let paused = waiting || bento?.active == false
+        self.waiting = paused
         self.greeting = greeting
-        view.isUserInteractionEnabled = plays && !waiting
+        view.isUserInteractionEnabled = plays && !paused
         if plays { camera.camera?.fieldOfView = 2 * atan(Self.room * tan(10 * .pi / 180)) * 180 / .pi }
         self.expression = expression
         self.thinks = thinks
         self.still = still
         if reaction == nil && (!animated || shown != expression) { show(expression, animated: animated && !waiting) }
-        if still || waiting {
+        if still || paused {
             life?.cancel()
             life = nil
-            if still { look(0, 0, seconds: 0) }
+            trackingFinger = false
+            cancelGlance()
+            if still || bento != nil { look(0, 0, seconds: 0) }
         } else if life == nil {
             life = Task { [weak self] in await self?.live() }
+        } else if let previous, let bento, previous != bento {
+            noticeChange(from: previous, to: bento)
         }
     }
 
@@ -539,6 +560,7 @@ private struct HeadScene: UIViewRepresentable {
     }
 
     func stop() {
+        cancelGlance()
         waitingScene = nil
         view.delegate = nil
         life?.cancel()
@@ -658,11 +680,66 @@ private struct HeadScene: UIViewRepresentable {
 
     // MARK: Movement
 
-    /// The eyes go first and further, the head follows.
+    private func cancelGlance() {
+        turnAfterEyes?.cancel()
+        turnAfterEyes = nil
+        returnFromTile?.cancel()
+        returnFromTile = nil
+    }
+
+    private var freeToLook: Bool {
+        !waiting && !still && !trackingFinger && !isHeld && reaction == nil &&
+            isOnScreen && !isCovered && ContinuousClock.now > watchesUntil
+    }
+
+    private func noticeChange(from old: BentoAttention, to new: BentoAttention) {
+        guard old.active, old.seesTiles, new.seesTiles, freeToLook else { return }
+        // A first load establishes a baseline, it isn't an incoming approval.
+        let right = old.decisions != nil && new.decisions != nil && old.decisions != new.decisions
+        let left = old.jobs != nil && new.jobs != nil && old.jobs != new.jobs
+        guard right || left || old.working != new.working else { return }
+        cancelGlance()
+        watchesUntil = .now + .seconds(1.4)
+        look(right ? 0.18 : -0.88, -0.96, seconds: 0.42)
+        returnFromTile = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(1040)) } catch { return }
+            guard let self, !self.trackingFinger, !self.isHeld, self.reaction == nil else { return }
+            self.look(0, 0, seconds: 0.38)
+        }
+    }
+
+    /// The face lives on the curved display. Move the eyes first, then turn the shell.
     private func look(_ x: Double, _ y: Double, seconds: Double = 0.55) {
-        animate(seconds * 0.6) { turnEyes(x * 2.75, y * 2.2) }
+        turnAfterEyes?.cancel()
+        let inTile = bento != nil
+        animate(seconds * (inTile ? 0.34 : 0.6)) {
+            turnEyes(x * (inTile ? 4.7 : 2.75), y * (inTile ? 3.4 : 2.2))
+        }
         guard !isHeld else { return }
-        animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
+        if inTile && seconds > 0 {
+            turnAfterEyes = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
+                guard let self, !self.isHeld, !self.trackingFinger, !self.waiting, !self.still else { return }
+                self.turn(x, y, seconds: seconds)
+            }
+        } else {
+            turn(x, y, seconds: seconds)
+        }
+    }
+
+    private func turn(_ x: Double, _ y: Double, seconds: Double) {
+        animate(seconds) {
+            head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03)
+            leanInTile(x, y)
+        }
+    }
+
+    /// Translate the actual node inside the oversized camera viewport.
+    /// Keep the neutral pose accessible and never move the touch surface.
+    private func leanInTile(_ x: Double, _ y: Double) {
+        guard bento != nil else { return }
+        head.position.x = still ? 0 : Float(3.2 * tanh(x))
+        head.position.y = still ? 0 : Float(2.4 * tanh(y))
     }
 
     private func turnEyes(_ x: Double, _ y: Double) {
@@ -673,12 +750,19 @@ private struct HeadScene: UIViewRepresentable {
     /// Towards a finger, or calmly towards the keys. Wide movements only for the eyes, the head follows a little later.
     func follow(_ place: CGPoint, calmly: Bool) {
         guard follows, !waiting, !still, !isHeld, isOnScreen, let window = view.window else { return }
+        if bento != nil {
+            guard !isCovered, reaction == nil else { return }
+            cancelGlance()
+        }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
         trackingFinger = !calmly
         watchesUntil = .now + .seconds(calmly ? 1.1 : 0.3)
         animate(calmly ? 0.42 : 0.16) { turnEyes(x * 5, y * 3.5) }
-        animate(calmly ? 0.85 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+        animate(calmly ? 0.85 : 0.36) {
+            head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05)
+            leanInTile(Double(x), Double(y))
+        }
     }
 
     func releaseFinger() {
@@ -706,11 +790,23 @@ private struct HeadScene: UIViewRepresentable {
                 if greeting && isOnScreen && !isCovered { await blink() }
             }
         }
+        var side = Bool.random() ? 1.0 : -1.0
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
             guard !Task.isCancelled else { return }
-            guard isOnScreen, !trackingFinger, !isHeld, !isCovered, ContinuousClock.now > watchesUntil else { continue }
+            guard freeToLook else { continue }
+            if bento != nil {
+                if Int.random(in: 0..<4) != 0 {
+                    look(side * .random(in: 0.62...0.98), .random(in: -0.28...0.30), seconds: 0.46)
+                    side = -side
+                    try? await Task.sleep(for: .seconds(Double.random(in: 0.85...1.48)))
+                    guard !Task.isCancelled, freeToLook else { continue }
+                }
+                look(0, 0, seconds: 0.44)
+                if Bool.random() { await blink() }
+                continue
+            }
             if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
             else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
             else { look(0, 0, seconds: 0.8) }
@@ -738,6 +834,7 @@ private struct HeadScene: UIViewRepresentable {
     @objc private func pulled(_ pull: UIPanGestureRecognizer) {
         switch pull.state {
         case .began, .changed:
+            cancelGlance()
             isHeld = true
             if pull.state == .began { hand = StrokeSense(); purr.prepare() }
             let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
@@ -793,7 +890,15 @@ private struct HeadScene: UIViewRepresentable {
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let now = ContinuousClock.now
         taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
-        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1), mood: expression)
+        let next: HeadMove
+        if bento != nil {
+            cancelGlance()
+            look(0, 0, seconds: still ? 0 : 0.25)
+            let choices: [HeadMove] = [.wink, .shy, .nods, .giggle]
+            next = choices.filter { $0.name != played.last }.randomElement() ?? .wink
+        } else {
+            next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1), mood: expression)
+        }
         // Dizzy already: he shakes it off first.
         if next == .dizzy, move?.kind == .dizzy, reaction != nil { return }
         played = played.suffix(3) + [next.name]
@@ -836,6 +941,7 @@ private struct HeadScene: UIViewRepresentable {
     /// Only sideways, so the page can still be scrolled over the head.
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard let pull = recognizer as? UIPanGestureRecognizer else { return true }
+        if bento != nil && (still || waiting) { return false }
         let way = pull.velocity(in: view)
         return abs(way.x) > abs(way.y)
     }

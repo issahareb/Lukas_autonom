@@ -21,7 +21,10 @@ struct VoicePage: View {
         GeometryReader { space in
             let place = space.frame(in: .global).origin
             ZStack {
-                LinearGradient(colors: [Color(uiColor: UIColor(hex: 0x1B2233)), Color(uiColor: UIColor(hex: 0x0C0F16))], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                Color.paper.ignoresSafeArea()
+                RadialGradient(colors: [Color.glow.opacity(0.11), Color.glow.opacity(0)],
+                               center: .center, startRadius: 0, endRadius: space.size.width * 0.68)
+                    .ignoresSafeArea().allowsHitTesting(false)
                 if let voice { VoiceLight(voice: voice, head: head).ignoresSafeArea(edges: .bottom) }
                 if let line { VoiceLineHolder(line: line).frame(width: 1, height: 1).opacity(0.02).id(ObjectIdentifier(line)) }
                 content(min(space.size.width * 0.66, space.size.height * 0.4, 330))
@@ -121,12 +124,13 @@ struct VoicePage: View {
     // MARK: Buttons
 
     private var controls: some View {
-        HStack(spacing: 44) {
+        HStack(spacing: 24) {
             round(voice?.isMuted == true ? "mic.slash.fill" : "mic.fill", voice?.isMuted == true ? t("Microphone on", "Mikrofon einschalten") : t("Microphone off", "Mikrofon ausschalten"),
                   filled: voice?.isMuted == true) { voice?.isMuted.toggle() }
                 .disabled(voice?.isOver != false).opacity(voice?.isOver != false ? 0.4 : 1).accessibilityIdentifier("mute")
             round("xmark", t("End the conversation", "Gespräch beenden"), filled: true, leave).accessibilityIdentifier("end-voice")
         }
+        .padding(8).background(Color.card, in: .capsule)
     }
 
     private func round(_ symbol: String, _ name: String, filled: Bool, _ action: @escaping () -> Void) -> some View {

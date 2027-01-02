@@ -131,6 +131,14 @@ public final class HTTPLukas: LukasService {
         _ = try await call("POST", "/lukas/push/follow", body: ["ticket": ticket, "conversation": conversation])
     }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
+    private struct UnreadMail: Decodable { let unread: Int?; let source: String? }
+
+    public func homeUnreadMail(cloud: Bool) async throws -> (count: Int, gmail: Bool)? {
+        let reply: UnreadMail = try await get(cloud ? "/cloud/mailbox/unread" : "/lukas/home/unread-mail")
+        guard let count = reply.unread, count > 0 else { return nil }
+        return (count, reply.source == "gmail")
+    }
+
     public func startHints() async throws -> StartHints { try await get("/lukas/prompt-suggestions") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 
@@ -140,6 +148,7 @@ public final class HTTPLukas: LukasService {
             struct Server: Decodable { var id: String; var name: String }
             var zugaenge: [Access]
             var server: [Server]?
+            var research: [Server]?
         }
         let overview: Overview = try await get("/lukas/ki/zugaenge")
         return overview.zugaenge.filter(\.verbunden).map { access in
@@ -147,6 +156,7 @@ public final class HTTPLukas: LukasService {
             let own = access.basisUrl.flatMap { URLComponents(string: $0)?.host }.map(ServerAddress.isPrivate) ?? false
             return AIProvider(id: access.id, name: access.name, own: own)
         } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
+          + (overview.research ?? []).map { AIProvider(id: $0.id, name: $0.name, own: false) }
     }
 
     public func openVoice(_ sdp: String) async throws -> VoiceConnection {
@@ -268,6 +278,7 @@ public final class HTTPLukas: LukasService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(message.turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn")
+        request.setValue("1", forHTTPHeaderField: "X-Lukas-Reply-Preview")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let ready = request
         return AsyncThrowingStream { continuation in
@@ -333,6 +344,26 @@ public final class HTTPLukas: LukasService {
     }
 
     // MARK: Decisions
+
+    public func actionReviews(in conversation: Int) async throws -> [ActionReview] {
+        guard conversation > 0 else { return [] }
+        let cards: [ActionReview] = try await get("/lukas/aktionen/chat/\(conversation)")
+        guard cards.allSatisfy({ $0.conversation == conversation && $0.id > 0 && !$0.revision.isEmpty }) else { throw LukasError.notLukas }
+        return cards
+    }
+
+    public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws {
+        guard action.id > 0, action.conversation > 0 else { throw LukasError.notLukas }
+        struct Receipt: Decodable { let id: Int; let conversation: Int; let outcome: ReviewOutcome }
+        var body: [String: Any] = ["revision": action.revision, "tool": action.tool, "outcome": outcome.rawValue]
+        if action.tool == "send_sms" {
+            if let sms = action.smsId { body["reviewedSmsId"] = sms }
+            else { body["reviewedSmsId"] = NSNull() }
+        }
+        let data = try await call("POST", "/lukas/aktionen/chat/\(action.conversation)/\(action.id)", body: body)
+        let saved = try decoded(Receipt.self, data)
+        guard saved.id == action.id, saved.conversation == action.conversation, saved.outcome == outcome else { throw LukasError.notLukas }
+    }
 
     public func approvals(conversation: Int?) async throws -> [Approval] {
         try await get("/lukas/approvals", query: conversation.map { ["conversation": String($0)] } ?? [:])

@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { phoneSchema } from "./phone-requests";
+import { vaultSchema } from "./vault-storage";
 import pg from "pg";
+import { actionSchema } from "./action-book";
 import { workspaceSchema } from "./workspace/schema";
 import { memorySchema } from "./memory-schema";
 import { fundingSchema } from "./pool-funding";
 import { poolSchema } from "./pool-schema";
 import { communitySchema } from "./community-schema";
+import { computerCap } from "./computer-budget";
 import { pooling } from "./portfolio";
 
 export type Db = Pick<pg.Pool, "query">;
@@ -42,6 +45,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
 -- Keys of AI providers that people brought along, encrypted with LUKAS_CLOUD_SECRET (keys.ts).
+CREATE TABLE IF NOT EXISTS home_mailboxes (
+  account_id uuid PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  revision uuid NOT NULL UNIQUE,
+  provider text NOT NULL,
+  sealed text,
+  state_hash text,
+  proof_hash text,
+  session_hash text,
+  expires_at timestamptz,
+  CHECK ((sealed IS NULL) = (expires_at IS NOT NULL))
+);
 CREATE TABLE IF NOT EXISTS own_keys (
   id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, provider text NOT NULL CHECK (provider IN ('openai','anthropic')),
   sealed text NOT NULL, hint text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (account_id, provider));
@@ -49,6 +63,7 @@ CREATE TABLE IF NOT EXISTS ide_runs (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
   until_at timestamptz NOT NULL DEFAULT now()+interval '3 minutes', cancelled boolean NOT NULL DEFAULT false,
   PRIMARY KEY(account_id,request_id));
+ALTER TABLE ide_runs ADD COLUMN IF NOT EXISTS executing boolean NOT NULL DEFAULT false;
 -- Phones that want notifications (push.ts). follow_id: the conversation whose answer somebody waits for with a closed app.
 CREATE TABLE IF NOT EXISTS devices (
   token text PRIMARY KEY, digest text NOT NULL UNIQUE, language text NOT NULL, account_id uuid REFERENCES accounts ON DELETE CASCADE,
@@ -160,6 +175,14 @@ CREATE TABLE IF NOT EXISTS purchases (
   original_id text PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, product text NOT NULL, plan text NOT NULL,
   environment text NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz, renews boolean, signed_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS purchases_account ON purchases(account_id);
+ALTER TABLE quotas ADD COLUMN IF NOT EXISTS is_temporary boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS temporary_plans (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  issued_by uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, revoked_by uuid REFERENCES accounts ON DELETE SET NULL,
+  email text NOT NULL, plan text NOT NULL CHECK (plan IN ('pro','max')),
+  created_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, revoked_at timestamptz,
+  CHECK (account_id <> issued_by), CHECK (ends_at > created_at AND ends_at <= created_at + interval '720 hours'));
+CREATE INDEX IF NOT EXISTS temporary_plans_account ON temporary_plans(account_id,ends_at) WHERE revoked_at IS NULL;
 CREATE TABLE IF NOT EXISTS invites (
   id serial PRIMARY KEY, digest text NOT NULL UNIQUE, note text NOT NULL, plan text NOT NULL, days int NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
@@ -220,7 +243,18 @@ CREATE TABLE IF NOT EXISTS computer_work (
 CREATE INDEX IF NOT EXISTS computer_work_active ON computer_work(account_id, machine, expires_at);
 CREATE TABLE IF NOT EXISTS computer_waste (id serial PRIMARY KEY, name text NOT NULL, machine text, next_at timestamptz NOT NULL DEFAULT now());
 -- The disk of a computer lies at another company. Whatever way an account goes, it is noted here until it is deleted there too.
-CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO cloud.computer_waste(name,machine) VALUES(OLD.name,OLD.machine); RETURN NULL; END $$;
+-- Keep only the meter and its exact reservation through a wipe or cascading
+-- account deletion. Never look up the account's replacement VM during cleanup.
+ALTER TABLE computer_waste ADD COLUMN IF NOT EXISTS generation uuid,
+  ADD COLUMN IF NOT EXISTS idle_hold bigint, ADD COLUMN IF NOT EXISTS up float8,
+  ADD COLUMN IF NOT EXISTS cpu float8, ADD COLUMN IF NOT EXISTS metered_at timestamptz,
+  ADD COLUMN IF NOT EXISTS final_up float8, ADD COLUMN IF NOT EXISTS final_cpu float8,
+  ADD COLUMN IF NOT EXISTS final_gb float8, ADD COLUMN IF NOT EXISTS sampled_at timestamptz;
+CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO cloud.computer_waste(name,machine,generation,idle_hold,up,cpu,metered_at)
+    VALUES(OLD.name,OLD.machine,OLD.meter_generation,OLD.idle_hold,OLD.up,OLD.cpu,OLD.metered_at);
+  RETURN NULL;
+END $$;
 CREATE OR REPLACE TRIGGER computer_gone AFTER DELETE ON computers FOR EACH ROW EXECUTE FUNCTION computer_gone();
 `;
 
@@ -233,8 +267,11 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       // Two starting instances must not create the same table at once.
       await client.query("SELECT pg_advisory_xact_lock(726513901)");
       await client.query(SCHEMA);
+      await client.query(actionSchema);
+      await client.query(vaultSchema);
       await client.query(phoneSchema);
       pooling();
+      computerCap();
       await client.query(communitySchema);
       await client.query(workspaceSchema);
       await client.query(poolSchema);
@@ -275,9 +312,15 @@ export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM skill_reports r WHERE NOT EXISTS (SELECT FROM learned_skills WHERE token=r.token)");
   await db.query("DELETE FROM image_edit_receipts WHERE created_at<now()-interval '1 day'");
   await db.query("DELETE FROM learning_drafts WHERE expires_at<=now()");
-  await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
+  await db.query(`DELETE FROM cards WHERE created_at<now()-interval '1 day' OR
+    (card->>'grund' IN ('form-submit','form-fill','form-live','skill-transfer','chat-action','skill-install')
+      AND created_at<now()-interval '5 minutes')`);
+  await db.query(`UPDATE chat_actions SET state=CASE state WHEN 'waiting' THEN 'skipped' ELSE 'uncertain' END,
+    changed_at=now() WHERE state IN ('waiting','running') AND changed_at<now()-interval '15 minutes'`);
+  await db.query(`DELETE FROM chat_actions WHERE state IN ('skipped','done','reviewed')
+    AND changed_at<now()-interval '90 days'`);
   // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
-  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND at<now()-interval '1 hour'");
+  if (!pooling()?.enforce) await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), estimated=video_id IS NOT NULL, held=false WHERE held AND NOT operator_computer AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

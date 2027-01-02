@@ -98,6 +98,41 @@ assert.equal(demand("Extrahiere nur den Preis und analysiere die Kosten.").profi
 assert.equal(demand("Lies nur den Status aus der Tabelle.", {stuck:true}).profile, "reasoning");
 assert.equal(demand("Lies nur den Status aus der Tabelle.", {usedTools:["execute_command"]}).profile, "code");
 
+// No browser, provider or website is contacted by these examples.
+const form = "https://example.org/partners Kannst du den Browser öffnen, das Formular aufrufen und für mich ausfüllen?";
+for (const task of [form, "Öffne den Browser", "Füll das Partnerformular aus.",
+  "Open https://example.org/api/build/strategy.html?premium-model and fill out the form",
+  "Öffne das Formular und trage diese Daten ein:\n1. Name\n2. Firma\n3. Projekt\n" + "Details ".repeat(200)]) {
+  for (const iteration of [1, 7, 25, 50]) {
+    const d = demand(task, { iteration, usedTools: ["browser_do"] });
+    assert.deepEqual([d.browser, d.profile, d.level, d.points], ["routine", "general", "medium", 2], task);
+  }
+}
+assert.equal(m.demandOf({userText:"weiter",previousUserText:form}).browser, "routine");
+assert.equal(demand(form, {stuck:true}).profile, "reasoning");
+assert.equal(demand(form, {usedTools:["execute_command"]}).profile, "code");
+assert.equal(demand("Programmiere eine Web-App mit einem Formular zum Ausfüllen.").profile, "code");
+assert.equal(demand("Öffne das Formular mit dem stärksten Modell.").level, "top");
+for (const task of ["Fülle das Formular aus und begründe unsere Strategie für die Bewerbung ausführlich.",
+  "Beantworte die komplexen Bewerbungsfragen überzeugend.", "Draft persuasive answers to the application questions."]) {
+  const d = demand(task);
+  assert.deepEqual([d.browser, d.profile, d.level], ["complex", "reasoning", "large"]);
+}
+const screen = {userText: form, attachmentKinds:["image"]};
+assert.equal(m.routeLukasModel(screen).model, "gpt-6.1-terra");
+const writing = { ...screen, formQuestion: true, quick: { category: "chat" } };
+assert.equal(m.routeLukasModel(writing).model, "gpt-6.2-sol");
+process.env.LUKAS_MODEL_REASONING = "openai:gpt-6.3-astra";
+assert.equal(m.routeLukasModel(writing).model, "gpt-6.1-terra", "a form cannot grant premium");
+delete process.env.LUKAS_MODEL_REASONING;
+assert.equal(m.routeLukasModel({...screen, stuck:true}).model, "gpt-6.2-sol");
+process.env.LUKAS_TEXT_ONLY_MODELS = "openai:gpt-6.2-sol";
+assert.equal(m.routeLukasModel({...screen, stuck:true}).model, "gpt-6.1-terra");
+delete process.env.LUKAS_TEXT_ONLY_MODELS;
+process.env.LUKAS_MODEL_VISION = "openai:fixed-vision";
+assert.equal(m.routeLukasModel({...screen, stuck:true}).model, "fixed-vision");
+delete process.env.LUKAS_MODEL_VISION;
+
 // The work itself says more than the wording.
 assert.equal(demand("Hallo", { usedTools: ["execute_command"] }).profile, "code");
 assert.equal(demand("ok", { usedTools: ["email_send"] }).kind, "effect");

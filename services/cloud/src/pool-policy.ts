@@ -22,8 +22,8 @@ export function limits(customers:number, exits:number, rate:number, risk:number,
   const ceiling=Math.max(0,Math.min(ordinary,unit*(customers-exits)-risk));
   const remaining=Math.max(0,ceiling-spend);
   const base=customers ? Math.floor(ceiling/customers) : 0;
-  // Keep the existing opening protection throughout the month. Time alone
-  // cannot give another user somebody's protected share.
+  // Record the full opening protection. Any temporary release is calculated
+  // separately from live balances, never deducted from this baseline.
   const protectedShare=Math.ceil(base*0.75);
   return {target,ordinary,ceiling,remaining,base,protectedShare};
 }
@@ -50,6 +50,9 @@ export function paidPeriod(t:Record<string,unknown>) {
   return {from:new Date(from),until:new Date(until),transaction:String(t.transactionId)};
 }
 
+// Keep the provisioned shape and the upper bound for metering in sync.
+export const computerResources = { cpu: 2, memoryGB: 4 } as const;
+
 export function meterDelta(prev:{up:number;cpu:number}, sample:{up:number;cpu:number;gb:number}) {
   [prev.up,prev.cpu,sample.up,sample.cpu,sample.gb].forEach(x=>{
     if(!Number.isFinite(x)||x<0) throw Error("Invalid computer reading");
@@ -67,4 +70,50 @@ export function sharedRoom(room:number, own:number, floor:number, remaining:numb
   const free=Math.max(0,remaining-allProtected);
   const fair=floor+Math.floor(safeAmount(free+alreadyShared)/peers);
   return Math.min(room,Math.max(0,fair-own));
+}
+
+// Release only idle discretionary capacity. Recomputed under the existing
+// reservation lock, never persisted as a second credit or a plan entitlement.
+export function distributeIdle(c:ReturnType<typeof limits>, allocation:{room:number;extra:number},
+  row:{member:boolean;customers:number;progress:number;own:number;kept:number;floor_amount:number;
+    risk:number;debt:number;peers:number;shared:number;exits:number}) {
+  const {customers:n,progress:p,own,kept,peers}=row;
+  const idle=Math.max(0,c.remaining-kept);
+  if (!row.member || n<2 || row.debt || row.risk || row.exits || !idle || !Number.isFinite(p) ||
+      p<0.5 || p>1 || own<c.base || !c.base) return allocation;
+  // Only release accrued surplus, ramping from mid-period to the end.
+  // Leave the opening protection, buffer, ordinary usage pace and the
+  // three-share bound of this first tier intact.
+  const surplus=Math.max(0,c.remaining-Math.ceil(c.ceiling*(1-p)));
+  const released=Math.floor(Math.min(idle,surplus)*(2*p-1)/Math.max(1,peers));
+  const fair=sharedRoom(idle,own,row.floor_amount,c.remaining,kept,peers,row.shared);
+  const bonus=Math.min(released,fair,Math.floor(c.base/2));
+  if (!bonus) return allocation;
+  const room=Math.min(fair,Math.max(0,3*c.base-own),allocation.room+bonus);
+  const extra=Math.min(c.base,allocation.extra+Math.min(room,bonus));
+  return {room:Math.max(allocation.room,room),extra:Math.max(allocation.extra,extra)};
+}
+
+// Additional headroom is a quote for this reservation, never a new balance.
+// Opening allowance plus four more shares earned over a paid service month.
+export function flexibleRoom(c:ReturnType<typeof limits>, allocation:{room:number;extra:number},
+  row:{member:boolean;customers:number;progress:number;own:number;kept:number;floor_amount:number;
+    risk:number;debt:number;peers:number;shared:number;exits:number;releasable:number}) {
+  const {progress,own,customers,peers,floor_amount:floor}=row;
+  const unchanged={...allocation,released:0};
+  if (!row.member || customers<2 || row.risk || row.debt || row.exits ||
+      !Number.isFinite(progress) || progress<=0 || progress>=1 || !c.base || !c.remaining)
+    return unchanged;
+  const personal=Math.max(0,floor-safeAmount(own));
+  const others=safeAmount(row.kept-personal);
+  const relief=Math.min(others,Math.floor(floor/2)*(customers-1),safeAmount(row.releasable));
+  const paced=Math.max(0,c.base+Math.floor(4*c.base*progress)-own);
+  const available=Math.max(0,c.remaining-(others-relief));
+  const fair=sharedRoom(available,own,floor,c.remaining,row.kept-relief,peers,row.shared);
+  const room=Math.min(paced,fair);
+  if (!room || room<allocation.room) return unchanged;
+  // The monthly plan needs a cumulative allowance, while admission always
+  // checks only the remaining amount. Never add previous bonuses repeatedly.
+  return {room,extra:Math.max(allocation.extra,own+room-c.base),
+    released:Math.max(0,room-Math.max(0,c.remaining-others))};
 }

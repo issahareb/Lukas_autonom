@@ -780,7 +780,7 @@ describe("Real chat site: navigation and input",()=>{
     const card=await screen.findByRole("region",{name:"Freigabe nötig"});
     expect(card).toHaveTextContent("+12025550123");
     expect(screen.queryByRole("button",{name:"Für diese Sitzung immer erlauben"})).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button",{name:"Erlauben"}));
+    await user.click(screen.getByRole("button",{name:"Einmal erlauben"}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe("/api/lukas/approvals/41/allow");
     expect(posts[1].body?.freigabe).toBe(41);
@@ -791,7 +791,7 @@ describe("Real chat site: navigation and input",()=>{
     for(const text of ['E-Mail senden','Dein Angebot','riskant'])expect(card).toHaveTextContent(text);
     expect(card).toHaveTextContent('Hallo, hier ist das Angebot.');
     expect(screen.queryByRole('button',{name:'Für diese Sitzung immer erlauben'})).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button',{name:'Erlauben'}));
+    await user.click(screen.getByRole('button',{name:'Einmal erlauben'}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
     expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,grafiken:true,freigabe:41}});
@@ -800,7 +800,7 @@ describe("Real chat site: navigation and input",()=>{
   it("a second open request stays open when the first one is allowed",async()=>{
     const {user,posts}=approvalChat([request(),request({id:42,argumentsPreview:'An:      andere@example.com\nBetreff: Zwei\n\nText'})]);
     await waitFor(()=>expect(screen.getAllByRole('region',{name:'Freigabe nötig'})).toHaveLength(2));
-    await user.click(screen.getAllByRole('button',{name:'Erlauben'})[0]);
+    await user.click(screen.getAllByRole('button',{name:'Einmal erlauben'})[0]);
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts.filter(p=>p.url.includes('/approvals/')).map(p=>p.url)).toEqual(['/api/lukas/approvals/41/allow']);
     expect(screen.getAllByRole('region',{name:'Freigabe nötig'})).toHaveLength(1);

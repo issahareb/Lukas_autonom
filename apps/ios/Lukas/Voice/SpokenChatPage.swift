@@ -28,9 +28,13 @@ struct SpokenChatPage: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    Image(systemName: talk.phase == .listening ? "waveform.circle.fill" : "waveform.circle")
-                        .font(.system(size: 66)).foregroundStyle(.tint).accessibilityHidden(true)
-                    Text(title).font(.title2.bold()).accessibilityIdentifier("spoken-status")
+                    Image(systemName: "waveform")
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(talk.phase == .listening ? Color.onGlow : .ink)
+                        .frame(width: 72, height: 72)
+                        .background(talk.phase == .listening ? Color.glow : .sunken, in: .circle)
+                        .accessibilityHidden(true)
+                    Text(title).font(.title2.weight(.semibold)).multilineTextAlignment(.center).accessibilityIdentifier("spoken-status")
                     if let message = talk.notice { Text(message).foregroundStyle(.secondary) }
                     if !talk.running { setup }
                     if talk.source == .screen && (talk.live ? talk.phase == .connectingVideo : talk.phase == .listening) {
@@ -136,7 +140,7 @@ struct SpokenChatPage: View {
             Button { talk.start(app, chat: chat) } label: {
                 Label(talk.live ? t("Agree and start video", "Zustimmen und Video starten") : t("Agree and start", "Zustimmen und starten"), systemImage: talk.live ? "video.fill" : "mic.fill")
                     .padding(.vertical, 6).frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).accessibilityIdentifier("spoken-start")
+            }.buttonStyle(.actionWide).accessibilityIdentifier("spoken-start")
         }
     }
 }

@@ -11,6 +11,8 @@ enum Reminders {
 
     static let approvalCategory = "lukas.approval"
     static let allowOnce = "lukas.allowOnce"
+    static let routineCategory = "lukas.routine"
+    static let prepare = "lukas.prepareRoutine"
     static let deny = "lukas.deny"
 
     static func registerActions() {
@@ -19,7 +21,10 @@ enum Reminders {
         let no = UNNotificationAction(identifier: deny, title: t("Decline", "Ablehnen"),
                                       options: [.authenticationRequired, .foreground, .destructive])
         let category = UNNotificationCategory(identifier: approvalCategory, actions: [yes, no], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        let start = UNNotificationAction(identifier: prepare, title: t("Open draft", "Entwurf öffnen"),
+                                         options: [.authenticationRequired, .foreground])
+        let routine = UNNotificationCategory(identifier: routineCategory, actions: [start], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category, routine])
     }
 
     static func allow() async -> Bool {
@@ -93,16 +98,18 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         let request = response.notification.request, id = request.identifier, content = request.content.userInfo
         let action = response.actionIdentifier
+        let skill = (content["skill"] as? String).flatMap(UUID.init(uuidString:))
+        let revision = content["revision"] as? Int
+        let routine = request.content.categoryIdentifier == Reminders.routineCategory
         let reference = request.content.categoryIdentifier == Reminders.approvalCategory && content["kind"] as? String == "decision"
             ? content["reference"] as? String : nil
         let conversation = content["kind"] as? String == "answer" ? content["conversation"] as? Int : nil
         Task { @MainActor in
             let app = AppState.shared
             if id.hasPrefix(SkillReturn.prefix) {
-                guard let owner = UserDefaults.standard.string(forKey: SkillReturn.key),
-                      app.isHosted, app.account == nil || app.account?.id.uuidString == owner else { return }
-                UserDefaults.standard.set(owner, forKey: SkillReturn.target)
-                app.tab = .settings
+                if routine, let skill, let revision, action == Reminders.prepare || action == UNNotificationDefaultActionIdentifier {
+                    SkillReturn.tapped(id: id, skill: skill, revision: revision)
+                }
                 return
             }
             if let reference {
@@ -118,6 +125,10 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         done()
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if notification.request.content.categoryIdentifier == Reminders.routineCategory {
+            done([.banner, .list])
+            return
+        }
         done(notification.request.content.categoryIdentifier == Reminders.approvalCategory ? [.banner, .list, .badge] : [.badge])
     }
 }

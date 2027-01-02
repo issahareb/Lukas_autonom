@@ -71,7 +71,13 @@ export async function githubReadPath(
   const { owner, repo } = await resolveGithubOwner(repoInput);
   const ref = ownRepoRef(repo);
 
-  const list = (pathsValue.length > 0 ? pathsValue : [""]).slice(
+  // The endpoint resolves leading slashes identically. Count unique paths
+  // before assigning per-file space. Preserve case and caller ordering.
+  const unique = new Set((pathsValue.length ? pathsValue : [""]).map(path => {
+    const cleanPath = path.replace(/^\/+/, "");
+    return cleanPath;
+  }));
+  const list = [...unique].slice(
     0,
     GITHUB_MAX_PATHS,
   );

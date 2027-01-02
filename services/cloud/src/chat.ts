@@ -11,19 +11,28 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
+import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
+import { preferred } from "@workspace/lukas-core/model/reviewed-routing";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
+import { formAddress, formTool, FormTurn } from "./forms";
+import { enabled } from "./modules";
+import { requestsFormFill } from "@workspace/lukas-core/model/task-demand";
+import { ActionBook } from "./action-book";
 import { onlyTextModel } from "@workspace/lukas-core/model/media";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
 import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
 import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
+import { BrowserProgress, escalationCause } from "@workspace/lukas-core/model/escalation";
+import { tier } from "@workspace/lukas-core/model/auto-selection";
 import { modelName } from "@workspace/lukas-core/model/frontier";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core/usage/job";
@@ -38,10 +47,12 @@ import { pooling } from "./portfolio";
 import { inTransaction } from "./db";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { OWN, ownRoute, type Keys, type OwnKey } from "./keys";
-import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
+import { allowances, objectStore } from "./vault-storage";
+import { usedStorage, chatStorage, handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
-import { announce, ASKS_BELOW, charge, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
+import { planOf, announce, ASKS_BELOW, charge, countSponsoredSearch, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
 import { clock, instructions, proTip, texts, type Language } from "./texts";
+import type { PersonalKnowledge } from "./personal-link";
 import { recall, recallBudget } from "./memory";
 import type { Profile } from "./meet";
 import { inspectWithoutSetup } from "@workspace/lukas-core/agent/skill-mcp";
@@ -66,12 +77,13 @@ type Turn = {
   own?: OwnKey;
 };
 export type Added = { key: string; text: string; priority?: boolean };
-export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean };
+export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean; /** The app draws charts and calculators. */ figures?: boolean; replyPreview?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
+class NoFreeRoute extends Error {}
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 /** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
-export type Card = { id: string; grund: "knapp" | "skill-install" | "skill-transfer"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil?: number };
+export type Card = { id: string; grund: "knapp" | "skill-install" | "skill-transfer" | "chat-action" | "form-fill" | "form-submit" | "form-live"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil?: number };
 /** Which model works, and which part of the month pays for it (plans.ts). */
 function nextStep(turn:Turn,kind:"modelStep"|"toolStep") {
   const step=turn[kind]=(turn[kind]??0)+1;
@@ -110,7 +122,11 @@ export class Chats {
   /** How long a planned job and a small call beside the conversations may take. */
   longest = 12 * 60_000;
   brief = 22_000;
-  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers, private readonly keys?: Keys) {}
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers, private readonly keys?: Keys, private readonly personal?: PersonalKnowledge) {}
+
+  async personalStatus(account: string) {
+    return this.personal?.status(account).catch(() => undefined);
+  }
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
@@ -196,7 +212,8 @@ export class Chats {
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
           // Its error can repeat what the person wrote.
           if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
-          logger.error({ err: String(error) }, "Cloud turn failed");
+          // No prompt, provider body or document content in logs.
+          logger.error({ reason: error instanceof NoFreeRoute ? "no_free_route" : "answer_failed" }, "Cloud turn failed");
           send({ error: say.noModel });
         }).finally(release) };
     } catch (error) {
@@ -271,14 +288,31 @@ export class Chats {
     const memoryContext = { saving, free, hard, background: !!job, history: estimateTokens(history.messages) };
     const memory = recallBudget(text, memoryContext);
     const view = await recall(this.pool, account, text, memory, memoryContext);
-    const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: objectStore() ? allowances[plan.name].total : plan.storage, most: plan.messageFiles } : undefined;
     const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, styleFacts: view.styleFacts, facts: view.facts, moreFacts: view.more ? true : 0, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
-    const messages: Messages = [{ role: "system", content: prompt.fixed + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
-    const usual = () => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
+    const preview = new ReplyPreview(question.replyPreview === true && !job && !saving);
+    let proposedReply: string | undefined;
+    const messages: Messages = [{ role: "system", content: prompt.fixed + (preview.enabled ? replyPreviewInstruction : "") + (question.figures && !saving ? "\n\n" + ANSWER_FIGURES + "\nFor charts, add optional sources per series aligned with values. Only use actual HTTPS links from the supplied evidence; use null for missing sources. Format simple equations in a fenced math block using ^, _, sqrt and frac." : "") + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    // Use the same memory allowance. Do not copy external rows to Cloud facts,
+    // persist a second prompt, or broadcast them to jobs or the errand helpers.
+    if (!job && !signal.aborted && this.personal && text.trim() && await allowed(this.pool, this.config, account)) {
+      const excerpt = await this.personal.context(account, text, Math.min(800, memory.remaining)).catch(() => "");
+      if (excerpt && !signal.aborted) {
+        memory.remaining -= estimateTokens(excerpt);
+        messages.splice(messages.length - 1, 0, { role: "user", content: excerpt });
+      }
+    }
+    let writing = false;
+    const usual = (stuck = false) => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, stuck, formQuestion:writing, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
+    const formPrompt = /https?:\/\//i.test(text) ? text : previous && requestsFormFill(previous) &&
+      /^(?:jetzt |bitte |dann |now |please )*(?:absenden|abschicken|sende?n?|submit|send|ausfüllen|ausfuellen|füll|fuell|fill)\b/i.test(text)
+        ? previous : text;
+    const url = !job && !verifying && !saving && !free && question.asks && enabled("web") &&
+      this.config.formBrowser && requestsFormFill(formPrompt) ? formAddress(formPrompt) : undefined;
     const direct = job ? (saving ? SAVING_TOOLS : ALONE_TOOLS) : [
-      ...(desk || selected || /(?:\bpc\b|computer|rechner|sandbox|workstation)/i.test(text) ? [COMPUTER_STATUS] : []), ...(desk && selected ? [SKILL_DEPENDENCIES] : []), ...(saving ? SAVING_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])])
+      ...(url ? [formTool] : []), ...(desk || selected || /(?:\bpc\b|computer|rechner|sandbox|workstation)/i.test(text) ? [COMPUTER_STATUS] : []), ...(desk && selected ? [SKILL_DEPENDENCIES] : []), ...(saving ? SAVING_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])])
     ];
     const inspectOnly = verifying || isCheckFollowup(text) || inspectWithoutSetup(text);
     const names = direct.flatMap(tool => tool.type==="function" ? [tool.function.name] : []);
@@ -293,7 +327,13 @@ export class Chats {
     const offer = (one: Way) => !verifying && one.pot === "strong" && helped ? withHelpers(offeredDirect) : offeredDirect;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
     let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
-    const best = !verifying && !own && !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    // A complex application starts on the normal reasoning route. Browser work
+    // earns a premium decision only through repeated model errors in this turn.
+    const eligible = !verifying && !own && !small && !saving && plan.premium;
+    let browser = eligible && demand.browser && !job ? new BrowserProgress() : undefined;
+    let triedReasoning = demand.browser === "complex";
+    let beforeUpgrade: Way | undefined;
+    const best = eligible && !demand.browser && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual(), demand.kind) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
@@ -303,6 +343,29 @@ export class Chats {
         if (!job) tip ??= say.share(share);
       }
     }
+    const browserUpgrade = async (): Promise<{ way: Way; stage: "reasoning" | "premium" } | undefined> => {
+      const fresh = await standing(this.pool, account, this.config.grants);
+      const room = Math.min(fresh.left.strong, fresh.left.paidRoom ?? Infinity);
+      if (fresh.saving || !fresh.plan.premium || !fresh.month || room <= 0 || signal.aborted || turn.added?.length) return;
+      const different = (route: ModelRoute) => route.provider !== way.route.provider || route.model !== way.route.model;
+      if (!triedReasoning) {
+        const larger = usual(true);
+        if (different(larger) && tier(larger.model) === "gross" && canTakeOver(larger, "chat"))
+          return { way: { route: larger, pot: this.potOf(larger) }, stage: "reasoning" };
+      }
+      if (room < PREMIUM_FROM || tier(way.route.model) === "premium") return;
+      const premium = this.premiumRoute(way.route.profile, way.route, demand.kind);
+      if (!different(premium) || (way.route.profile === "vision" && onlyTextModel(premium))) return;
+      const candidate: Way = { route: premium, pot: "strong" };
+      const price = this.cost(candidate, messages, offer(candidate), EXPECTED_OUTPUT);
+      if (room < price.most(WORTH.strong)) return;
+      // The protected last part of the month requires explicit permission.
+      if (fresh.month.leftPercent <= ASKS_BELOW) {
+        const share = Math.max(1, Math.round(percentOf(fresh.plan, price.expected, fresh.part)));
+        if (!question.asks || !await this.mayUse(turn, premium, way.route, share, send)) return;
+      }
+      return { way: candidate, stage: "premium" };
+    };
     if (!own && way.pot === "strong" && strong <= 0) way = lesser();
     if (tip) send({ hinweis: tip });
 
@@ -316,38 +379,89 @@ export class Chats {
       const fresh = await standing(this.pool,account,this.config.grants,!turn.own);
       if ((local && (!desk || !fresh.plan.computer)) || fresh.saving) return false;
       const active=await this.pool.query(`SELECT 1 FROM accounts a JOIN conversations c ON c.account_id=a.id
-        WHERE a.id=$1 AND c.id=$2 AND a.stopped_at IS NULL
+        WHERE a.id=$1 AND c.id=$2 AND c.lock_hash IS NULL AND a.stopped_at IS NULL
           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM learned_skills s WHERE s.id=$3 AND s.account_id=a.id
             AND s.revision=$4 AND (NOT s.imported OR s.automatic OR $5::boolean)))`,
         [account,turn.conversation,selected?.id ?? null,selected?.revision ?? null,selected?.explicit ?? false]);
       return !!active.rowCount && !signal.aborted && !turn.added?.length;
     };
-    const decideOnce = async (kind:"skill-install"|"skill-transfer", detail:string,key:string) => {
-      if (!question.asks || inspectOnly || !await live(kind==="skill-install")) return false;
+    const permitted = async () => !job && !signal.aborted && !turn.added?.length &&
+      await allowed(this.pool, this.config, account) && !signal.aborted && !turn.added?.length;
+    const book = new ActionBook(this.pool, account, turn.conversation, permitted);
+    const decideOnce = async (kind:Exclude<Card["grund"],"knapp">, detail:string,key:string) => {
+      const valid = () => kind === "chat-action" ? permitted() : live(kind==="skill-install");
+      if (!question.asks || inspectOnly || !await valid()) return false;
       if (asked.has(key)) return false;
       asked.add(key);
       const until = Date.now()+this.patience;
       // No model choices: an older client cannot accidentally approve setup.
       const card: Card = { id:randomUUID(), grund:kind, bisher:detail,
         modelle:[], status:"offen", bis:new Date(until).toISOString() };
-      return await this.waitForCard(turn,card,until,send) && await live(kind==="skill-install");
+      return await this.waitForCard(turn,card,until,send) && await valid();
     };
     const approveInstall = (source:string,packages:readonly string[]) =>
       decideOnce("skill-install",source+" · "+packages.join(", "),JSON.stringify([source,[...packages].sort()]));
     if (desk) Object.assign(desk,{approveInstall});
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
-      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }), memory);
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { attemptKey:nextStep(turn,"toolStep"), model, micros, requiresComputer: model === "computer", pot: model === "computer" ? "strong" : "search", background: turn.background }), memory,
+      // Only model-provider search depends on the plan or a personal model key.
+      { providers: !free && !own && !saving, zone: question.zone,
+        admitSearch: async () => !saving && await allowed(this.pool, this.config, account) &&
+          countSponsoredSearch(this.pool, account, this.config.grants, !!turn.background) });
     const connections = new SkillConnections(tools,signal,live,
       detail=>decideOnce("skill-transfer",detail,"transfer:"+detail),amount=>{turn.micros+=amount;});
+    let forms = url && this.config.formBrowser && !inspectOnly
+      ? new FormTurn(this.config.formBrowser,url,signal,book,decideOnce) : undefined;
+    const formSession=forms;
+    const runTool = async (name:string, args:Record<string,unknown>|undefined):Promise<ToolResult> => {
+      if (name==="browser_do" && forms && !job && await live(false)) {
+        tools.externalSkillData();
+        const result=await forms.run(args);
+        writing=forms.writing;
+        return result;
+      }
+      if (name==="browser_do") return {ok:false,text:"This form session is unavailable. Do not retry."};
+      if (!names.includes(name)) return {ok:false,text:"Unknown tool"};
+      if (!args) return {ok:false,invalidArguments:true,text:"Invalid tool arguments."};
+      if (job || !["plan_job","delete_job","save_memory","forget_memory",
+          "computer_install","computer_run","computer_write","computer_download"].includes(name)) {
+        return tools.run(name,args,signal);
+      }
+      // Only effective parameters belong to the key. Unused model-supplied
+      // properties and a different package order must not evade an open hold.
+      const fields: Record<string,string[]> = {plan_job:["title","instruction","time","days","date"],
+        delete_job:["id"],save_memory:["fact"],forget_memory:["id"],computer_install:["source","packages"],
+        computer_run:["command"],computer_write:["path","content"],computer_download:["path","url"]};
+      const identity = fields[name].map(k => {
+        const v=args[k];
+        return Array.isArray(v) ? [...v].sort() : typeof v==="string" && k!=="content" ? v.trim() : v;
+      });
+      return book.perform(name,identity,async dispatch=>{
+        if (name==="delete_job" || name==="forget_memory") {
+          const id=Number.isSafeInteger(args.id) ? Number(args.id) : 0;
+          const memory=name==="forget_memory";
+          const target=(await this.pool.query<{label:string}>(memory
+            ? "SELECT left(text,300) AS label FROM facts WHERE account_id=$1 AND id=$2"
+            : "SELECT title AS label FROM jobs WHERE account_id=$1 AND id=$2", [account,id])).rows[0];
+          if (!target) return {ok:false,text:"Item unavailable."};
+          const what=language==="de" ? (memory?"Erinnerung löschen":"Auftrag löschen") : (memory?"Delete memory":"Delete job");
+          const detail=what+" #"+id+"\n"+JSON.stringify(target.label);
+          if (!await decideOnce("chat-action",detail,name+":"+id)) return {ok:false,text:"Deletion not approved. Do not retry."};
+        }
+        return tools.run(name,args,signal,dispatch);
+      });
+    };
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     const show = (step: Step) => { steps.push(step); send({ step }); };
     const correctionPending = () => turn.added?.some(item => item.priority) ?? false;
+    const readStrategy = new ReadStrategy();
     const hear = async () => {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
         const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
         if (!saved) return;
         messages.push({ role: "user", content: more });
+        readStrategy.reset();
         tools.hear(more);
         send({ hinzugefuegt: { key, messageId: saved.id } });
       }
@@ -386,7 +500,7 @@ export class Chats {
         hint.content += capabilityReport(selected,names,computer,result);
         if (verifying) hint.content += "\nOnly check the previous task. No setup, writes or new actions.";
       }
-      if (hard && !correctionPending() && !verifying && way.pot === "strong") {
+      if (hard && !demand.browser && !correctionPending() && !verifying && way.pot === "strong") {
         const started = Date.now();
         send({ tool: "ask_helpers", input: "" });
         const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
@@ -398,11 +512,43 @@ export class Chats {
           messages.push({ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "ask_helpers", arguments: JSON.stringify({ tasks: ["Prepare this task."] }) } }] }, { role: "tool", tool_call_id: id, content: report });
         }
       }
-      for (let round = 1; ; round++) {
+      rounds: for (let round = 1; ; round++) {
         if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
+        if (turn.added?.length) { browser = undefined; forms = undefined; writing = false; }
         await hear();
+        if (writing && !triedReasoning && !saving && !own && !small) {
+          triedReasoning = true;
+          const larger=usual();
+          if (larger.provider===way.route.provider && tier(larger.model)==="gross" && larger.model!==way.route.model) {
+            beforeUpgrade=way;
+            way={route:larger,pot:this.potOf(larger)};
+          }
+        }
+        if (browser && escalationCause(browser.difficulty()) && round < plan.rounds) {
+          browser = undefined;
+          const upgrade = await browserUpgrade();
+          signal.throwIfAborted();
+          if (turn.added?.length) await hear();
+          else if (upgrade) {
+            beforeUpgrade = way;
+            way = upgrade.way;
+            if (upgrade.stage === "reasoning") {
+              triedReasoning = true;
+              browser = new BrowserProgress();
+            }
+          }
+        }
         const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
         let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
+        // A preflight or a click never grants spending authority. If the
+        // reservation lost a race, fall back without replaying any tool.
+        if (!held && beforeUpgrade) {
+          way = beforeUpgrade;
+          beforeUpgrade = undefined;
+          browser = undefined;
+          offered = offer(way);
+          held = await this.reserve(turn, way, messages, offered, longest);
+        }
         // The strong models have used their part. The small one finishes the work.
         if (!held && way.pot === "strong") { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
         if (!held && round === 1) throw new Spent();
@@ -413,16 +559,23 @@ export class Chats {
         const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
-        const result = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
+        preview.reset();
+        const raw = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
           route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
           onDelta: (delta) => {
-            if (delta.art === "neu") { draft = ""; thought = ""; send({ neustart: true }); return; }
+            if (delta.art === "neu") { preview.reset(); draft = ""; thought = ""; send({ neustart: true }); return; }
             turn.output += delta.text.length / 4;
-            if (delta.art === "text") { draft += delta.text; send({ delta: delta.text }); } else { thought += delta.text; send({ denken: delta.text }); }
+            if (delta.art === "text") {
+              draft += delta.text; // Meter the entire generation, including the preview.
+              const visible = preview.visible(delta.text);
+              if (visible) send({ delta: visible });
+            } else { thought += delta.text; send({ denken: delta.text }); }
           },
         }), () => draft.length + thought.length);
+        const parsed = preview.split(raw.content, raw.finishReason, !raw.toolCalls.length);
+        const result = { ...raw, content: parsed.content };
         turn.model = result.route.model;
         send({ modell: result.route.model, eigenerServer: !!result.route.base });
         keepThought();
@@ -433,14 +586,20 @@ export class Chats {
           draft = "";
           continue;
         }
-        if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
+        if (!result.toolCalls.length || last) {
+          content = result.content.trim();
+          if (!correctionPending()) proposedReply = parsed.draft;
+          break;
+        }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
         // The thinking path of an own server goes back to that server only, never to the next provider.
-        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, raw));
+        const evidence:string[] = [], failedReads:boolean[] = [];
+        let invalidArguments = 0;
         for (const call of result.toolCalls) {
           const started = Date.now();
           // The exact external payload belongs on the decision card only.
-          const stepInput=call.name==="skill_mcp_call" ? "" : call.arguments.slice(0,2000);
+          const stepInput=call.name==="skill_mcp_call" || call.name==="browser_do" ? "" : call.arguments.slice(0,2000);
           send({ tool: call.name, input:stepInput });
           if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
           let outcome: ToolResult;
@@ -457,7 +616,9 @@ export class Chats {
           } else if (verifying && !readonly.has(call.name)) {
             outcome = {ok:false,text:"Read-only verification. No change was made."};
           } else if (call.name==="skill_mcp_call" && !inspectOnly && names.includes("skill_mcp_call")) {
-            outcome=await connections.call(toolArguments(call.arguments));
+            const args=toolArguments(call.arguments), transfer=connections.transfer(args);
+            outcome=transfer ? await book.perform(call.name,transfer,dispatch=>connections.call(args,dispatch))
+              : await connections.call(args);
           } else if (call.name === "ask_helpers") {
             const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
             const back = reports.filter((report) => report !== undefined);
@@ -465,28 +626,49 @@ export class Chats {
             if (reports.length && !back.length) helped = false;
             outcome = back.length ? { ok: true, text: back.map((report, i) => (back.length > 1 ? `HELPER ${i + 1}\n` : "") + (report || "Found nothing.")).join("\n\n") }
               : { ok: false, text: reports.length ? "Your helpers do not answer." : "tasks is missing" };
-          } else outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
+          } else outcome = await runTool(call.name, toolArguments(call.arguments));
+          if (outcome.invalidArguments) invalidArguments++;
           if (outcome.micros) turn.micros += outcome.micros;
           const step: Step = { tool: call.name, input:stepInput, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           show(step);
+          if (formSession?.blocked) {
+            content = language==="de"
+              ? "Die Website verlangt eine Sicherheitsprüfung. Ich habe angehalten. Ein Versand ist nicht bestätigt."
+              : "The site requires verification. I stopped. Submission is unconfirmed.";
+            break rounds;
+          }
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
+          evidence.push(outcome.text);
+          failedReads.push(!outcome.ok);
         }
+        messages.push(...readStrategy.observe(result.toolCalls,evidence,failedReads));
+        browser?.tools(result.toolCalls.length, invalidArguments, false);
       }
     } catch (error) {
       // Half a result of a job is no result.
       if (!(signal.aborted || error instanceof Halted) || job) throw error;
       stopped = true;
       keepThought();
-      content = draft.trim() || say.halted;
-    }
+      content = preview.split(draft, null, false).content.trim() || say.halted;
+    } finally { await formSession?.close(); }
+    if (turn.added?.length) proposedReply = undefined;
     turn.added = undefined;
     if (!content) throw Error("Empty answer");
     if (job) return { answer: content, steps };
     // The conversation may be gone by now. Then there is nothing to keep.
-    await inTransaction(this.pool, async (client) => {
+    const answerId = await inTransaction(this.pool, async (client) => {
       // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
-      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
+      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR UPDATE", [account]);
       if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
+      if (tools.given.length) {
+        const size = tools.given.reduce((n,f)=>n+f.data.length+Buffer.byteLength(f.layout ?? ""),0);
+        const current = (await planOf(client,account,this.config.grants)).plan;
+        if (await chatStorage(client,account)+size > current.storage ||
+            await usedStorage(client,account)+size > (objectStore() ? allowances[current.name].total : current.storage)) {
+          tools.given.length = 0;
+          content += language === "de" ? "\nDatei konnte wegen des Speicherlimits nicht gespeichert werden." : "\nStorage limit reached. File was not saved.";
+        }
+      }
       if (turn.model) await client.query("UPDATE messages SET modell=$2 WHERE id=(SELECT max(id) FROM messages WHERE conversation_id=$1 AND role='user')", [turn.conversation, JSON.stringify({ modell: turn.model, denktiefe: null, auto: true })]);
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
@@ -497,8 +679,14 @@ export class Chats {
         [saved.id,selected.id,account,selected.explicit,selected.revision]);
       if (saved && selected && !selected.inspectionOnly && !stopped) await bindVerified(client,account,saved.id,selected,steps,names,connections.bindings);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
+      return saved?.id;
     });
-    if (!stopped) send({ content });
+    if (!stopped) {
+      send({ content });
+      const nextMessage = groundedPreview(proposedReply, content);
+      if (answerId && nextMessage)
+        send({ replyPreview: { conversationID: turn.conversation, messageID: answerId, text: nextMessage } });
+    }
     send({ done: true });
     return;
   }
@@ -508,6 +696,7 @@ export class Chats {
    * It is paid from the part of the small model, which the strong ones cannot take.
    */
   private async errand(turn: Turn, way: Way, context: Messages, tools: Toolbox, show: (step: Step) => void, send: (event: ChatEvent) => void): Promise<string | undefined> {
+    const strategy = new ReadStrategy();
     const { signal } = turn.controller, messages = [...context];
     try {
       for (let round = 1; ; round++) {
@@ -520,16 +709,19 @@ export class Chats {
         }), () => written);
         if (!result.toolCalls.length || last) return reported(result.content.trim());
         messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        const failed = new Set<string>();
         const done = await together(result.toolCalls.map(async (call) => {
           const started = Date.now(), input = call.arguments.slice(0, 2000);
           send({ tool: call.name, input });
           // Only what was offered: a page must not talk a helper into anything else.
           const outcome = HELPER_TOOLS.some((tool) => tool.type === "function" && tool.function.name === call.name) ? await tools.run(call.name, toolArguments(call.arguments), signal) : { ok: false, text: "Unknown tool" } as ToolResult;
+          if (!outcome.ok) failed.add(call.id);
           turn.micros += outcome.micros ?? 0;
           show({ tool: call.name, input, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started });
           return { role: "tool" as const, tool_call_id: call.id, content: outcome.text };
         }));
         messages.push(...done);
+        messages.push(...strategy.observe(result.toolCalls,done.map(x=>x.content),result.toolCalls.map(call=>failed.has(call.id))));
       }
     } catch (error) {
       if (signal.aborted || error instanceof Halted) throw error;
@@ -554,23 +746,38 @@ export class Chats {
     await this.pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [card.id, turn.conversation, JSON.stringify(card)]);
     send({ frontier: card });
     let allowed: boolean | null = null;
-    while (allowed === null && !signal.aborted && Date.now() < until) {
+    while (allowed === null && !signal.aborted && !turn.added?.length && Date.now() < until) {
       await new Promise((later) => setTimeout(later, 400));
       allowed = (await this.pool.query<{ allowed: boolean | null }>("SELECT allowed FROM cards WHERE id=$1", [card.id])).rows[0]?.allowed ?? null;
     }
     // Taken away with the last look at it, so that a yes at the last moment counts or is refused, never lost.
-    const { rows: [end] } = await this.pool.query<{ allowed: boolean | null }>("DELETE FROM cards WHERE id=$1 RETURNING allowed", [card.id]);
+    const { rows: [end] } = await this.pool.query<{ allowed: boolean | null }>("DELETE FROM cards WHERE id=$1 AND conversation_id=$2 RETURNING allowed", [card.id,turn.conversation]);
     send({ frontier: { ...card, status: end?.allowed ? "erlaubt" : "abgelehnt" } });
-    return !!end?.allowed && !signal.aborted;
+    return !!end?.allowed && !signal.aborted && !turn.added?.length;
   }
-  async card(conversation: number): Promise<Card | null> {
-    return (await this.pool.query<{ card: Card }>("SELECT card FROM cards WHERE conversation_id=$1 AND allowed IS NULL AND created_at>now()-interval '2 minutes' ORDER BY created_at DESC LIMIT 1", [conversation])).rows[0]?.card ?? null;
+  async card(conversation: number, account: string): Promise<Card | null> {
+    return (await this.pool.query<{card:Card}>(`SELECT k.card FROM cards k JOIN conversations c ON c.id=k.conversation_id
+      WHERE c.id=$1 AND c.account_id=$2 AND c.lock_hash IS NULL AND k.allowed IS NULL
+      AND (k.card->>'bis')::timestamptz>clock_timestamp() ORDER BY k.created_at DESC LIMIT 1`,
+      [conversation,account])).rows[0]?.card ?? null;
   }
-  /** The first answer counts, whichever instance it reaches. */
-  async decide(conversation: number, id: string, allow: boolean, choice?: unknown): Promise<Card | undefined> {
-    const { rows: [row] } = await this.pool.query<{ card: Card }>(`UPDATE cards SET allowed=$3 WHERE conversation_id=$1 AND id::text=$2 AND allowed IS NULL
-      AND (NOT $3 OR card->>'grund' NOT IN ('skill-install','skill-transfer') OR ((card->>'bis')::timestamptz>clock_timestamp() AND
-        $4::text=(CASE WHEN card->>'grund'='skill-install' THEN 'install:' ELSE 'transfer:' END)||id::text)) RETURNING card`, [conversation,id,allow,typeof choice==="string"?choice:null]);
+
+  // First answer wins. Only the exact action-specific token can authorize a
+  // write. A model selection or a stale card cannot become a tool grant.
+  async decide(conversation:number, id:string, allow:boolean, choice:unknown, account:string):Promise<Card|undefined> {
+    const {rows:[row]} = await this.pool.query<{card:Card}>(`UPDATE cards k SET allowed=$3
+      FROM conversations c JOIN accounts a ON c.account_id=a.id WHERE c.id=k.conversation_id AND c.id=$1
+      AND a.id=$5 AND c.lock_hash IS NULL AND k.id::text=$2 AND k.allowed IS NULL AND
+      (NOT $3 OR (a.stopped_at IS NULL AND (k.card->>'bis')::timestamptz>clock_timestamp() AND
+        CASE k.card->>'grund'
+          WHEN 'knapp' THEN true
+          WHEN 'skill-install' THEN $4::text='install:'||k.id::text
+          WHEN 'skill-transfer' THEN $4::text='transfer:'||k.id::text
+          WHEN 'chat-action' THEN $4::text='action:'||k.id::text
+          WHEN 'form-fill' THEN $4::text='fill:'||k.id::text
+          WHEN 'form-live' THEN $4::text='live:'||k.id::text
+          WHEN 'form-submit' THEN $4::text='submit:'||k.id::text
+          ELSE false END)) RETURNING k.card`,[conversation,id,allow,typeof choice==="string"?choice:null,account]);
     return row && { ...row.card, status: allow ? "erlaubt" : "abgelehnt" };
   }
 
@@ -583,13 +790,14 @@ export class Chats {
     // The daily amount is used up: only what costs nothing per question may answer.
     const paid = potEmpty ? [] : this.config.freeModels.map((spec) => chosenRoute(spec, "fast")).filter((route) => canTakeOver(route, "chat"));
     const [first, ...backup] = needsModel ? [...paid, ...own] : [...own, ...paid];
-    if (!first) throw Error("No model for the free plan");
+    if (!first) throw new NoFreeRoute("No model for the free plan");
     return { ...first, ...(backup.length ? { backup } : {}) };
   }
 
   /** The first connected premium model. The normal choice takes over when it does not answer. */
-  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute): ModelRoute {
-    const [first, ...others] = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
+  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute, task: string): ModelRoute {
+    const eligible = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
+    const [first,...others] = preferred(eligible,task,(a,b)=>tier(a)==="premium" && tier(b)==="premium");
     return first ? { ...first, backup: [...others, usual] } : usual;
   }
 

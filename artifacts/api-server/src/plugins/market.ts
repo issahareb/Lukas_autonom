@@ -16,6 +16,7 @@ import {
   exchange,
   googleId,
   googleUrl,
+  gmailUnread,
   readGoogle,
   ready,
   session,
@@ -678,5 +679,19 @@ export function personalPlugins(db: Store, gates: Gates) {
       busy = false;
     }
   }
-  return { owner, oauth, tick };
+  async function unreadGmail(): Promise<number | null> {
+    if (!enabled() || gates.paused()) return null;
+    const row = await get("gmail");
+    if (!row.secret) return null;
+    await guard(true);
+    const { config, publicStatus } = await providerSettings(db);
+    if (!ready("gmail", config)) return null;
+    const access = await session(open(row), config, publicStatus.google.source === "server");
+    await guard(true);
+    const count = await gmailUnread(access);
+    await guard(true);
+    const current = await get("gmail");
+    return current.secret && current.revision === row.revision ? count : null;
+  }
+  return { owner, oauth, tick, unreadGmail };
 }

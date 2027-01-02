@@ -142,6 +142,19 @@ The optional cloud console requires `LUKAS_CLOUD_IDE=on` **and** both computer v
 token limited to the empty computer environment. Keep it out of the app, GitHub, logs and chat. If Apple
 DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a sign-in method first.
 
+#### Computers for invited accounts and temporary access
+
+Redeeming a Pro or Max invitation or receiving a verified temporary upgrade
+makes the account eligible for its own disk. The account ID comes from the
+session. Reopening the workspace uses the same disk even after a plan change.
+Expiry or revocation blocks new commands. The retention and deletion rules
+above still apply.
+
+The [operator computer budget](COMMUNITY.md#operator-computer-budget) covers
+these accounts even before the first subscription. The IDE can run a program
+without a model call. Chat, search and other paid services still need their
+own available budget.
+
 #### Railway service settings
 
 Configure the hosted service directly in [Railway service settings](https://docs.railway.com/deployments/monorepo#deploying-a-shared-monorepo)
@@ -325,7 +338,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT` | no | [News by e-mail](#news-by-e-mail): the sender, and who is responsible (`\n` starts a new line). Both or none. Needs the address and the mail settings above |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
-| `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
+| `LUKAS_CLOUD_FREE_MODEL` | no | Hosted Free models in priority order. Defaults to `anthropic:claude-haiku-5-5` when only the Anthropic key is present, otherwise `openai:gpt-6-luna` |
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `0.5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
 | `LUKAS_CLOUD_JOBS` | no | `on` switches work at fixed times on. Off by default |
@@ -339,8 +352,13 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
 | `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
+| `LUKAS_CLOUD_TEST_COMPUTER_MICROS` | no | Shared monthly limit for invited and temporary computers in micro-USD. Default and maximum 5,000,000. Zero disables new sponsored work. |
 | `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
-| `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
+| `LUKAS_CLOUD_COMPUTER_PREPARE` | no | Set to `off` to use only an existing versioned base. Otherwise an enabled computer environment prepares its missing base once at service startup. |
+| `LUKAS_NIMBLE` | no | `on` selects sponsored web research across all plans, including guests and personal model keys. Read [Nimble setup](../../docs/nimble.md) first. |
+| `NIMBLE_API_KEY` | no | Service secret for one dedicated grant and database. |
+| `LUKAS_NIMBLE_TEMPLATES` | no | Approved HTTPS path prefixes mapped to URL-only Extract Templates. |
+| `BRAVE_SEARCH_API_KEY` | no | When Nimble is off, web search with Brave. Without it DuckDuckGo searches, and for paid plans OpenAI or Claude, see [Web search](../../docs/web-search.md) |
 
 With own servers only, the Free plan works without any model provider.
 
@@ -393,3 +411,36 @@ Withdrawal cannot recall work already sent to processors. Logging out alone leav
 Independently verify service agreements, subprocessors, retention and deletion before launch.
 The JSON account export lists attachment metadata, not attachment bytes or a computer image.
 Do not start a store deployment with the environment of the internal invitation tests.
+
+## Home mailbox
+
+The iPhone settings page under Plugins connects one inbox per signed-in, non-guest account. Cloud never imports Personal credentials. The account response carries a mailbox revision only. Disconnect removes the encrypted connection and any pending handoff. Account deletion cascades to the mailbox. To withdraw provider consent as well, remove the grant or app password at the provider.
+
+- Configure the existing `LUKAS_CLOUD_SECRET` to enable encrypted storage. IMAP uses TLS on port 993 and fixed provider hosts for iCloud, Yahoo, Fastmail, GMX and WEB.DE. The phone supplies an app password at connection time only.
+- Gmail uses the Gmail plugin provider with a separate web OAuth registration. Set `LUKAS_CLOUD_GMAIL_CLIENT`, `LUKAS_CLOUD_GMAIL_SECRET` and `LUKAS_CLOUD_GMAIL_ORIGIN` (public HTTPS origin of Cloud, no path). Enable the Gmail API and register the exact redirect `<origin>/api/plugins/google/callback`. Exclude callback query strings and request bodies from logs. The iOS Google sign-in client does not grant mail access.
+- The callback returns to the phone. The original signed-in session must finish the one-use PKCE exchange within ten minutes. The Gmail plugin requests only `gmail.metadata` and reads `messagesUnread` for INBOX. IMAP uses only STATUS UNSEEN. No message bodies or subjects are returned or fed to a model.
+- The app shows available providers from GET /api/cloud/mailbox. A missing Gmail registration hides Gmail. A failed provider, an absent connection or a zero count leaves the slot to other home content.
+
+## Chat approvals and action history
+
+Cloud uses its own `cloud.chat_actions` table. A reservation is scoped to the account and conversation. An unresolved identical operation holds across chats on that account. The original, unlocked conversation is the only place to record a review. The hold survives an interrupted handoff. A review records the observation and releases the hold without scheduling a retry. The account export includes action metadata for unlocked conversations. Deleting the conversation deletes its action history.
+
+Installations, external skill transfers with arguments, deletion of a scheduled job or memory, form previews and form submissions use expiring, single-use cards. The first valid decision wins. A preview is never a grant to submit. A missing client capability, expiry, cancellation or refusal leaves the operation unapproved. Unanswered reservations expire after 15 minutes. A dispatch without a receipt becomes uncertain. Cleanup retains unresolved actions and removes completed records after 90 days.
+
+### Optional Cloud form browser
+
+The form tool is off unless both `LUKAS_CLOUD_BROWSER_URL` and `LUKAS_CLOUD_BROWSER_TOKEN` are configured. Use an isolated browser service with the matching `LUKAS_BROWSER_TOKEN`, an HTTPS origin or a private Railway service origin, and the web module. The browser service must support `/cloud/v1/form` and `/cloud/v1/live`. Route a live session to the same browser instance for its lifetime. A missing session stops the operation. There is no fallback to the unrestricted browser endpoint.
+
+Eligible interactive chats on a paid plan or using a personal model key can inspect one explicit public HTTPS URL and preview a simple HTML form. The static path uses a fresh context with site scripts disabled on each phase. It accepts a single same-origin POST form with plain text, email, phone, URL or textarea fields. Logins, payments, file uploads, embedded forms and cross-origin entry are outside this scope. The service re-reads the form and compares its field layout and destination before sending the approved values. A click or HTTP success alone does not count as a submission receipt. An ambiguous response leaves the action open for review.
+
+### Dynamic forms and site verification
+
+A read-only inspection that finds no supported static form can open the same URL in a temporary Chromium session. On a landing page it can follow one clearly labeled same-origin application link. Detected verification stops static inspection. A live page can clear its own check during a short passive wait. An outstanding check ends the turn without interaction, handover, retries or an upgrade request.
+
+Live entry requires approval of the destination and values in chat. The site may save input immediately. Sending requires a separate one-time approval. Only a single, unambiguous same-origin POST form with a matching layout, original submitter and unchanged entries is supported. A successful response and a visible confirmation are required. If the result is uncertain, the chat action stays open for review. Closing the turn releases the temporary browser.
+
+### Prepared computer disks
+
+The computer environment must be dedicated to this service. A configured installation uses one temporary, billable, isolated builder when its regional base is missing. This is separate from customer compute. No customer checkpoint, repository, runtime environment variables or service credentials are copied to the disk. The builder installs the packages and checks Python, JavaScript, the working directory, privileges and network isolation before saving. Its disk name is derived from the region and the setup and verification scripts. Startup uses a PostgreSQL session lock across replicas. A failed build never publishes an incomplete disk or falls back to installing software during a user request. Inspect the error and correct the cause before restarting the service.
+
+Each new computer starts from that base. Restores use only the account's own UUID disk. A deletion keeps the prior meter generation and idle reservation in the cleanup queue until destruction is confirmed. Missing readings remain estimated for reconciliation. Never clear historical reservations based only on equal amounts or inferred ownership.

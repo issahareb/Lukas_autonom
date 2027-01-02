@@ -7,6 +7,12 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { mailboxRoutes, gmailReturn } from "./mailbox";
+import { hasPersonalHistory, historyPage } from "./personal-history";
+import { chatReviews, reviewAction } from "./action-book";
+import { inTransaction } from "./db";
+import { capacity, vaultRoutes } from "./vault";
+import { chatStorage } from "./files";
 import { paths, enabled } from "./modules";
 import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -21,11 +27,13 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
-import { runInWorkspace } from "./workbench";
+import { runInWorkspace, WorkspaceError } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
 import { skillNotice } from "./workspace/store";
+import { stripeEvents } from "./workspace/stripe-events";
+import { shopSession,shopToken,shopPages } from "./workspace/shop";
 import { workspaceRoutes, sharedResults, exportWorkspace } from "./workspace/workspace";
 import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
@@ -33,6 +41,7 @@ import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { PhoneRequests, application, decision, validId } from "./phone-requests";
 import { Invites } from "./invites";
+import { activeGrants, grantInput, grantPlan } from "./temporary-plans";
 import { News, newsPage } from "./news";
 import type { Jobs } from "./jobs";
 import { isOwnProvider, KeyRefused, Keys, OWN } from "./keys";
@@ -80,6 +89,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   for (const key of Object.keys(paths) as Array<keyof typeof paths>) {
     if (!enabled(key)) app.use(paths[key], (req, _res, next) => next(missing(req)));
   }
+  stripeEvents(app,pool,limit(300,MINUTE,"skill-stripe"));
   app.use(express.json({ limit: "1mb" }));
 
   // --- Without an account ---------------------------------------------------------------------
@@ -90,7 +100,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         factor: factor(plan), searches: plan.month?.searches ?? 0,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
+        atOnce: plan.turns, storage: capacity(plan).total, maxFile: capacity(plan).maxFile, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
         ...(config.ide && plan.computer && computers ? { ide: true } : {}),
       })),
     });
@@ -148,15 +158,28 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   sharePages(app, pool, limit(90, MINUTE, "skill-view"));
 
   // --- From here on somebody is signed in -------------------------------------------------------
+  shopSession(app,identity,entry);
+  shopPages(app,pool,limit(90,MINUTE,"skill-shop"));
   sharedResults(app, pool, limit(60, MINUTE, "workspace-link"));
+  app.get("/api/plugins/google/callback", limit(60, MINUTE, "gmail-callback"), gmailReturn);
   app.use("/api", async (req, _res, next) => {
-    const token = bearer(req), account = await identity.account(token);
+    const token = bearer(req) ?? shopToken(req), account = await identity.account(token);
     if (!token || !account) throw new Declined(401, say(req).signIn);
     Object.assign(req, { account, token });
     next();
   });
   const who = (req: Request) => (req as Signed).account;
+  // Signed computer requests share an account budget across devices, not a
+  // household NAT address. The global IP guard still runs before authentication.
+  const computerLimit = (count: number) => rateLimit({
+    windowMs: MINUTE, limit: count, standardHeaders: false, legacyHeaders: false,
+    keyGenerator: req => who(req),
+    handler: (req, _res, next) => next(new WorkspaceError(429, "frequency", say(req).tooFast)),
+  });
 
+  mailboxRoutes(app, pool, config.secret, who, bearer, limit(30, MINUTE, "mailbox"), limit(8, 10 * MINUTE, "mail-connect"));
+
+  vaultRoutes(app, pool, config, who);
   const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
   app.put("/api/cloud/permission", async (req, res) => {
     if (!config.store) throw missing(req);
@@ -173,13 +196,29 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.status(204).end();
   });
   app.get("/api/cloud/account", async (req, res) => {
-    const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
-    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
-      `SELECT name, email, profile, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
+    const account = who(req), { plan, until, temporary } = await planOf(pool, account, config.grants);
+    const owner = await invites.isOwner(account);
+    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; mailbox: string | null; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
+      `SELECT name, email, profile, (SELECT revision FROM home_mailboxes WHERE account_id=$1 AND sealed IS NOT NULL) AS mailbox, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner: await invites.isOwner(account), news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+      personalKnowledge: await chats.personalStatus(account),
+      ...(await hasPersonalHistory(pool,account) ? { personalHistory: true } : {}),
+      mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), ...capacity(plan), ...(capacity(plan).maxFile ? { chatLimit: plan.storage, chatUsed: await chatStorage(pool,account) } : {}) }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
+      ...(owner && !config.store ? { canGrantPlans: true } : {}), ...(temporary ? { temporaryPlan: true } : {}),
+      news: news.enabled, ownKeys: keys.enabled ? (await keys.list(account)).map((key) => key.provider) : null });
+  });
+  app.get("/api/cloud/personal-history", async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const account = who(req), { section, before, room } = req.query;
+    const cursor = before === undefined ? Number.MAX_SAFE_INTEGER : Number(before);
+    const id = typeof room === "string" ? positiveId(room) : undefined;
+    if (typeof section !== "string" || !Number.isSafeInteger(cursor) || cursor <= 0 ||
+        (room !== undefined && !id) || !(await hasPersonalHistory(pool,account))) throw missing(req);
+    const rows = await historyPage(pool,account,section,cursor,id || undefined);
+    if (!rows) throw missing(req);
+    res.json(rows);
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);
@@ -275,6 +314,31 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- Invitations ------------------------------------------------------------------------------------
   app.post("/api/cloud/invite", invitation, async (req, res) => { await invites.redeem(req.body?.code, who(req)); res.status(204).end(); });
   // For everybody else these addresses do not exist.
+  const trials = "/api/cloud/temporary-plans";
+  app.use(trials, async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next(!config.store && await invites.isOwner(who(req)) ? undefined : missing(req));
+  });
+  app.get(trials, async (_req, res) => { res.json(await activeGrants(pool)); });
+  app.post(trials, limit(30, 60 * MINUTE, "temporary-plans"), async (req, res) => {
+    const de = language(req) === "de";
+    const input = grantInput(req.body);
+    if (!input) throw new Declined(400, de ? "Prüfe E-Mail-Adresse, Tarif und Laufzeit." : "Check the email, plan and duration.");
+    const result = await grantPlan(pool, config.grants, who(req), input);
+    if (result === "unavailable") throw new Declined(404, de
+      ? "Wähle ein anderes aktives Konto mit bestätigter E-Mail-Adresse." : "Choose another active account with a verified email.");
+    if (result === "conflict") throw new Declined(409, de
+      ? "Prüfe den aktuellen Tarif und die aktiven Testzugänge. Es wurde nichts geändert."
+      : "Check the current plan and active trials. Nothing changed.");
+    res.status(201).json(result);
+  });
+  app.delete("/api/cloud/temporary-plans/:id", async (req, res) => {
+    if (!validId(req.params.id)) throw missing(req);
+    await pool.query(`UPDATE temporary_plans SET revoked_at=pool_now(),revoked_by=$2
+      WHERE id=$1 AND revoked_at IS NULL AND ends_at>pool_now()`, [req.params.id,who(req)]);
+    res.status(204).end();
+  });
+
   app.use("/api/cloud/invites", async (req, _res, next) => next(await invites.isOwner(who(req)) ? undefined : missing(req)));
   app.get("/api/cloud/invites", async (_req, res) => { res.json(await invites.list()); });
   app.post("/api/cloud/invites", limit(30, 60 * MINUTE, "invites"), async (req, res) => {
@@ -330,7 +394,30 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
   app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
-  app.post("/api/cloud/computer/run", limit(12, MINUTE, "ide"), async (req, res) => {
+  // Account from the authenticated session only. Never allocate, wake or run
+  // a machine just to show its state on a phone.
+  app.get("/api/cloud/computer/status", computerLimit(30), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!config.ide || !computers) throw missing(req);
+    const account = who(req);
+    const { plan } = await planOf(pool, account, config.grants);
+    if (!plan.computer) throw new Declined(403, "Computer unavailable");
+    res.json({ state: await computers.status(account) });
+  });
+
+  // A read-only progress check never starts a computer or exposes another
+  // account's work, file names, commands or results.
+  app.get("/api/cloud/computer/run/:id", computerLimit(180), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const id = req.params.id;
+    if (typeof id !== "string" || !validId(id.toLowerCase())) throw missing(req);
+    const { rows: [row] } = await pool.query<{ executing: boolean }>(
+      "SELECT executing FROM ide_runs WHERE account_id=$1 AND request_id=$2 AND NOT cancelled AND until_at>now()",
+      [who(req), id]);
+    if (!row) throw missing(req);
+    res.json({ phase: row.executing ? "running" : "preparing" });
+  });
+  app.post("/api/cloud/computer/run", computerLimit(12), async (req, res) => {
     const cancel = new AbortController();
     res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
@@ -340,9 +427,14 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      temporaryPlans: await list("SELECT plan,created_at,ends_at,revoked_at FROM temporary_plans WHERE account_id=$1 ORDER BY created_at"),
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),
+      actions: await list(`SELECT a.id,a.conversation_id,a.tool,a.state,a.observation,a.created_at,a.changed_at
+        FROM chat_actions a JOIN conversations c ON c.id=a.conversation_id
+        WHERE a.account_id=$1 AND c.account_id=$1 AND c.lock_hash IS NULL ORDER BY a.id`),
+      vault: await list("SELECT id,name,bytes,archived FROM vault_files WHERE account_id=$1 AND ready"),
       projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
       lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),
       conversations: await list(`SELECT c.id, c.title, c.created_at, c.archived, c.pinned,
@@ -418,6 +510,21 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!found) throw missing(req);
     return found;
   };
+  // Same operator-facing contract as Personal. A review can never grant a tool or enqueue work.
+  const reviews = "/api/lukas/aktionen/chat/:conversation";
+  app.get(reviews, async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation);
+    res.json(await chatReviews(pool, who(req), id));
+  });
+  app.post(reviews + "/:id", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation);
+    const action = positiveId(req.params.id);
+    if (!action) throw missing(req);
+    const receipt = await reviewAction(pool, who(req), id, action, req.body);
+    if (!receipt) throw new Declined(receipt === null ? 409 : 400,
+      language(req) === "de" ? "Bitte aktualisiere die Aktionskarte." : "Refresh the action card.");
+    res.json(receipt);
+  });
   app.get(chat, async (req, res) => {
     const { rows } = await pool.query<{ id: number; unread: boolean }>(
       `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
@@ -434,7 +541,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, modell, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
-    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+    const waiting = !turn && !!await chats.card(conversation.id, who(req));
+    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn || waiting, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
   });
   /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
   app.post(chat + "/:id/seen", async (req, res) => {
@@ -465,7 +573,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // What comes before the first line, for example "limit reached", is an ordinary error with a status.
     const waiting: unknown[] = [];
     const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
-    const { finished } = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
+    const { finished } = await chats.ask({ replyPreview: req.headers["x-lukas-reply-preview"] === "1",
+      account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
       language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), asks: req.body?.frontier === true, figures: req.body?.grafiken === true, ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
     res.flushHeaders();
@@ -486,9 +595,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!chats.add(who(req), id, { key, text, priority: req.body.priority === true }, req.body.turn)) throw new Declined(409, say.tooLate);
     res.status(202).json({ ok: true });
   });
-  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });
+  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id, who(req)) }); });
   app.post(chat + "/:id/frontier", async (req, res) => {
-    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true, req.body?.modell);
+    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true, req.body?.modell, who(req));
     if (!card) throw missing(req);
     res.json({ karte: card });
   });
@@ -526,11 +635,20 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (size > plan.messageFiles) throw tooBig();
     const types = files.map((file) => readType(file.originalname, file.mimetype, file.buffer));
     if (!files.length || types.some((type) => !type)) throw new Declined(415, say(req).files);
-    if (await usedStorage(pool, who(req)) + size > plan.storage) throw new Declined(507, say(req).storage);
-    const stored: StoredFile[] = [];
-    for (const [index, file] of files.entries()) stored.push((await pool.query<StoredFile>(
+    const stored = await inTransaction(pool, async db => {
+      const account = who(req);
+      await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[account]);
+      if (!(await db.query("SELECT id FROM conversations WHERE id=$1 AND account_id=$2 AND lock_hash IS NULL FOR SHARE",[id,account])).rowCount) throw missing(req);
+      const current = (await planOf(db,account,config.grants)).plan;
+      if (size > current.messageFiles) throw tooBig();
+      if (await chatStorage(db,account) + size > current.storage ||
+          await usedStorage(db,account) + size > capacity(current).total) throw new Declined(507, say(req).storage);
+      const result: StoredFile[] = [];
+      for (const [index, file] of files.entries()) result.push((await db.query<StoredFile>(
       "INSERT INTO files(conversation_id,filename,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5) RETURNING id,message_id,filename,mime_type,size_bytes,created_at",
       [id, file.originalname, types[index], file.size, file.buffer])).rows[0]);
+      return result;
+    });
     res.status(201).json(stored.map(describe));
   });
 
@@ -542,7 +660,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // The route, never the address with its numbers and never what somebody wrote.
     if (status >= 500) logger.error({ err: String(error), route: req.route?.path, status }, "Cloud request failed");
     if (res.headersSent) return void res.end();
-    res.status(status >= 400 && status < 600 ? status : 500).json({ error: text });
+    res.status(status >= 400 && status < 600 ? status : 500).json({ error: text, ...(error instanceof WorkspaceError ? { reason: error.reason } : {}) });
   });
   return app;
 }

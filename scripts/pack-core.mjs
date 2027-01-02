@@ -31,6 +31,7 @@ agent/skill-learning-core agent/skill-trial agent/source-card agent/step-graph
 agent/strict-json agent/work-references
 development/backend development/project development/runner locales/de locales/en
 model/auto-selection model/cache-marker model/compact model/context-facts model/context-tier
+model/reusable-analysis model/cache-write-policy model/evidence-windows model/reviewed-routing model/routine-routing
 model/context-window model/escalation model/fast-servers model/frontier model/image-marker model/inference-mode model/media
 model/model-router model/model-selection model/openai-cache model/provider-help
 model/reasoning model/result-store model/route-policy model/stream model/task-demand model/usage

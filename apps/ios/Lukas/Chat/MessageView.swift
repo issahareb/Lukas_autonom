@@ -27,7 +27,7 @@ struct MessageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
                 if let tip = message.tip { TipCard(text: tip) }
-                if !message.content.isEmpty { MarkdownView(text: message.content).textSelection(.enabled) }
+                if !message.content.isEmpty { MarkdownView(text: message.content).lineSpacing(3).textSelection(.enabled) }
                 FilesView(files: chat.files(of: message), service: chat.service, open: open)
                 actions
             }
@@ -121,7 +121,7 @@ struct QuestionBubble: View {
                 }
                 Text(call?.task ?? Clarification.answers(in: text)?.joined(separator: "\n") ?? text).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    .background(Color.sunken, in: .rect(cornerRadius: 22, style: .continuous))
                     .contentShape(.contextMenuPreview, .rect(cornerRadius: 22, style: .continuous))
                     .contextMenu { if let menu { menu } else { Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = text } } }
                     .accessibilityIdentifier("own-message")
@@ -347,7 +347,32 @@ struct FrontierCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if card.grund == "skill-transfer" {
+            if ["chat-action", "form-fill", "form-submit", "form-live"].contains(card.grund) {
+                let liveEntry = card.grund == "form-live"
+                let submit = card.grund == "form-submit"
+                let fill = card.grund == "form-fill"
+                let token = liveEntry ? "live:" : submit ? "submit:" : (fill ? "fill:" : "action:")
+                Label(liveEntry ? t("Enter these values on the live page?", "Diese Angaben auf der Webseite eintragen?") :
+                    submit ? t("Submit this form?", "Dieses Formular absenden?") :
+                    fill ? t("Fill in this form?", "Dieses Formular ausfüllen?") :
+                    t("Allow this change?", "Diese Änderung erlauben?"), systemImage: submit ? "paperplane" : "hand.raised")
+                    .font(.headline)
+                Text(verbatim: card.bisher).font(.body.monospaced()).fixedSize(horizontal: false, vertical: true)
+                    .environment(\.layoutDirection, .leftToRight)
+                if liveEntry {
+                    Text(t("The site may save values as soon as they are entered. Lukas asks separately before submitting.",
+                           "Die Seite kann Angaben schon bei der Eingabe speichern. Zum Absenden fragt Lukas separat."))
+                        .font(.subheadline).foregroundStyle(.muted)
+                } else if fill {
+                    Text(t("Filling it in does not authorize submission.", "Zum Absenden fragt Lukas separat."))
+                        .font(.subheadline).foregroundStyle(.muted)
+                }
+                VStack(spacing: 9) {
+                    Button(submit ? t("Submit once", "Einmal absenden") : fill ? t("Fill in once", "Einmal ausfüllen") :
+                        t("Allow once", "Einmal erlauben")) { decide(true, token + card.id) }.buttonStyle(.actionWide)
+                    Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+                }.disabled(isBusy || card.bis <= Date())
+            } else if card.grund == "skill-transfer" {
                 Label(t("Share this data?", "Diese Daten weitergeben?"), systemImage: "lock.shield")
                     .font(.headline)
                 Text(t("The address, tool and exact data for this one request are shown below.",

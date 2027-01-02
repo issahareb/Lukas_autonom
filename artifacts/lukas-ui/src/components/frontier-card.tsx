@@ -8,9 +8,15 @@ import { activeLanguage, useLanguage } from "@/lib/i18n";
 import { api } from "@/lib/lukas-api";
 import { Button } from "./ui/button";
 
+const actionTokens = { "skill-transfer": "transfer:", "skill-install": "install:", "chat-action": "action:",
+  "form-fill": "fill:", "form-submit": "submit:", "form-live": "live:" } as const;
+type ActionKind = keyof typeof actionTokens;
+const isAction = (value:string): value is ActionKind => Object.hasOwn(actionTokens,value);
+
 export type FrontierQuestion = {
   id: string;
-  grund: "schwer" | "fehlrunden" | "unfertig" | "lang" | "video";
+  grund: "schwer" | "fehlrunden" | "unfertig" | "lang" | "video" | "knapp" | ActionKind;
+  bis?: string;
   /** The model that works without permission. */
   bisher: string;
   /** Newest frontier models of the connected providers, best match first. */
@@ -23,7 +29,8 @@ export type FrontierQuestion = {
 export function frontierQuestion(value: unknown): FrontierQuestion | null {
   const q = value as FrontierQuestion | null;
   return q && typeof q === "object" && typeof q.id === "string" && typeof q.bisher === "string" &&
-    ["offen", "weiter", "erlaubt", "abgelehnt"].includes(q.status) && Array.isArray(q.modelle) && q.modelle.length > 0 &&
+    ["offen", "weiter", "erlaubt", "abgelehnt"].includes(q.status) && Array.isArray(q.modelle) &&
+    (isAction(q.grund) ? q.modelle.length === 0 && !!q.bis && Number.isFinite(Date.parse(q.bis)) : q.modelle.length > 0) &&
     q.modelle.every((m) => m && typeof m.spec === "string" && typeof m.name === "string") ? q : null;
 }
 
@@ -32,7 +39,9 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
   frage: FrontierQuestion; conversationId: number; onEntschieden: (question: FrontierQuestion) => void; onSichtbar?: () => void;
 }) {
   const { t } = useLanguage();
-  const [picked, setPicked] = useState(question.modelle[0].spec);
+  const kind = isAction(question.grund) ? question.grund : null;
+  const [model, setPicked] = useState(question.modelle[0]?.spec ?? "");
+  const picked = kind ? actionTokens[kind] + question.id : model;
   const [sending, setSending] = useState<"ja" | "nein" | null>(null);
   const [error, setError] = useState("");
   const visible = useRef(onVisible);
@@ -50,6 +59,28 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
     finally { setSending(null); }
   }
 
+  if (kind) {
+    if (question.status !== "offen") return <p role="status">{question.status === "erlaubt"
+      ? t("Permission recorded. Awaiting the result.") : t("Action declined.")}</p>;
+    const [title, button] = {
+      "skill-install": [t("Install this software on your cloud computer?"), t("Install once")],
+      "skill-transfer": [t("Share this data with the indicated service?"), t("Share once")],
+      "chat-action": [t("Allow this change?"), t("Allow once")],
+      "form-live": [t("Enter these values on the live page?"), t("Fill in once")],
+      "form-fill": [t("Fill in this form without submitting it?"), t("Fill in once")],
+      "form-submit": [t("Submit this form?"), t("Submit once")],
+    }[kind];
+    return <section className="frage-karte" aria-busy={!!sending}>
+      <h3>{title}</h3>
+      {kind==="form-live" && <p>{t("The site may save values as soon as they are entered. Lukas asks separately before submitting.")}</p>}
+      <pre dir="ltr" className="whitespace-pre-wrap break-words text-sm">{question.bisher}</pre>
+      <div className="frontier-knoepfe">
+        <Button disabled={!!sending || Date.parse(question.bis ?? "") <= Date.now()} onClick={() => void decide(true)}>{button}</Button>
+        <Button variant="outline" disabled={!!sending} onClick={() => void decide(false)}>{t("Deny")}</Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </section>;
+  }
   const video = question.grund === "video";
   if (question.status === "erlaubt" || question.status === "abgelehnt") {
     const name = question.modelle.find((m) => m.spec === question.modell)?.name;
@@ -62,13 +93,15 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
     );
   }
   const names = { model: question.bisher };
-  const heading = {
+  const headings: Partial<Record<FrontierQuestion["grund"],string>> = {
+    knapp: t("Use a stronger model with the remaining allowance?"),
     schwer: t("This is a demanding task. May I use a frontier model for it?"),
     fehlrunden: t("I am stuck with {model}. May I use a frontier model?", names),
     unfertig: t("{model} did not get this finished. May I use a frontier model?", names),
     lang: t("This takes longer than expected with {model}. May I use a frontier model?", names),
     video: t("I need a frontier model for the video. Which one may I use?"),
-  }[question.grund] ?? t("This is a demanding task. May I use a frontier model for it?");
+  };
+  const heading = headings[question.grund] ?? t("This is a demanding task. May I use a frontier model for it?");
 
   return (
     <section className="frage-karte" aria-label={heading} aria-busy={!!sending}>

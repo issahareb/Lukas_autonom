@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { AwsClient } from "aws4fetch";
+import { createHash } from "node:crypto";
+import { gzip, gunzip } from "node:zlib";
+import { promisify } from "node:util";
+import type { Db } from "./db";
+
+const MiB = 1024 ** 2;
+export const PART = 4 * MiB;
+export const allowances = {
+  free: { total: 500 * MiB, maxFile: 20 * MiB },
+  pro: { total: 25 * 1024 * MiB, maxFile: 500 * MiB },
+  max: { total: 100 * 1024 * MiB, maxFile: 2048 * MiB },
+};
+export const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const compress = promisify(gzip), decompress = promisify(gunzip);
+export async function pack(data: Buffer) {
+  const packed = await compress(data, { level: 4 });
+  return packed.byteLength < data.byteLength ? { bytes: packed, compressed: true } : { bytes: data, compressed: false };
+}
+export async function unpack(data: Buffer, compressed: boolean, hash: string) {
+  const raw = compressed ? await decompress(data, { maxOutputLength: PART }) : data;
+  if (digest(raw) !== hash) throw Error("Object integrity mismatch");
+  return raw;
+}
+
+// Private bucket URL including the bucket, no signed URLs or credentials on the device.
+export function objectStore(env = process.env) {
+  const { LUKAS_FILES_URL: base, LUKAS_FILES_KEY: accessKeyId, LUKAS_FILES_SECRET: secretAccessKey,
+    LUKAS_FILES_REGION: region } = env;
+  if (!base || !accessKeyId || !secretAccessKey || !region) return;
+  let url: URL;
+  try { url = new URL(base); } catch { throw Error("Invalid private object endpoint"); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw Error("Invalid private object endpoint");
+  const client = new AwsClient({ service: "s3", region, accessKeyId, secretAccessKey, retries: 0 });
+  async function send(method: string, key: string, body?: Buffer) {
+    const headers: Record<string,string> = {};
+    if (body && env.LUKAS_FILES_TIERING === "on") headers["x-amz-storage-class"] = "INTELLIGENT_TIERING";
+    const response = await client.fetch(base!.replace(/\/+$/, "") + "/vault/v1/" + key, {
+      method, headers, body: body && new Uint8Array(body), redirect: "error", signal: AbortSignal.timeout(45_000),
+    });
+    if (!response.ok && !(method === "DELETE" && response.status === 404)) {
+      await response.body?.cancel();
+      throw Error("Private object storage unavailable");
+    }
+    return response;
+  }
+  return {
+    async put(key: string, bytes: Buffer) { await (await send("PUT", key, bytes)).body?.cancel(); },
+    async remove(key: string) { await (await send("DELETE", key)).body?.cancel(); },
+    async get(key: string) {
+      const reader = (await send("GET", key)).body!.getReader(), parts: Buffer[] = [];
+      let size = 0;
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if ((size += value.length) > PART) throw Error("Oversized object");
+          parts.push(Buffer.from(value));
+        }
+      } finally { await reader.cancel(); }
+      return Buffer.concat(parts);
+    },
+  };
+}
+
+export const vaultSchema = `
+CREATE TABLE IF NOT EXISTS vault_files (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  name text NOT NULL, bytes bigint NOT NULL CHECK (bytes > 0), ready boolean NOT NULL DEFAULT false,
+  touched timestamptz NOT NULL DEFAULT now(), archived boolean NOT NULL DEFAULT false,
+  UNIQUE (account_id,id));
+CREATE INDEX IF NOT EXISTS vault_owner ON vault_files(account_id,touched);
+CREATE TABLE IF NOT EXISTS vault_parts (
+  account_id uuid NOT NULL, file_id uuid NOT NULL, slot integer NOT NULL,
+  object_id uuid NOT NULL, hash text NOT NULL, compressed boolean NOT NULL,
+  PRIMARY KEY(file_id,slot), FOREIGN KEY(account_id,file_id) REFERENCES vault_files(account_id,id) ON UPDATE CASCADE ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS vault_matching ON vault_parts(account_id,hash);
+CREATE INDEX IF NOT EXISTS vault_objects ON vault_parts(object_id);
+CREATE TABLE IF NOT EXISTS vault_garbage (object_id uuid PRIMARY KEY, due timestamptz NOT NULL);
+CREATE OR REPLACE FUNCTION release_part() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO cloud.vault_garbage VALUES(OLD.object_id,now()+interval '5 minutes') ON CONFLICT DO NOTHING;
+  RETURN OLD;
+END $$;
+CREATE OR REPLACE TRIGGER release_part AFTER DELETE ON vault_parts FOR EACH ROW EXECUTE FUNCTION release_part();
+`;
+
+// A failed upload has a cleanup record before the first external write. A shared
+// chunk stays alive until its last reference (including unfinished uploads) goes away.
+export async function maintainVault(db: Db, store = objectStore()) {
+  if (!store) return;
+  await db.query("DELETE FROM vault_files WHERE NOT ready AND touched < now()-interval '24 hours'");
+  await db.query("UPDATE vault_files SET archived=true WHERE ready AND NOT archived AND touched<now()-interval '90 days'");
+  const { rows } = await db.query(`WITH due AS (SELECT object_id FROM vault_garbage WHERE due<=now()
+    ORDER BY due LIMIT 128 FOR UPDATE SKIP LOCKED)
+    UPDATE vault_garbage g SET due=now()+interval '15 minutes' FROM due
+    WHERE g.object_id=due.object_id RETURNING g.object_id`);
+  for (const { object_id } of rows) {
+    // Lock a surviving reference through deletion of the queue entry. Its
+    // eventual deletion will enqueue the object again.
+    if ((await db.query(`DELETE FROM vault_garbage WHERE object_id=$1 AND EXISTS
+        (SELECT 1 FROM vault_parts WHERE object_id=$1 LIMIT 1 FOR SHARE)`,[object_id])).rowCount) continue;
+    await store.remove(object_id);
+    await db.query("DELETE FROM vault_garbage WHERE object_id=$1",[object_id]);
+  }
+}

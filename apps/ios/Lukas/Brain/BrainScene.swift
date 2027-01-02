@@ -89,6 +89,13 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     private var isClose = false
     /// How much of the lower end lies behind a card. The chosen cell moves up by half of it.
     var covered: CGFloat = 0
+    var reading = false {
+        didSet {
+            #if !targetEnvironment(simulator)
+            if reading != oldValue { canvas.preferredFramesPerSecond = reading ? 15 : 30 }
+            #endif
+        }
+    }
     var rests: Bool { get { canvas.isPaused } set { canvas.isPaused = newValue } }
     private var lift: Float = 0
     /// The small one on the page of Lukas: it only turns.
@@ -274,7 +281,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     /// How long the graphics chip took for a picture.
     private func weigh(_ seconds: Double) {
         #if !targetEnvironment(simulator)
-        guard !isSmall else { return }
+        guard !isSmall, !reading else { return }
         // While nobody touches it, half as many pictures are enough for the slow turning, and there is time for sharp ones.
         let now = CACurrentMediaTime(), isCalm = now - lastTouch > 1.5 && arrival > 0.98 && selection == nil
         let wish = isCalm ? 30 : 60

@@ -14,8 +14,11 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Machine, Machines, Order, Ran } from "./machines";
-import type { PlanName } from "./plans";
-import { IDLE,recordMeter } from "./pool-meter";
+import { Halted, operatorEntitlement, planOf, type Hold, type PlanName } from "./plans";
+import { inTransaction } from "./db";
+import { finishLocked } from "./settlement";
+import { idleMicros } from "./computer-budget";
+import { IDLE,recordMeter,stoppedComputer } from "./pool-meter";
 export { computerReservation,COMPUTER_MINUTE } from "./pool-meter";
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -25,7 +28,11 @@ const PATH = `${PACKAGES}/py/bin:${PACKAGES}/node/bin:/usr/local/bin:/usr/bin:/b
 /** An ordinary user, no way to more rights, no network but its own, and nothing keeps running afterwards. */
 export function offline(command: string, seconds: number): string {
   const user = `setpriv --reuid lukas --regid lukas --init-groups --no-new-privs --inh-caps=-all --bounding-set=-all env -i HOME=${HOME} USER=lukas LANG=C.UTF-8 PATH=${PATH} PYTHONPATH=${PACKAGES}/py NODE_PATH=${PACKAGES}/node/lib/node_modules MPLBACKEND=Agg bash -c ${quote(`cd ${WORK} && { ${command}\n}`)}`;
-  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && exec ${user}`)}`;
+  // --mount-proc creates a private mount namespace. This scratch area vanishes
+  // with the command and is never part of a saved account disk.
+  const scratch = process.env.LUKAS_COMPUTER_TMPFS === "on"
+    ? "mount -t tmpfs -o size=256m,mode=1777,nosuid,nodev tmpfs /tmp && " : "";
+  return `timeout -k 5 ${seconds} unshare --net --ipc --pid --fork --kill-child --mount-proc sh -c ${quote(`ip link set lo up && ${scratch}exec ${user}`)}`;
 }
 
 const PACKAGE = {
@@ -64,10 +71,22 @@ const METER = "{ cat /proc/uptime; head -n 1 /proc/stat; grep -E '^Mem(Total|Fre
 export function meter(text: string): { up: number; cpu: number; gb: number } | undefined {
   const found = /([\d.]+) [\d.]+\ncpu +([\d ]+)\nMemTotal: +(\d+) kB\nMemFree: +(\d+) kB\s*$/.exec(text);
   if (!found) return;
-  const ticks = found[2].trim().split(" ").map(Number);
+  const ticks = found[2].trim().split(/ +/).map(Number);
+  if (ticks.length < 5) return;
   // Waiting (4th and 5th number) is not work, and guests (9th and 10th) are already in the first two.
   const work = ticks.reduce((sum, value, i) => (i === 3 || i === 4 || i > 7 ? sum : sum + value), 0);
-  return { up: Number(found[1]), cpu: work / 100, gb: ((Number(found[3]) - Number(found[4])) * 1024) / 1e9 };
+  const up = Number(found[1]), cpu = work / 100, gb = ((Number(found[3]) - Number(found[4])) * 1024) / 1e9;
+  if (![up,cpu,gb].every(value => Number.isFinite(value) && value >= 0)) return;
+  return { up, cpu, gb };
+}
+
+function waitForMachine(pending: Promise<Machine | undefined>, signal: AbortSignal) {
+  return new Promise<Machine | undefined>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    if (signal.aborted) stop();
+  });
 }
 
 type Kept = { name: string; machine: string | null; saved: boolean; closing: boolean };
@@ -81,9 +100,12 @@ export class Computers {
   constructor(private readonly pool: pg.Pool, private readonly machines: Machines, private readonly grants: ReadonlyMap<string, PlanName>) {}
 
   /** `command` is one of `offline` or `install`. What the machine cost since the last time comes back with the result. */
-  async run(account: string, command: string, order: Order, reservation?:string): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
+  async run(account: string, command: string, order: Order, reservation?:string, beforeRun?: () => Promise<void>): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
     order.signal?.throwIfAborted();
-    const machine = order.existingOnly ? await this.existing(account) : await this.machine(account, order.seconds);
+    const pending = order.existingOnly ? this.existing(account) : this.machine(account, order.seconds);
+    // Provisioning may outlive the connection. Never dispatch a command from a
+    // detached promise. A late machine is still tracked by the idle collector.
+    const machine = order.signal ? await waitForMachine(pending, order.signal) : await pending;
     if (!machine || (order.existingOnly && machine.state !== "running")) throw Error("No running computer to inspect");
     const lease = randomUUID();
     const held = await this.pool.query(
@@ -93,6 +115,32 @@ export class Computers {
       [lease, account, machine.id, order.seconds + IDLE]);
     if (!held.rowCount) throw Error("The computer changed before the command started");
     try {
+      order.signal?.throwIfAborted();
+      // Recheck chat, skills and IDE after a cold start. A different plan or
+      // source may not spend a hold obtained under an expired entitlement.
+      if (reservation) {
+        const current = await planOf(this.pool,account,this.grants);
+        const approved = current.plan.computer && (await this.pool.query<{handover:boolean}>(
+          `SELECT EXISTS (SELECT FROM computers vm JOIN charges prior
+                 ON prior.account_id=vm.account_id AND (prior.id=vm.idle_hold OR prior.awaiting_meter=vm.meter_generation)
+               WHERE vm.account_id=c.account_id AND prior.held AND prior.operator_computer<>c.operator_computer) handover
+           FROM charges c JOIN accounts a ON a.id=c.account_id
+             JOIN quotas q ON q.id=c.quota_id
+           WHERE c.id=$1 AND c.account_id=$2 AND c.held AND c.model='computer'
+             AND a.stopped_at IS NULL AND a.guest_left IS NULL AND c.plan=$3
+             AND c.operator_computer=$4 AND q.is_temporary=$5
+             AND q.purchase IS NOT DISTINCT FROM $6::text AND q.account_id=a.id`,
+          [reservation,account,current.plan.name,operatorEntitlement(current),!!current.temporary,current.purchase ?? null])).rows[0];
+        if (!approved) throw new Halted("Computer access changed");
+        // A subscription can begin while an invited user's computer is warm.
+        // Settle the prior interval at the boundary, before running new work.
+        if (approved.handover) {
+          const reading = await machine.run(METER,{seconds:10});
+          if (reading.code !== 0 || reading.late || !meter(reading.err)) throw new Halted("Meter unavailable");
+          await this.cost(account,machine.id,reading.err,undefined,true);
+        }
+      }
+      await beforeRun?.();
       order.signal?.throwIfAborted();
       const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
       // A timeout may truncate stderr. Read the cumulative counters without repeating the command.
@@ -106,6 +154,30 @@ export class Computers {
          WHERE c.account_id=f.account_id AND c.machine=f.machine`, [lease, IDLE]);
     }
   }
+  // A cancelled cold boot can still create an idle VM. Release the command
+  // part and keep at most one idle hold until the collector takes a reading.
+  async cancelBeforeDispatch(account: string, hold: Hold) {
+    if (!hold.operatorComputer || !hold.id) return hold.settle(0);
+    const id = hold.id;
+    const release = () => inTransaction(this.pool,async db => {
+      await db.query("SELECT pg_advisory_xact_lock(726513912)");
+      const idle = await db.query(`UPDATE computers vm SET idle_hold=$2
+        FROM charges h WHERE vm.account_id=$1 AND vm.machine IS NOT NULL AND vm.idle_hold IS NULL
+          AND h.id=$2 AND h.account_id=vm.account_id AND h.operator_computer AND h.held
+          AND NOT EXISTS(SELECT FROM charges WHERE held AND awaiting_meter=vm.meter_generation)`,[account,id]);
+      if (idle.rowCount) {
+        await db.query("UPDATE charges SET micros=least(micros,$2),expected=least(expected,$2) WHERE id=$1",[id,idleMicros]);
+      } else {
+        await finishLocked(db,id,{real:0},account);
+      }
+    });
+    const opening = this.opening.get(account);
+    if (!opening) return release();
+    // Never block a cancelled request on provisioning. On a worker crash the
+    // original reservation stays visible, rather than funding an extra run.
+    void opening.then(release,release).catch(()=>logger.warn("Computer cancellation needs reconciliation"));
+  }
+
   async info(account: string): Promise<{ since: Date; running: boolean } | null> {
     const { rows: [row] } = await this.pool.query<{ since: Date; running: boolean }>("SELECT created_at AS since, machine IS NOT NULL AS running FROM computers WHERE account_id=$1", [account]);
     return row ?? null;
@@ -149,9 +221,22 @@ export class Computers {
       if (running) return running;
       if (kept.machine) logger.warn("A computer ended without being put away");
       const fresh = await this.machines.start(kept.saved ? kept.name : undefined);
-      const mine = await this.pool.query("UPDATE computers SET machine=$2, meter_generation=gen_random_uuid(), idle_hold=NULL, up=0, cpu=0, idle_at=now()+make_interval(secs=>$5) WHERE account_id=$1 AND name=$3 AND machine IS NOT DISTINCT FROM $4", [account, fresh.id, kept.name, kept.machine, seconds + IDLE])
-        .catch(async (error) => { await fresh.end().catch(() => undefined); throw error; });
-      if (mine.rowCount) { if (kept.machine) this.broken.add(account); return fresh; }
+      try {
+        // Both template boots and checkpoint restores can inherit cumulative counters.
+        // Publish the machine and its baseline together, before accepting any work.
+        const first = await fresh.run(METER, { seconds: 10 });
+        const base = first.code === 0 && !first.late ? meter(first.err) : undefined;
+        if (!base) throw Error("Computer baseline unavailable");
+        const mine = await this.pool.query(
+          `UPDATE computers SET machine=$2, meter_generation=gen_random_uuid(), idle_hold=NULL,
+             up=$6, cpu=$7, metered_at=clock_timestamp(), idle_at=now()+make_interval(secs=>$5)
+           WHERE account_id=$1 AND name=$3 AND machine IS NOT DISTINCT FROM $4 AND closing_until IS NULL`,
+          [account, fresh.id, kept.name, kept.machine, seconds + IDLE, base.up, base.cpu]);
+        if (mine.rowCount) { if (kept.machine) this.broken.add(account); return fresh; }
+      } catch (error) {
+        await fresh.end().catch(() => logger.warn("Could not stop unpublished computer"));
+        throw error;
+      }
       await fresh.end();
     }
     throw Error("The computer is not ready");
@@ -198,7 +283,25 @@ export class Computers {
     if (!kept.rowCount) await this.pool.query("INSERT INTO computer_waste(name) VALUES($1)", [name]);
   }
   private async clear({ id, name, machine }: { id: number; name: string; machine: string | null }): Promise<void> {
-    if (machine) await (await this.machines.find(machine))?.end();
+    if (machine) {
+      const running = await this.machines.find(machine);
+      let sample: ReturnType<typeof meter>;
+      if (running) {
+        try {
+          const last = await running.run(METER, {seconds:10});
+          if (last.code === 0 && !last.late) sample = meter(last.err);
+        } catch { logger.warn("Could not read final computer counters"); }
+        // Persist the final sample before destruction. It must survive a crash
+        // after Railway accepts the destroy but before we commit the receipt.
+        const staged = await this.pool.query(`UPDATE computer_waste SET final_up=$3,
+          final_cpu=$4,final_gb=$5,sampled_at=clock_timestamp()
+          WHERE id=$1 AND machine=$2`,[id,machine,sample?.up,sample?.cpu,sample?.gb]);
+        if (!staged.rowCount) return;
+        // A failed destroy leaves both the cleanup job and the full hold intact.
+        await running.end();
+      }
+      await stoppedComputer(this.pool,id,machine);
+    }
     await this.machines.forget(name);
     await this.pool.query("DELETE FROM computer_waste WHERE id=$1", [id]);
   }

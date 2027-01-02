@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 struct AccountSections: View {
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
-    @AppStorage("skillReturnTarget") private var returnTo = ""
     @State private var manages = false
     @State private var export: ExportFile?
     @State private var problem: String?
@@ -38,18 +37,34 @@ struct AccountSections: View {
                 }
                 if let cloud = app.cloud, !account.isLoose {
                     NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
-                        .sheet(isPresented: Binding(get: { !app.isLocked && returnTo == account.id.uuidString },
-                                                    set: { if !$0 { returnTo = "" } })) {
-                            NavigationStack {
-                                LearnedSkills(cloud: cloud)
-                                    .toolbar { Button(t("Close", "Schließen")) { returnTo = "" } }
-                            }
-                        }
+                }
+                if account.personalHistory == true, let cloud = app.cloud {
+                    NavigationLink {
+                        List {
+                            HistoryLink(cloud: cloud, section: "chats", title: t("Chats", "Chatverläufe"))
+                            HistoryLink(cloud: cloud, section: "files", title: t("Files", "Dateien"))
+                            HistoryLink(cloud: cloud, section: "learning", title: t("Learning history", "Lernfortschritte"))
+                        }.navigationTitle(t("Personal archive", "Persönliches Archiv"))
+                    } label: { Label(t("Personal archive", "Persönliches Archiv"), systemImage: "archivebox") }
+                }
+                if let state = account.personalKnowledge {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(t("Personal server", "Persönlicher Server"), systemImage: "externaldrive.connected.to.line.below")
+                        Text(state == "connected"
+                             ? t("Connected. Lukas can use your approved knowledge in this account’s chats.",
+                                 "Verbunden. Lukas kann dein freigegebenes Wissen in den Chats dieses Kontos nutzen.")
+                             : t("No server knowledge is available right now. Your original data stays on your server.",
+                                 "Gerade ist kein Wissen vom Server verfügbar. Deine Originale bleiben dort erhalten."))
+                            .font(.footnote).foregroundStyle(.muted)
+                    }.accessibilityIdentifier("personal-knowledge")
                 }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
-                        if let until = account.until {
+                        if let until = account.until, account.temporaryPlan == true {
+                            let end = until.formatted(.dateTime.day().month().year().hour().minute().locale(AppLanguage.locale))
+                            Text(t("Trial until \(end)", "Testzugang bis \(end)")).font(.footnote)
+                        } else if let until = account.until {
                             let day = until.formatted(.dateTime.day().month(.wide).year().locale(AppLanguage.locale))
                             Text(account.renews != true ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
                         }
@@ -67,9 +82,18 @@ struct AccountSections: View {
                     NavigationLink(t("Review number requests", "Rufnummernanträge bearbeiten")) { LukasNumberQueue() }
                         .accessibilityIdentifier("phone-review")
                 }
+                if account.canGrantPlans == true {
+                    NavigationLink(t("Temporary access", "Testzugänge")) { TemporaryPlansView() }
+                        .accessibilityIdentifier("temporary-plans")
+                }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
+                if let cloud = app.cloud, let maximum = account.storage.maxFile {
+                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id) } label: {
+                        Label(t("Manage files", "Dateien verwalten"), systemImage: "folder")
+                    }
+                }
             } else { ProgressView() }
         }
 
@@ -122,6 +146,10 @@ struct AccountSections: View {
                 Text(t("Files", "Dateien"))
                 Spacer()
                 Text(t("\(size(storage.used)) of \(size(storage.total))", "\(size(storage.used)) von \(size(storage.total))")).foregroundStyle(.muted).monospacedDigit()
+            }
+            if let used = storage.chatUsed, let limit = storage.chatLimit {
+                Text(t("Chat attachments included · ", "Davon Chat-Anhänge · ") + size(used) + " / " + size(limit))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             ProgressView(value: min(1, Double(storage.used) / Double(max(1, storage.total)))).accessibilityHidden(true)
         }
@@ -210,7 +238,7 @@ struct LearnedSkills: View {
             }
             Section {
                 if let account = app.account {
-                    ReturnChoice(cloud: cloud, account: account.id, skills: mine)
+                    ReturnChoice(cloud: cloud, account: account.id).id(account.id)
                     NavigationLink(t("Refer a friend", "Freunde werben")) { ReferralPage(cloud: cloud) }
                     if account.owner == true {
                         NavigationLink(t("Moderation and results", "Moderation und Kennzahlen")) { CommunityDesk(cloud: cloud) }
@@ -413,7 +441,7 @@ struct LearnedSkills: View {
     }
     private func refresh() async throws {
         mine = try await cloud.skills()
-        if let id = app.account?.id, app.cloud === cloud { SkillReturn.schedule(cloud, account: id, known: mine) }
+        if let id = app.account?.id, app.cloud === cloud { SkillReturn.schedule(cloud, account: id, force: true) }
         catalog = try await cloud.catalog(search: query)
     }
     private func work(_ task: @escaping @MainActor () async throws -> Void) {
@@ -573,5 +601,223 @@ private struct LukasNumberQueue: View {
             let rows = try await cloud.pendingNumbers()
             if app.cloud === cloud { items = rows }
         } catch { if !(error is CancellationError) { problem = SignInChoices.explain(error) } }
+    }
+}
+
+private struct HistoryLink: View {
+    let cloud: LukasCloud
+    let section: String
+    let title: String
+    var room: Int? = nil
+
+    var body: some View {
+        NavigationLink {
+            HistoryPage(cloud: cloud, section: section, room: room).navigationTitle(title)
+        } label: { Text(title) }
+    }
+}
+
+private struct HistoryDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.data]
+    let data: Data
+    init(_ data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct HistoryPage: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let section: String
+    let room: Int?
+    @State private var items: [LukasCloud.HistoryItem] = []
+    @State private var busy = false
+    @State private var more = true
+    @State private var failed = false
+    @State private var document: HistoryDocument?
+    @State private var filename = ""
+
+    var body: some View {
+        List {
+            ForEach(items) { item in
+                if let chat = item.room {
+                    HistoryLink(cloud: cloud, section: "messages", title: item.title, room: chat)
+                } else if let file = item.file {
+                    Button { Task { await save(file, item.title) } } label: {
+                        Label(item.title, systemImage: "square.and.arrow.down")
+                        Text(item.detail ?? "").font(.caption)
+                    }.disabled(busy)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(label(item.title)).font(.headline)
+                        if let date = item.date, let stamp = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(date) {
+                            Text(stamp.formatted()).font(.caption)
+                        }
+                        Text(item.detail ?? "").textSelection(.enabled)
+                        if let uses = item.uses, let wins = item.successes, let losses = item.failures {
+                            Text(t("\(uses) uses · \(wins) successes · \(losses) failures",
+                                   "\(uses) Nutzungen · \(wins) Erfolge · \(losses) Fehlschläge")).font(.footnote)
+                        }
+                        if let score = item.score, let samples = item.samples {
+                            Text(t("Score \(score) from \(samples) observations",
+                                   "Bewertung \(score) aus \(samples) Beobachtungen")).font(.footnote)
+                        }
+                    }
+                }
+            }
+            if failed { Text(t("Could not load. Please try again.", "Laden fehlgeschlagen. Bitte erneut versuchen.")) }
+            if busy { ProgressView() }
+            else if more { Button(t("Load more", "Mehr laden")) { Task { await load() } } }
+            else if items.isEmpty { Text(t("No entries", "Keine Einträge")) }
+        }
+        .task { if items.isEmpty { await load() } }
+        .fileExporter(isPresented: Binding(get: { document != nil }, set: { if !$0 { document = nil } }),
+                      document: document, contentType: .data, defaultFilename: filename) { _ in document = nil }
+    }
+
+    private func label(_ value: String) -> String {
+        switch value {
+        case "user": t("You", "Du")
+        case "assistant": "Lukas"
+        case "strategies": t("Strategy", "Strategie")
+        case "episodes": t("Episode", "Episode")
+        case "claims": t("Claim", "Aussage")
+        case "erfahrungen": t("Experience", "Erfahrung")
+        case "ziel_berichte": t("Progress report", "Fortschrittsbericht")
+        default: "Skill"
+        }
+    }
+
+    private func load() async {
+        guard !busy, more else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            let page = try await cloud.history(section, before: items.last?.id, room: room)
+            guard !Task.isCancelled, app.cloud === cloud, !app.isLocked else { return }
+            items.append(contentsOf: page)
+            more = page.count == 40
+        } catch { failed = !Task.isCancelled }
+    }
+
+    private func save(_ id: Int, _ name: String) async {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        defer { busy = false }
+        do {
+            let data = try await cloud.historyFile(id)
+            guard !Task.isCancelled, app.cloud === cloud, !app.isLocked else { return }
+            filename = (name as NSString).lastPathComponent
+            document = HistoryDocument(data)
+        } catch { failed = !Task.isCancelled }
+    }
+}
+
+private struct PersonalFiles: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let maximum: Int
+    @State private var files: [LukasCloud.VaultFile] = []
+    @State private var picking = false
+    @State private var removing: LukasCloud.VaultFile?
+    @State private var transfer: Task<Void, Never>?
+    @State private var progress = 0.0
+    @State private var problem: String?
+    @State private var download: URL?
+
+    var body: some View {
+        List {
+            Section {
+                Button { picking = true } label: { Label(t("Import file", "Datei importieren"), systemImage: "plus") }
+                    .disabled(transfer != nil)
+                if transfer != nil {
+                    ProgressView(value: progress)
+                    Button(t("Cancel", "Abbrechen"), role: .cancel) { transfer?.cancel() }
+                }
+                if let problem { Text(problem).foregroundStyle(.secondary) }
+                if let download {
+                    ShareLink(item: download) {
+                        Label(t("Save or share", "Sichern oder teilen") + " · " + download.lastPathComponent, systemImage: "square.and.arrow.up")
+                    }
+                }
+            } footer: {
+                Text(t("Up to \(size(maximum)) per file. Choose a provider in Files. Imports stay separate from chat.",
+                       "Bis \(size(maximum)) pro Datei. Wähle den Anbieter in der Dateien-App. Importe bleiben vom Chat getrennt."))
+            }
+            group(false)
+            group(true)
+        }
+        .navigationTitle(t("My files", "Meine Dateien"))
+        .task { await reload() }
+        .refreshable { await reload() }
+        .onDisappear { transfer?.cancel(); discard() }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
+            do {
+                let url = try result.get()
+                perform {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    try await cloud.storeFile(url, maximum: maximum) { value in await update(value) }
+                }
+            } catch { problem = error.localizedDescription }
+        }
+        .confirmationDialog(t("Delete file?", "Datei löschen?"), isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { file in
+            Button(t("Delete", "Löschen"), role: .destructive) {
+                perform { try await cloud.removeVaultFile(file.id) }
+            }
+        } message: { file in Text(file.name) }
+    }
+
+    @ViewBuilder private func group(_ archived: Bool) -> some View {
+        let items = files.filter { $0.archived == archived }
+        if !items.isEmpty {
+            Section(archived ? t("Archive", "Archiv") : t("Files", "Dateien")) {
+                ForEach(items) { file in
+                    Button {
+                        perform {
+                            let url = try await cloud.retrieveFile(file) { value in await update(value) }
+                            if Task.isCancelled { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                            else { download = url }
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.down.circle")
+                            Text(file.name).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(size(file.bytes)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { removing = file } label: { Label(t("Delete", "Löschen"), systemImage: "trash") }
+                    }
+                }
+            }.disabled(transfer != nil)
+        }
+    }
+
+    private func size(_ n: Int) -> String { Int64(n).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
+    private func update(_ value: Double) { progress = value }
+    private func discard() {
+        if let download { try? FileManager.default.removeItem(at: download.deletingLastPathComponent()) }
+        download = nil
+    }
+    private func reload() async {
+        do { files = try await cloud.vaultFiles() }
+        catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        guard transfer == nil else { return }
+        problem = nil
+        progress = 0
+        discard()
+        transfer = Task { @MainActor in
+            defer { transfer = nil }
+            do { try await action() }
+            catch { if !Task.isCancelled { problem = error.localizedDescription } }
+            if !Task.isCancelled { await reload(); await app.readAccount() }
+        }
     }
 }

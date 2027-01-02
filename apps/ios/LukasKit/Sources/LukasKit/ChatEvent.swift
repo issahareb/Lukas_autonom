@@ -41,6 +41,7 @@ public enum ChatEvent: Equatable, Sendable {
     /// The plan is too small for this task, said honestly and before the answer.
     case tip(String)
     case answer(String)
+    case replyPreview(ReplySuggestion)
     case failure(String)
     case done
 
@@ -69,6 +70,9 @@ public enum ChatEvent: Equatable, Sendable {
         if let answer = text("content") { events.append(.answer(answer)) }
         if let tool = text("tool") { events.append(.toolStarted(tool: tool, input: text("input") ?? "")) }
         if let step = decode("step", as: WorkStep.self) { events.append(.step(step)) }
+        if let preview = decode("replyPreview", as: ReplySuggestion.self), preview.isValid {
+            events.append(.replyPreview(preview))
+        }
         if let failure = text("error") { events.append(.failure(failure)) }
         if flag("done") { events.append(.done) }
         return events
@@ -88,6 +92,7 @@ public struct ChatTurn: Equatable, Sendable {
     public private(set) var phase: Phase = .starting
     public private(set) var savedMessageId: Int?
     public private(set) var reply = ""
+    public private(set) var replyPreview: ReplySuggestion?
     public private(set) var entries: [Entry] = []
     public private(set) var runningTool: (tool: String, input: String)?
     public private(set) var model: String?
@@ -111,6 +116,11 @@ public struct ChatTurn: Equatable, Sendable {
     public var isSaved: Bool { savedMessageId != nil }
 
     public mutating func apply(_ event: ChatEvent) {
+        // Metadata belongs only to a completed answer and must never enter the transcript.
+        switch event {
+        case .done, .replyPreview: break
+        default: replyPreview = nil
+        }
         switch event {
         case .saved(let id):
             savedMessageId = id
@@ -151,6 +161,8 @@ public struct ChatTurn: Equatable, Sendable {
         case .answer(let text):
             phase = .writing
             reply = text
+        case .replyPreview(let proposal):
+            if !reply.isEmpty, isSaved, !isDone, failure == nil { replyPreview = proposal }
         case .failure(let reason):
             failure = reason
             phase = .finished
@@ -166,6 +178,6 @@ public struct ChatTurn: Equatable, Sendable {
         a.question == b.question && a.phase == b.phase && a.savedMessageId == b.savedMessageId && a.reply == b.reply
             && a.entries == b.entries && a.runningTool?.tool == b.runningTool?.tool && a.runningTool?.input == b.runningTool?.input
             && a.model == b.model && a.ownServer == b.ownServer && a.frontier == b.frontier && a.progress == b.progress
-            && a.tip == b.tip && a.failure == b.failure && a.isDone == b.isDone
+            && a.tip == b.tip && a.failure == b.failure && a.isDone == b.isDone && a.replyPreview == b.replyPreview
     }
 }

@@ -16,6 +16,7 @@
  *   reserve   after all that: half of it at once, the rest hour by hour until the month is over.
  */
 import { createHash } from "node:crypto";
+import { idleMicros, operatorComputers } from "./computer-budget";
 import { finish } from "./settlement";
 import type pg from "pg";
 import { pooling, portfolio, registerDemand, rewardCount } from "./portfolio";
@@ -91,25 +92,37 @@ export type Standing = {
   /** 50, 80 or 100: how much of the month is used, once each, for the person to hear about it. */
   news?: number;
 };
-type Found = { plan: Plan; until?: Date; purchase?: string; /** An invitation can be worth less or more than the month of its plan. */ share: number };
+type Found = { plan: Plan; invited?: true; temporary?: true; until?: Date; purchase?: string; /** An invitation can be worth less or more than the month of its plan. */ share: number };
 
 /** The plan of this moment: the best of a grant, an invitation and a purchase that still run. */
 export async function planOf(db: Db, account: string, grants: ReadonlyMap<string, PlanName>): Promise<Found> {
   const bought = await db.query<{ plan: PlanName; expires_at: Date; original_id: string }>(
     "SELECT plan, expires_at, original_id FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>pool_now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1", [account]);
   let name: PlanName = bought.rows[0]?.plan ?? "free", until: Date | undefined = bought.rows[0]?.expires_at, purchase: string | undefined = bought.rows[0]?.original_id, share = 1;
-  const invited = await db.query<{ plan: PlanName; ends_at: Date; days: number; micros: number | null }>(
-    "SELECT plan, ends_at, days, micros::float8 AS micros FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>pool_now() ORDER BY plan='max' DESC, ends_at DESC LIMIT 1", [account]);
-  for (const { plan, ends_at, days, micros } of invited.rows) if (plan !== name && better(plan, name) === plan) { name = plan; until = ends_at; purchase = undefined; share = (micros ?? worth(plan, days)) / ceiling(plan); }
+  let redeemed = false;
+  const invited = await db.query<{ plan: PlanName; ends_at: Date; redeemed_at: Date | null; days: number; micros: number | null }>(
+    "SELECT plan, ends_at, redeemed_at, days, micros::float8 AS micros FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>pool_now() ORDER BY plan='max' DESC, ends_at DESC LIMIT 1", [account]);
+  for (const { plan, ends_at, redeemed_at, days, micros } of invited.rows) if (plan !== name && better(plan, name) === plan) { name = plan; redeemed = !!redeemed_at; until = ends_at; purchase = undefined; share = (micros ?? worth(plan, days)) / ceiling(plan); }
   if (grants.size) {
     // Only an address that was proven counts, never a name somebody typed.
     const own = await db.query<{ subject: string }>("SELECT subject FROM identities WHERE account_id=$1 AND provider='email'", [account]);
     for (const { subject } of own.rows) {
       const granted = grants.get(subject);
-      if (granted && better(granted, name) === granted && granted !== name) { name = granted; until = undefined; purchase = undefined; share = 1; }
+      if (granted && better(granted, name) === granted && granted !== name) { name = granted; redeemed = false; until = undefined; purchase = undefined; share = 1; }
     }
   }
-  return { plan: PLANS[name], share, ...(until ? { until } : {}), ...(purchase ? { purchase } : {}) };
+  // A temporary upgrade never replaces an equal or stronger entitlement.
+  // Keep the verified identity bound to the original account throughout the grant.
+  if (name !== "max") {
+    const { rows: [trial] } = await db.query<{ plan: "pro" | "max"; ends_at: Date }>(
+      `SELECT t.plan,t.ends_at FROM temporary_plans t JOIN identities i
+         ON i.account_id=t.account_id AND i.provider='email' AND i.subject=t.email
+       WHERE t.account_id=$1 AND t.revoked_at IS NULL AND t.ends_at>pool_now()
+       ORDER BY t.plan='max' DESC,t.ends_at DESC LIMIT 1`, [account]);
+    if (trial && trial.plan !== name && better(trial.plan,name) === trial.plan)
+      return { plan: PLANS[trial.plan], until: trial.ends_at, share: 1, temporary: true };
+  }
+  return { plan: PLANS[name], share, ...(redeemed ? { invited: true as const } : {}), ...(until ? { until } : {}), ...(purchase ? { purchase } : {}) };
 }
 
 /**
@@ -117,13 +130,24 @@ export async function planOf(db: Db, account: string, grants: ReadonlyMap<string
  * the lock of the account. Reading alone never starts one.
  */
 export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false, lockedReservation = false, timestamp?:string): Promise<Standing> {
-  const found = await planOf(db, account, grants);
+  return standingFor(db, account, await planOf(db, account, grants), begin, lockedReservation, timestamp);
+}
+
+// Only a redeemed, unexpired invitation or a verified temporary entitlement
+// has an expiry without a purchase. Permanent grants and Free never qualify.
+export function operatorEntitlement(found: Found) {
+  return found.plan.computer && !!found.until && !found.purchase && !!(found.invited || found.temporary);
+}
+
+async function standingFor(db: Db, account: string, found: Found, begin: boolean,
+    lockedReservation: boolean, timestamp?: string, independentOfPool = false): Promise<Standing> {
   const bonus = await rewardCount(db,account) * 0.05;
-  const shared = pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp) : undefined;
+  const shared = !independentOfPool && pooling()?.enforce ? await portfolio(db,account,lockedReservation,timestamp,!!found.purchase) : undefined;
   const month = found.plan.month;
   const state = month
     ? await monthly(db,account,found,{...month,
-        // Extra instant allowance cannot displace the protected premium or search share.
+        // Pool extras expand the flexible monthly amount (including strong).
+        // Keep instant, search, background and emergency reserves distinct.
         micros:month.micros + Math.floor(month.instant*bonus) + (shared?.extra ?? 0),
         instant:month.instant + Math.floor(month.instant*bonus)},begin)
     : await windowed(db,account,found,begin,bonus);
@@ -157,18 +181,19 @@ async function windowed(db: Db, account: string, { plan }: Found, begin: boolean
 /** A short answer needs about so much. With less, waiting is more honest than half a sentence. */
 const SHORT = 1_000;
 
-async function monthly(db: Db, account: string, { plan, until, purchase, share }: Found, full: Month, begin: boolean): Promise<Standing> {
+async function monthly(db: Db, account: string, { plan, until, purchase, share, temporary: trial }: Found, full: Month, begin: boolean): Promise<Standing> {
+  const temporary = trial === true;
   // What was bought is found by the purchase: whoever deletes the account and restores the subscription goes on with
   // the same month. And whoever pays after an invitation starts a full one.
   const running = async () => (await db.query<Quota>(
-    "SELECT id, before_id, warned, share::float8 AS share, starts_at, ends_at, pool_now() AS now FROM quotas WHERE plan=$2 AND ends_at>pool_now() AND CASE WHEN $3::text IS NULL THEN account_id=$1 AND purchase IS NULL ELSE purchase=$3 END ORDER BY id DESC LIMIT 1", [account, plan.name, purchase ?? null])).rows[0];
+    "SELECT id, before_id, warned, share::float8 AS share, starts_at, ends_at, pool_now() AS now FROM quotas WHERE plan=$2 AND is_temporary=$4 AND ends_at>pool_now() AND CASE WHEN $3::text IS NULL THEN account_id=$1 AND purchase IS NULL ELSE purchase=$3 END ORDER BY id DESC LIMIT 1", [account, plan.name, purchase ?? null, temporary])).rows[0];
   let quota = await running();
   if (begin) {
     if (quota) await db.query("UPDATE quotas SET account_id=$2, share=greatest(share,$3) WHERE id=$1", [quota.id, account, share]);
     // An invitation has one month and never a second, also when February is shorter than its days.
     // From Pro to Max in the middle of the month: what Pro has cost counts, or one payment would buy two months.
-    else await db.query(`INSERT INTO quotas(account_id,plan,purchase,share,starts_at,ends_at,before_id) VALUES($1,$2,$3,$4,pool_now(),greatest(pool_now()+interval '1 month',$5),
-      CASE WHEN $2='max' THEN (SELECT max(id) FROM quotas WHERE account_id=$1 AND plan='pro' AND ends_at>pool_now() AND purchase IS NOT DISTINCT FROM $3) END)`, [account, plan.name, purchase ?? null, share, purchase ? null : until ?? null]);
+    else await db.query(`INSERT INTO quotas(account_id,plan,purchase,share,starts_at,ends_at,before_id,is_temporary) VALUES($1,$2,$3,$4,pool_now(),greatest(pool_now()+interval '1 month',$5),
+      CASE WHEN $2='max' THEN (SELECT max(id) FROM quotas WHERE account_id=$1 AND plan='pro' AND ends_at>pool_now() AND is_temporary=$6 AND purchase IS NOT DISTINCT FROM $3) END,$6)`, [account, plan.name, purchase ?? null, share, purchase ? null : until ?? null, temporary]);
     quota = await running();
   }
   const part = Math.max(share, quota?.share ?? 0);
@@ -200,11 +225,31 @@ type Quota = { id: string; before_id: string | null; warned: number; share: numb
 
 export type Charge = { videoId?: string; estimated?: boolean; model: string; micros: number; pot: Pot; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 /** `quota`: the month it belongs to. Without it, the one that runs now. */
-export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string): Promise<void> {
+export async function charge(db: Db, account: string, plan: PlanName | "own", item: Charge, quota?: string, temporary = false, operatorComputer = false): Promise<void> {
   if(!Number.isSafeInteger(Math.ceil(item.micros)) || item.micros<0) throw Error("Invalid charge");
-  await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id,video_id,estimated,at,settled_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND ends_at>pool_now())),$12,$13,clock_timestamp(),clock_timestamp())`,
-    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated]);
+  await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,pot,quota_id,video_id,estimated,at,settled_at,operator_computer)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::bigint,(SELECT max(id) FROM quotas WHERE account_id=$1 AND plan=$2 AND is_temporary=$14 AND ends_at>pool_now())),$12,$13,clock_timestamp(),clock_timestamp(),$15)`,
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background, item.pot, quota ?? null, item.videoId ?? null, !!item.estimated, temporary, operatorComputer]);
+}
+
+/** Sponsored research uses a search slot but no cash or pooled subscriber
+ * credit. Commit before the call, once per logical lookup across helpers.
+ * The operator grant is a separate, workspace-wide limit. */
+export function countSponsoredSearch(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, background: boolean) {
+  return inTransaction(pool, async client => {
+    const active = await client.query("SELECT id FROM accounts WHERE id=$1 AND stopped_at IS NULL FOR NO KEY UPDATE", [account]);
+    if (active.rowCount !== 1) throw new Halted("Stopped");
+    await client.query("SELECT set_config('cloud.budget_at',clock_timestamp()::text,true)");
+    const found = await planOf(client, account, grants);
+    // Sponsored operations are independent of paidRoom. Reuse the actual
+    // windows, purchase, invitations and temporary quota under the account lock.
+    const state = await standingFor(client, account, found, true, false, undefined, true);
+    if (state.saving || state.left.search <= 0 || (background && state.left.background <= 0)) return false;
+    await charge(client,account,state.plan.name,{
+      model:"web_search", pot:"search", micros:0, paid:false, input:0, cached:0, output:0, background,
+    },state.quota,found.temporary);
+    return true;
+  });
 }
 
 /** Each warning reaches the person once, also when two questions cross the line together. */
@@ -227,6 +272,8 @@ export type Wanted = {
   attemptKey?:string;
   videoId?: string;
   requiresComputer?: boolean;
+  /** Report the binding limit under the same lock as the admission decision. */
+  onComputerLimit?: (kind: "monthly" | "shared") => void;
   model: string; pot: Exclude<Pot, "reserve">; background?: boolean;
   /** What it is expected to cost, and what it can cost at most. Without `most` the price is fixed. */
   micros: number; most?: number;
@@ -255,10 +302,17 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
   const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
   if(item.attemptKey!==undefined && (!item.attemptKey.trim() || item.attemptKey.length>1024))
     throw Error("Invalid attempt key");
-  const key=strategy?.enforce && item.attemptKey && hash(JSON.stringify([account.toLowerCase(),item.attemptKey]));
+  // IDE, chat and local skills all request a fixed-price computer hold.
+  // A client cannot select a funding source or turn another cost into compute.
+  const computer = item.requiresComputer === true;
+  if (computer && (item.model !== "computer" || item.pot !== "strong" || item.free ||
+      item.closing || item.most !== undefined || item.videoId || !(item.micros > 0)))
+    throw Error("Invalid computer reservation");
+  const key=(strategy?.enforce || computer) && item.attemptKey && hash(JSON.stringify([account.toLowerCase(),item.attemptKey]));
   const fingerprint=key && hash(JSON.stringify([item.model,item.pot,item.micros,item.most,item.least,
     !!item.background,!!item.free,!!item.closing,!!item.requiresComputer,item.videoId]));
-  if(strategy?.enforce && !item.free)
+  // A sponsored request is not a claimant on subscribers' idle credit.
+  if(strategy?.enforce && !item.free && !(computer && operatorEntitlement(await planOf(pool,account,grants))))
     await registerDemand(pool,account,Math.ceil(Math.max(item.micros,item.most??0)),strategy.rate);
   return inTransaction(pool, async (client) => {
     if (!item.free) await client.query("SELECT pg_advisory_xact_lock(726513912)");
@@ -278,39 +332,52 @@ export async function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<s
     const guarded = !item.free && policy?.enforce === true;
     const {rows:[{at}]}=await client.query<{at:string}>(`SELECT
       set_config('cloud.budget_at',clock_timestamp()::text,true) AS at`);
-    const { plan, left, saving, quota } = await standing(client, account, grants, true, guarded, at);
-    // A missing pool result fails closed, including before launch.
-    const capped = guarded;
+    const found = await planOf(client, account, grants);
+    const operator = computer && operatorEntitlement(found);
+    const { plan, left, saving, quota } = await standingFor(client, account, found, true, guarded, at, operator);
+    // Never fall back to the other budget. Operators are capped even in off/shadow.
+    const capped = guarded || operator;
     // A concurrent chat may have exhausted the month since the video preflight.
     if (item.videoId && saving) return;
-    if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
+    if (item.requiresComputer && !plan.computer) throw new Halted("Computer unavailable");
+    if (item.requiresComputer && saving) {
+      if (!item.onComputerLimit) throw new Halted("Computer unavailable");
+      item.onComputerLimit("monthly");
+      return;
+    }
     const pot: Pot = saving && item.pot === "instant" ? "reserve" : item.pot;
     let room = item.background ? Math.min(left[item.pot], left.background) : left[pot];
     if (plan.name === "free" && !item.free) {
       await client.query("SELECT pg_advisory_xact_lock(726513903)");
       room = Math.min(room, freeDailyUsd * 1_000_000 - await freeSpent(client));
     }
-    const expected = Math.ceil(item.micros), most = Math.max(expected, Math.ceil(item.most ?? 0)), short = room < most * (plan.turns + ASIDE) * (item.pot === "instant" && plan.month ? HELPERS : 1);
+    // computerReservation already includes idle time in enforce/auto.
+    const expected = Math.ceil(item.micros) + (operator && !guarded ? idleMicros : 0), most = Math.max(expected, Math.ceil(item.most ?? 0)), short = room < most * (plan.turns + ASIDE) * (item.pot === "instant" && plan.month ? HELPERS : 1);
     // A closing reply may exceed a single plan as before, never the common fund.
     // Fixed-price requests must fit in full. Model calls also reduce their output cap.
-    const maximum = Math.floor(Math.min(item.closing ? Infinity : room, left.paidRoom ?? 0));
+    const fundingRoom = operator ? (await operatorComputers(client)).left : left.paidRoom ?? 0;
+    const maximum = Math.floor(Math.min(item.closing ? Infinity : room, fundingRoom));
     const micros = capped ? (item.most ? Math.min(most, maximum) : most)
       : item.closing ? expected : item.most && short ? Math.floor(Math.min(most, room)) : expected;
     if (!Number.isSafeInteger(micros) || micros<=0 || !Number.isSafeInteger(most) || expected<0) return;
+    if (item.requiresComputer && item.onComputerLimit && !item.most) {
+      if (room < micros) { item.onComputerLimit("monthly"); return; }
+      if (capped && maximum < micros) { item.onComputerLimit("shared"); return; }
+    }
     if (capped && (micros>maximum || micros<(item.least ?? 0))) return;
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
-    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now()) RETURNING id",
-      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null]);
+    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected,video_id,at,operator_computer) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9,$10,pool_now(),$11) RETURNING id",
+      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros), item.videoId ?? null, operator]);
     if(key) await client.query("INSERT INTO pool_attempts(token,fingerprint,reservation) VALUES($1,$2,$3)",[key,fingerprint,id]);
     return {
       attemptKey:item.attemptKey, micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
-      id,model:item.model,capped,
+      id,model:item.model,capped,operatorComputer:operator,
       settle: real=>finish(pool,id,{real}),
       replace: items=>finish(pool,id,{items}),
     };
   });
 }
-export type Hold = { attemptKey?:string; id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
+export type Hold = { operatorComputer?:boolean; attemptKey?:string; id?:string; model?:string; capped?:boolean; micros: number; pot: Pot; /** The answer may cost no more than `micros`. */ limited: boolean; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
 
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */
 export const freePotEmpty = async (db: Db, usd: number) => await freeSpent(db) >= usd * 1_000_000;

@@ -218,6 +218,32 @@ export function learnedRoutes(
     }
     next();
   });
+  // Separate from positive feedback and from the public gallery. Do not send
+  // prompts, notes or workflow steps for local notification scheduling.
+  app.get(root + "/routines", async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT s.id, s.title, s.revision, recent.uses
+       FROM learned_skills s
+       CROSS JOIN LATERAL (
+         SELECT array_agg(history.created_at ORDER BY history.id DESC) AS uses
+         FROM (
+           SELECT m.id, m.created_at,
+                  count(*) FILTER (WHERE m.rating=false) OVER (ORDER BY m.id DESC) AS negatives
+           FROM skill_uses u
+           JOIN messages m ON m.id=u.message
+           JOIN conversations c ON c.id=m.conversation_id AND c.account_id=s.account_id
+           WHERE u.skill=s.id AND u.revision=s.revision AND m.role='assistant'
+             AND m.created_at >= now() - interval '60 days'
+           ORDER BY m.id DESC LIMIT 60
+         ) history
+         WHERE history.negatives=0 HAVING count(*) >= 2
+       ) recent
+       WHERE s.account_id=$1
+       ORDER BY recent.uses[1] DESC, s.id LIMIT 100`,
+      [who(req)],
+    );
+    res.json(rows);
+  });
   app.get(root, async (req, res) => {
     const { rows } = await pool.query<Skill>(
       `SELECT s.*, (SELECT count(*)::int FROM skill_uses u JOIN messages m ON m.id=u.message

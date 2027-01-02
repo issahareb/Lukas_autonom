@@ -12,7 +12,7 @@ const stub = join(dir, 'stub.mjs');
 const output = join(dir, 'entry.mjs');
 writeFileSync(stub, 'export const browserServiceConfigured=()=>false;export const browserServiceCall=()=>{throw Error("BROWSER MUST NOT RUN")};');
 await build({
-  stdin: { contents: 'export { webSearch, searchFit, distinct, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
+  stdin: { contents: 'export { webSearch, searchFit, distinct, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search"; export * from "./src/lib/search-choice"; export { LUKAS_TOOLS } from "./src/lib/lukas-tool-catalog";', resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: output,
   plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /browser-service$/ }, () => ({ path: stub })); } }],
 });
@@ -25,7 +25,7 @@ const TEST_PAGE = '<html><body>anomaly</body></html>';
 
 const old = globalThis.fetch;
 try {
-  const { webSearch, searchFit, distinct, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
+  const { webSearch, searchFit, distinct, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits, forgetSearches, ranked, remember, kindOf, placeOf, countryOf, oneOf, SEARCH_KINDS, SEARCH_AGES, LUKAS_TOOLS } = await import(output);
 
   // Parser
   assert.deepEqual(parseHtmlHits(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
@@ -93,6 +93,10 @@ try {
       err.status === status && !err.message.includes("private response") &&
       (status !== 429 || err.retryAfter === "23"));
     assert.equal(calls,1);
+    // It rests, and Lukas still hears why nothing was found.
+    await assert.rejects(webSearch('test'), err => err.status === status);
+    assert.equal(calls,1);
+    forgetSearches();
   }
 
   // A search service with the operator's own key comes first, and its failure is no dead end.
@@ -119,10 +123,10 @@ try {
   // Twenty times the same at one moment, in one turn: one request, one fee, and everybody gets the hits.
   brave = () => Response.json({ web: { results: [{ title: 'Preise Essen', url: 'https://example.net/c', description: '' }] } });
   let asked = 0;
-  const provider = async () => { asked++; return { by: 'OpenAI', summary: 'S', results: [{ title: 'P', url: 'https://example.net/p' }] }; };
+  const providers = [{ name: 'openai', search: async () => { asked++; return { summary: 'S', results: [{ title: 'P', url: 'https://example.net/p' }] }; } }];
   callsValue = [];
   const seen = [];
-  const same = await Promise.all(Array.from({ length: 20 }, (_, i) => webSearch(i % 2 ? 'Preise  Essen' : 'preise essen', page => seen.push(page.url), { provider, turn: 'a' })));
+  const same = await Promise.all(Array.from({ length: 20 }, (_, i) => webSearch(i % 2 ? 'Preise  Essen' : 'preise essen', page => seen.push(page.url), { providers, turn: 'a' })));
   assert.equal(callsValue.length, 1);
   assert.equal(new Set(same).size, 1);
   assert.equal(seen.length, 20);
@@ -133,7 +137,7 @@ try {
 
   // Hits about something else: one dearer search, not more. Without one, Lukas is warned.
   brave = () => Response.json({ web: { results: [{ title: 'Kochen', url: 'https://example.net/k', description: 'Rezepte' }] } });
-  assert.match(await webSearch('Handelsregister Musterfirma Essen', undefined, { provider }), /example\.net\/p/);
+  assert.match(await webSearch('Handelsregister Musterfirma Essen', undefined, { providers }), /example\.net\/p/);
   assert.equal(asked, 1);
   assert.match(await webSearch('Handelsregister Musterfirma Essen'), /passen kaum[\s\S]*example\.net\/k/);
 
@@ -145,30 +149,91 @@ try {
     () => new Response('incomplete JSON')
   ]) {
     brave = fail;
+    forgetSearches();
     callsValue = [];
-    const reply = await webSearch('test', undefined, { provider });
+    const reply = await webSearch('test', undefined, { providers });
     assert.equal(asked, 1, 'uncertain Brave billing must not trigger the paid provider');
     assert.match(reply, /Titel A/);
     assert.deepEqual(callsValue.map(([host]) => host), ['api.search.brave.com', 'html.duckduckgo.com']);
   }
+  forgetSearches();
   brave = () => new Response('', { status: 429 });
-  assert.match(await webSearch('test', undefined, { provider }), /example\.net\/p/);
+  assert.match(await webSearch('Wo ist die nächste Apotheke, Adresse', undefined, { providers }), /example\.net\/p/);
   assert.equal(asked, 2);
-  ahead += 700_000;
+  forgetSearches();
 
   // Stopped: no other way starts.
   const stop = new AbortController();
   brave = () => { stop.abort(); throw stop.signal.reason; };
   callsValue = [];
-  await assert.rejects(webSearch('test', undefined, { provider, signal: stop.signal }));
+  await assert.rejects(webSearch('test', undefined, { providers, signal: stop.signal }));
   assert.equal(callsValue.length, 1); assert.equal(asked, 2);
 
   // Whoever books the fee elsewhere asks Brave elsewhere.
   callsValue = [];
-  assert.match(await webSearch('test', undefined, { brave: false }), /Titel A/);
+  assert.match(await webSearch('test', undefined, { braveKey: null }), /Titel A/);
   assert.ok(callsValue.every(([host]) => host !== 'api.search.brave.com'));
   delete process.env.BRAVE_SEARCH_API_KEY;
   Date.now = clock;
+
+  // Which way comes first depends on the question, what is connected and how it went lately.
+  forgetSearches();
+  const all = ['brave', 'openai', 'claude', 'duckduckgo', 'browser'].map(name => ({ name })), keyless = all.filter(({ name }) => name !== 'brave');
+  const first = (ways, kind, thrift) => ranked(ways, kind, thrift)[0].name;
+  assert.equal(first(all, 'news'), 'brave');
+  assert.equal(first(keyless, 'general'), 'duckduckgo', 'a quick question costs nothing');
+  assert.equal(first(keyless, 'places'), 'openai');
+  assert.equal(first(all, 'general', 0), 'openai', 'only quality counts');
+  for (let i = 0; i < 4; i++) remember('brave', 'general', 0, 8000);
+  assert.notEqual(first(all, 'general'), 'brave', 'whoever fails steps back before he is quite gone');
+  assert.equal(first(all, 'news'), 'brave', 'only for this kind of question');
+  const later = Date.now; Date.now = () => later() + 24 * 3_600_000;
+  for (let i = 0; i < 4; i++) remember('brave', 'general', 1, 800);
+  assert.equal(first(all, 'general'), 'brave', 'and gets another chance');
+  Date.now = later;
+  assert.deepEqual(['Nachrichten Essen', 'Was kostet ein iPhone', 'opening hours Louvre', 'youtube Trailer Dune', 'Quantenphysik'].map(kindOf), ['news', 'prices', 'places', 'videos', 'general']);
+  assert.equal(oneOf(SEARCH_KINDS, 'evil'), undefined);
+  // The catalogue is plain data and spells the choices out.
+  const { kind, age } = LUKAS_TOOLS.find(tool => tool.function.name === 'web_search').function.parameters.properties;
+  assert.deepEqual([kind.enum, age.enum], [[...SEARCH_KINDS], [...SEARCH_AGES]]);
+  assert.deepEqual(placeOf('Wetter in Essen heute'), { country: 'DE', language: 'de' });
+  assert.deepEqual(placeOf('best price for the iPhone', 'Such mir bitte den Preis', 'AT'), { country: 'AT', language: 'en' });
+  assert.deepEqual(placeOf('Samsung S27', '', 'x&y'), {});
+  assert.deepEqual([countryOf('Europe/Vienna'), countryOf('Mars/Base'), countryOf()], ['AT', undefined, undefined]);
+
+  // The kind picks the index at Brave, and country, language and age go along. What the person wrote does not.
+  forgetSearches();
+  process.env.BRAVE_SEARCH_API_KEY = 'test-key';
+  let urls = [];
+  globalThis.fetch = async url => { urls.push(new URL(url)); return new URL(url).hostname === 'api.search.brave.com' ? Response.json({ results: [{ title: 'Nachrichten Essen', url: 'https://example.net/n', age: 'vor 1 Stunde' }] }) : new Response(HTML); };
+  assert.match(await webSearch('Nachrichten Essen', undefined, { age: 'day', message: 'geheime Nachricht' }), /vor 1 Stunde/);
+  assert.equal(urls[0].pathname, '/res/v1/news/search');
+  assert.deepEqual(['country', 'search_lang', 'freshness'].map(name => urls[0].searchParams.get(name)), ['DE', 'de', 'pd']);
+  assert.doesNotMatch(urls.join(' '), /geheim/);
+  urls = [];
+  await webSearch('Titel Ausschnitt', undefined, { braveKey: null, country: 'AT', age: 'week' });
+  assert.deepEqual(['kl', 'df'].map(name => urls[0].searchParams.get(name)), ['at-de', 'w']);
+
+  // Found nothing is not the same as could not search.
+  globalThis.fetch = async url => new URL(url).hostname === 'api.search.brave.com' ? Response.json({ web: { results: [] } }) : new Response(TEST_PAGE, { status: 202 });
+  assert.match(await webSearch('Titel Ausschnitt'), /nichts gefunden/);
+
+  // Thorough: two at the same moment, what both found comes first, and only two are paid.
+  forgetSearches();
+  let together = 0, most = 0, paidFor = 0;
+  const slow = async answer => { paidFor++; most = Math.max(most, ++together); await new Promise(done => setTimeout(done, 20)); together--; return answer(); };
+  const pair = [['openai', ['https://example.org/1', 'https://example.net/beide?utm_source=x']], ['claude', ['https://example.net/beide', 'https://example.org/2']]].map(([name, list]) =>
+    ({ name, search: () => slow(() => ({ summary: 'Sagt ' + name, results: list.map(url => ({ title: 'T', url })) })) }));
+  const compared = await webSearch('Quantenphysik', undefined, { thorough: true, providers: pair, braveKey: null });
+  assert.deepEqual([most, paidFor], [2, 2]);
+  assert.match(compared, /OpenAI \+ Claude[\s\S]*Sagt openai[\s\S]*Sagt claude[\s\S]*1\. T\n {3}https:\/\/example\.net\/beide[\s\S]*example\.org\/1[\s\S]*example\.org\/2/);
+  assert.equal(compared.match(/example\.net\/beide/g).length, 1);
+  // One of the two fails: the other one is enough, nobody is asked on top.
+  pair[1].search = async () => { throw Object.assign(Error('no'), { status: 403 }); };
+  const single = await webSearch('Quantenphysik', undefined, { thorough: true, providers: pair, braveKey: null });
+  assert.match(single, /Sagt openai/); assert.doesNotMatch(single, /Gründliche Suche/);
+  assert.equal(paidFor, 3);
+  delete process.env.BRAVE_SEARCH_API_KEY;
 
   // The same page with a tracking parameter counts once, two different pages count twice.
   assert.deepEqual(distinct(['https://www.example.com/a/?utm_source=x', 'https://example.com/a', 'https://example.com/a?id=2'].map(url => ({ title: '', url }))).map(hit => hit.url), ['https://www.example.com/a/?utm_source=x', 'https://example.com/a?id=2']);
@@ -177,7 +242,7 @@ try {
   const bible = [{ title: 'Lukas 1', url: 'https://bible.example/', snippet: 'Evangelium' }];
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', bible) < 0.4);
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', [{ title: 'Lukas', url: 'https://hareb.digital/lukas/', snippet: 'von Issa Hareb' }]) === 1);
-  console.log("Check web search ways: 23 Faelle ok");
+  console.log("Web search: ways, choice, comparison and limits ok");
 } finally {
   globalThis.fetch = old;
   rmSync(dir, { recursive: true, force: true });

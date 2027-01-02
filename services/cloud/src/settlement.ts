@@ -35,8 +35,8 @@ export async function finishLocked(db:Db,id:string,result:Completion,computer?:s
     return "conflict";
   }
   const {rows:[h]}=await db.query<{account_id:string|null;plan:string;pot:string;quota_id:string|null;
-    model:string;paid:boolean;micros:string;service_time:string}>(`
-    SELECT account_id,plan,pot,quota_id,model,paid,micros,at::text service_time
+    model:string;paid:boolean;operator_computer:boolean;micros:string;service_time:string}>(`
+    SELECT account_id,plan,pot,quota_id,model,paid,operator_computer,micros,at::text service_time
     FROM charges WHERE id=$1 AND held FOR UPDATE`,[id]);
   if(!h || (computer && (h.account_id!==computer || h.model!=="computer"))) throw Error("Missing matching reservation");
   const actual=clean.real ?? safeAmount(clean.items!.reduce((sum,i)=>sum+(i.paid?i.micros:0),0));
@@ -51,13 +51,13 @@ export async function finishLocked(db:Db,id:string,result:Completion,computer?:s
     for(const [index,item] of (clean.items??[]).entries()){
       // Ownership and quota are read under lock, including transfers/deletions.
       await db.query(`INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,
-        background,pot,quota_id,video_id,estimated,at,settled_at,reservation,position)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp(),$15,$16)`,
+        background,pot,quota_id,video_id,estimated,at,settled_at,reservation,position,operator_computer)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp(),$15,$16,$17)`,
         [h.account_id,h.plan,item.model,item.micros,item.paid,item.input,item.cached,item.output,
-         item.background,h.pot==="reserve"?h.pot:item.pot,h.quota_id,item.videoId,item.estimated,h.service_time,id,index]);
+         item.background,h.pot==="reserve"?h.pot:item.pot,h.quota_id,item.videoId,item.estimated,h.service_time,id,index,h.operator_computer]);
     }
     await db.query("SELECT set_config('cloud.replacing_hold','',true)");
-    if(h.paid || actual) await db.query("SELECT pool_delta($1,$2,$3)",[id,h.account_id,actual-(h.paid?Number(h.micros):0)]);
+    if(!h.operator_computer && (h.paid || actual)) await db.query("SELECT pool_delta($1,$2,$3)",[id,h.account_id,actual-(h.paid?Number(h.micros):0)]);
   }
   return "applied";
 }

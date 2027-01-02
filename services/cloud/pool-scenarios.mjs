@@ -27,7 +27,8 @@ export async function subject(mutation, exercise) {
     await bundle({outfile,outExtension:undefined,plugins,external:["pg","pg-native"],
       stdin:{resolveDir:service,loader:"ts",contents:
         ["db","plans","portfolio","pool-policy","settlement","pool-reconciliation","pool-meter"]
-          .map(file=>'export * from "./src/'+file+'";').join("\n")}});
+          .map(file=>'export * from "./src/'+file+'";').join("\n") +
+            '\nexport {operatorComputers,computerCap} from "./src/computer-budget";' }});
     if(mutation && hits!==1) throw Error("Source mutation not applied");
     const m=await import(pathToFileURL(outfile).href);
     return await exercise(m);
@@ -69,6 +70,42 @@ export function numeric(m){
       assert.ok(spend<=c.ceiling);
     }
   }
+  // A 60/30/10 mix over 31 days. Recompute the room before each
+  // reservation. Equal peers include each other's existing withdrawals.
+  for(const customers of [10,100,1000,10000]){
+    const peers=customers/10, light=6*peers, regular=3*peers;
+    let own=0;
+    for(let day=1;day<=31;day++){
+      const progress=(day-1)/31, floor=5400000;
+      const low=Math.floor(2000000*day/31), normal=Math.floor(6000000*day/31);
+      const due=Math.floor(33110000*day/31)-own;
+      const kept=light*(floor-low)+regular*Math.max(0,floor-normal)+peers*Math.max(0,floor-own);
+      const elapsed=Math.floor(floor*progress);
+      const releasable=light*Math.max(0,Math.min(Math.floor(elapsed/2),elapsed-low));
+      const c=m.limits(customers,0,1,0,light*low+regular*normal+peers*own);
+      const shared=peers*Math.max(0,own-floor);
+      const row={customers,progress,own,kept,peers,shared,releasable,floor_amount:floor,
+        risk:0,debt:0,member:true,exits:0};
+      const basic=m.fairRoom(c,customers,progress,own,kept-Math.max(0,floor-own),true);
+      basic.room=m.sharedRoom(basic.room,own,floor,c.remaining,kept,peers,shared);
+      const quote=m.flexibleRoom(c,m.distributeIdle(c,basic,row),row);
+      assert.ok(quote.room>=due);
+      assert.ok(7000000+quote.extra>=own+due);
+      assert.ok(c.remaining>=peers*due+kept-releasable-peers*Math.max(0,floor-own));
+      own+=due;
+    }
+    assert.equal(own,33110000);
+  }
+  const flex=m.limits(10,0,1,0,62000000);
+  const old={room:0,extra:0};
+  const row={customers:10,progress:.95,own:32000000,kept:20400000,peers:1,shared:26600000,
+    releasable:15390000,floor_amount:5400000,risk:0,debt:0,member:true,exits:0};
+  for(const change of [{debt:1},{risk:1},{exits:1},{member:false},{customers:1},
+    {progress:NaN},{progress:1},{progress:0},{releasable:0}])
+    assert.equal(m.flexibleRoom(flex,old,{...row,...change}).room,0);
+  assert.equal(m.flexibleRoom(flex,old,row).room,2560000);
+  assert.equal(m.flexibleRoom({...flex,remaining:5010000},old,row).room,0);
+  assert.equal(m.flexibleRoom(flex,old,{...row,peers:2}).room,0);
   const paid={environment:"Production",inAppOwnershipType:"PURCHASED",price:4990,
     currency:"EUR",purchaseDate:1000,expiresDate:3000,signedDate:1000,transactionId:"101"};
   assert.equal(m.paidPeriod({...paid,gracePeriodExpiresDate:9000}).until.getTime(),3000);
@@ -231,7 +268,7 @@ export async function settlements(m,db,second){
 export async function machine(m,db,second){
   const a=await buyer(db,1), status=()=>m.budgetSummary(db,a);
   const command=()=>take(m,db,a,m.computerReservation(60),{model:"computer",pot:"strong",requiresComputer:true});
-  await db.query("INSERT INTO computers(account_id,name,machine,idle_at) VALUES($1,'synthetic','M',now())",[a]);
+  await db.query("INSERT INTO computers(account_id,name,machine,idle_at,metered_at) VALUES($1,'synthetic','M',now(),clock_timestamp()-interval '61 seconds')",[a]);
   const first=await command();
   assert.equal(first.micros,16000);
   const read=(sample,id,closing=false,p=db)=>m.recordMeter(p,new Map(),a,"M",sample,id,closing);
@@ -253,12 +290,22 @@ export async function machine(m,db,second){
   assert.equal(await read(sample,later.id,false,second),0);
   assert.equal((await status()).held,.012);
   assert.equal((await status()).meterGaps,0);
+  await db.query("UPDATE computers SET metered_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[a]);
   const close={up:120,cpu:60,gb:1};
   const both=await Promise.all([read(close,undefined,true),read(close,undefined,true,second)]);
   assert.equal(both[0]+both[1],463);
   assert.equal((await status()).held,0);
   assert.equal((await status()).bookedEUR,.001852);
   assert.equal((await m.costBreakdown(db))[0].activity,"computer");
+  // These counters predate the job. Advancing both the guest clock and CPU
+  // by a day must not turn a single second of work into a day of charges.
+  const prior={up:86400,cpu:500000,elapsed:1};
+  const leap={up:172800,cpu:800000,gb:256};
+  assert.ok(m.boundedReading(prior,leap) <= 66);
+  assert.equal(m.boundedReading({...prior,elapsed:null},leap),0);
+  assert.equal(m.boundedReading(prior,{up:86401,cpu:500001,gb:1}),24);
+  assert.ok(m.boundedReading(prior,{up:86401,cpu:800000,gb:1}) <= 40);
+  assert.ok(m.boundedReading(prior,{up:86401,cpu:500000,gb:256}) <= 31);
 }
 
 export async function boundaries(m,db){
@@ -292,5 +339,95 @@ export async function capacity(m,db){
     assert.equal(current.spendableEUR,n*720/100);
     assert.equal(current.bufferEUR,n*80/100);
     previous=n;
+  }
+}
+
+// No purchase, permanent grant, invitation secret or external account is needed.
+export async function operatorAccounts(db) {
+  const people=Array.from({length:6},()=>randomUUID()), owner=randomUUID();
+  await db.query("INSERT INTO accounts(id) SELECT unnest($1::uuid[])",[[...people,owner]]);
+  for (const [i,id] of people.slice(0,5).entries()) {
+    await db.query(`INSERT INTO invites(digest,note,plan,days,expires_at,redeemed_at,ends_at,account_id)
+      VALUES($1,'',$2,30,now()+interval '1 day',now(),now()+interval '30 days',$3)`,
+      [randomUUID(),i%2?"pro":"max",id]);
+  }
+  const trial=people[5], email=trial+"@example.invalid";
+  await db.query("INSERT INTO identities(provider,subject,account_id) VALUES('email',$1,$2)",[email,trial]);
+  await db.query(`INSERT INTO temporary_plans(id,account_id,issued_by,email,plan,created_at,ends_at)
+    VALUES($1,$2,$3,$4,'pro',now(),now()+interval '30 minutes')`,[randomUUID(),trial,owner,email]);
+  return people;
+}
+
+export async function operatorLimits(m,db,second) {
+  const key="LUKAS_CLOUD_TEST_COMPUTER_MICROS", previous=process.env[key];
+  try {
+    for(const bad of ["-1","1.5","Infinity","5000001",""]) {
+      process.env[key]=bad;
+      assert.throws(()=>m.computerCap());
+    }
+    const people=await operatorAccounts(db), [a,b]=people, trial=people[5];
+    const computer=(client,id,attemptKey=randomUUID())=>take(m,client,id,m.computerReservation(30),
+      {model:"computer",pot:"strong",requiresComputer:true,attemptKey});
+    const summary=()=>m.budgetSummary(db,a);
+    assert.equal((await summary()).waitingForBuyer,true);
+    assert.equal(await take(m,db,a,1),undefined,"models have no operator credit");
+    for (const mode of ["auto","enforce","shadow","off"]) {
+      process.env.LUKAS_POOL_MODE=mode;
+      process.env[key]="14000";
+      const race=(await Promise.all(people.map((id,i)=>computer(i%2?db:second,id)))).filter(Boolean);
+      assert.equal(race.length,1);
+      assert.equal((await m.operatorComputers(db)).left,0);
+      assert.equal((await db.query("SELECT FROM pool_draws")).rowCount,0);
+      assert.equal((await db.query("SELECT FROM pool_totals")).rowCount,0);
+      await race[0].settle(0);
+      assert.equal((await m.operatorComputers(db)).left,14000);
+    }
+    process.env.LUKAS_POOL_MODE="auto";
+    process.env[key]="0";
+    assert.equal(await computer(db,a),undefined);
+    process.env[key]="84000";
+    const holds=await Promise.all(people.map(id=>computer(db,id)));
+    assert.ok(holds.every(h=>h?.micros===14000));
+    await assert.rejects(computer(second,a,holds[0].attemptKey),m.AttemptReplay);
+    const before=await summary();
+    assert.deepEqual([before.customers,before.unfundedEUR,before.held,before.average],[0,0,0,null]);
+    await Promise.all(holds.slice(1).map(h=>h.settle(0)));
+    await db.query(`INSERT INTO computers(account_id,name,machine,idle_at,metered_at)
+      VALUES($1,'sponsored','M',now(),clock_timestamp())`,[a]);
+    const read=(sample,id,close=false)=>m.recordMeter(second,new Map(),a,"M",sample,id,close);
+    await read(undefined,holds[0].id);
+    assert.equal((await summary()).meterGaps,0);
+    assert.equal((await m.operatorComputers(db)).pending,14000);
+    const sample={up:0,cpu:0,gb:1};
+    await read(sample,holds[0].id);
+    await read(sample,holds[0].id);
+    assert.equal((await m.operatorComputers(db)).pending,12000,"one idle hold even after a zero reading");
+    await db.query("UPDATE invites SET revoked_at=now() WHERE account_id=$1",[a]);
+    await db.query("UPDATE computers SET metered_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1",[a]);
+    await read({up:60,cpu:0,gb:1},undefined,true);
+    assert.deepEqual(await m.operatorComputers(db),{limit:84000,booked:463,pending:0,risk:0,left:83537});
+    await assert.rejects(computer(db,a),m.Halted);
+    await db.query("DELETE FROM identities WHERE account_id=$1",[trial]);
+    await assert.rejects(computer(db,trial),m.Halted);
+    const charge=(await db.query("SELECT id FROM charges WHERE operator_computer")).rows[0].id;
+    const month=(await db.query("SELECT date_trunc('month',at AT TIME ZONE 'UTC')::date::text AS month FROM charges WHERE id=$1",[charge])).rows[0].month;
+    await m.reserveExposure(db,"pending",{charge},37);
+    assert.equal((await m.operatorComputers(db)).risk,37);
+    assert.equal((await summary()).riskEUR,0);
+    await m.reconcile(db,"invoice",{charge,previous:463,actual:500},{ref:"pending",micros:37,month});
+    await db.query("DELETE FROM accounts WHERE id=$1",[a]);
+    assert.equal((await m.operatorComputers(db)).booked,500,"account deletion cannot reopen credit");
+    assert.equal(await m.ledgerDifference(db,month),0);
+    const paid=await buyer(db,99);
+    assert.equal((await m.budgetSummary(db,paid)).left,7.2);
+    process.env[key]="500";
+    assert.equal(await computer(db,b),undefined,"no fallback to paying customers");
+    const own=await computer(second,paid);
+    assert.ok(own);
+    assert.equal((await m.budgetSummary(db,paid)).held,0.014);
+    await own.settle(0);
+    assert.equal((await m.budgetSummary(db,paid)).bookedEUR,0);
+  } finally {
+    if (previous===undefined) delete process.env[key]; else process.env[key]=previous;
   }
 }
