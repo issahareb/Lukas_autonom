@@ -200,6 +200,9 @@ struct ToolMenu: View {
                         .font(.headline).foregroundStyle(.ink)
                     Text(verbatim: app.runtimeLabel).font(.footnote).foregroundStyle(.ink)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tool-lukas-server")
+                    if app.workspaces.target != .primary {
+                        Text(verbatim: app.workspaceTitle).font(.footnote.weight(.medium))
+                    }
                     Text(workplaceDetail).font(.footnote).foregroundStyle(.muted)
                 }
                 Spacer(minLength: 0)
@@ -215,8 +218,8 @@ struct ToolMenu: View {
     }
 
     private var workplaceDetail: String {
-        guard app.isHosted else { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
-        guard let account = app.account else { return t("Check access", "Zugang prüfen") }
+        guard app.computerCloud != nil else { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
+        guard let account = app.computerAccount else { return t("Check access", "Zugang prüfen") }
         if account.guest != nil || account.isFree { return t("Local editor · Linux with Pro or Max", "Lokaler Editor · Linux mit Pro oder Max") }
         guard let plan = app.offer?.plans.first(where: { $0.name == account.plan }) else {
             return t("Check computer access", "Rechnerzugang prüfen")

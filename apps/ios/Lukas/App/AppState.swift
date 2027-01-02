@@ -52,6 +52,48 @@ final class AppState {
     static let isStoreBuild = Bundle.main.object(forInfoDictionaryKey: "LukasStore") as? String == "1"
 
     private(set) var workbench = Workbench()
+    private(set) var workspaces = ComputerWorkspaces()
+
+    /// A workspace can use a separate login without changing chat, memory, or billing identity.
+    var primaryWorkspaceTitle: String {
+        guard isHosted else { return t("iPhone editor", "iPhone-Editor") }
+        let label = account?.email.isEmpty == false ? account?.email : nil
+        return label.map { "Cloud · " + $0 } ?? t("Cloud · Current account", "Cloud · Aktuelles Konto")
+    }
+
+    var workspaceTitle: String {
+        switch workspaces.target {
+        case .primary: primaryWorkspaceTitle
+        case .local(let id): "iPhone · " + (workspaces.local.first { $0.id == id }?.name ?? "")
+        case .linked(let id): "Cloud · " + (workspaces.linked.first { $0.id == id }?.label ?? "")
+        }
+    }
+
+    var computerCloud: LukasCloud? {
+        switch workspaces.target {
+        case .primary: cloud
+        case .linked: workspaces.connection
+        case .local: nil
+        }
+    }
+
+    var computerAccount: LukasCloud.Account? {
+        switch workspaces.target {
+        case .primary: account
+        case .linked: workspaces.verified
+        case .local: nil
+        }
+    }
+
+    func refreshComputerAccount() async -> Bool {
+        if workspaces.target == .primary { return await refreshAccount() }
+        guard case .linked(let id) = workspaces.target, let client = computerCloud,
+              let verified = try? await client.account(), verified.id == id,
+              verified.guest == nil, !verified.isLoose, client === computerCloud,
+              !isLocked, !isSignedOut, !Task.isCancelled else { return false }
+        workspaces.verified = verified
+        return true
+    }
     private(set) var service: (any LukasService)?
     private(set) var address: ServerAddress?
     private(set) var inbox: InboxModel?
@@ -317,7 +359,7 @@ final class AppState {
 
     /// The user has seen who receives the messages and agreed.
     func accept(_ candidate: Candidate) -> Bool {
-        guard Keychain.save(candidate.code) else { return false }
+        guard Keychain.clearComputers(), Keychain.save(candidate.code) else { return false }
         defaults.set(candidate.address.url.absoluteString, forKey: "server")
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
@@ -382,6 +424,7 @@ final class AppState {
         diagnostics = LocalDiagnostics()
         reviewCadence.resetSession()
         workbench = Workbench()
+        workspaces = ComputerWorkspaces()
         self.address = address
         self.cloud = cloud
         jobs = []
@@ -433,6 +476,8 @@ final class AppState {
         diagnostics.enable(false)
         reviewCadence.resetSession()
         workbench = Workbench()
+        workspaces = ComputerWorkspaces()
+        _ = Keychain.clearComputers()
         brain.forget()
         Keychain.delete()
         Keychain.clearSetup()
@@ -717,5 +762,78 @@ final class AppState {
             return problem?.code == LAError.passcodeNotSet.rawValue
         }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true
+    }
+}
+
+/// Drafts live as long as this chat session. Switching targets never moves a file.
+@MainActor @Observable
+final class ComputerWorkspaces {
+    enum Target: Hashable { case primary, local(UUID), linked(UUID) }
+    private(set) var target: Target = .primary
+    private(set) var connection: LukasCloud?
+    var verified: LukasCloud.Account?
+    struct Local: Identifiable {
+        let id = UUID()
+        let name: String
+    }
+    private(set) var local: [Local] = []
+    private(set) var linked: [Keychain.ComputerSession] = []
+    private var drafts: [Target: Workbench] = [:]
+
+    func book(_ primary: Workbench) -> Workbench { drafts[target] ?? primary }
+
+    func reload() {
+        guard let host = AppState.hosted?.url.absoluteString else { linked = []; return }
+        linked = (Keychain.computers() ?? []).filter { $0.host == host }
+    }
+
+    func addLocal(_ name: String) {
+        let item = Local(name: name)
+        local.append(item)
+        select(.local(item.id))
+    }
+
+    func select(_ next: Target) {
+        var client: LukasCloud?
+        if case .linked(let id) = next {
+            guard let host = AppState.hosted, let item = linked.first(where: { $0.id == id }),
+                  item.host == host.url.absoluteString else { return }
+            client = LukasCloud(address: host, token: item.token, language: AppLanguage.code)
+        }
+        if next != .primary, drafts[next] == nil { drafts[next] = Workbench() }
+        verified = nil
+        connection = client
+        target = next
+    }
+
+    func connect(_ candidate: AppState.Candidate) -> Bool {
+        guard let user = candidate.account, user.guest == nil, !user.isLoose,
+              let host = AppState.hosted, candidate.address == host, host.isEncrypted,
+              var sessions = Keychain.computers() else { return false }
+        let name = user.email.isEmpty ? (user.name.isEmpty ? String(user.id.uuidString.prefix(8)) : user.name) : user.email
+        let old = sessions.first { $0.id == user.id && $0.host == host.url.absoluteString }
+        sessions.removeAll { $0.id == user.id && $0.host == host.url.absoluteString }
+        sessions.append(.init(id: user.id, host: host.url.absoluteString, label: name, token: candidate.code))
+        guard Keychain.saveComputers(sessions) else { return false }
+        linked = sessions.filter { $0.host == host.url.absoluteString }
+        select(.linked(user.id))
+        if let old, old.token != candidate.code { revoke(old, host) }
+        return true
+    }
+
+    func unlink(_ item: Keychain.ComputerSession) -> Bool {
+        guard let host = AppState.hosted, host.url.absoluteString == item.host,
+              var sessions = Keychain.computers() else { return false }
+        sessions.removeAll { $0.id == item.id && $0.host == item.host }
+        guard Keychain.saveComputers(sessions) else { return false }
+        if target == .linked(item.id) { select(.primary) }
+        linked = sessions.filter { $0.host == host.url.absoluteString }
+        revoke(item, host)
+        return true
+    }
+
+    private func revoke(_ item: Keychain.ComputerSession, _ host: ServerAddress) {
+        let client = LukasCloud(address: host, token: item.token, language: AppLanguage.code)
+        Task { try? await client.signOut() }
     }
 }

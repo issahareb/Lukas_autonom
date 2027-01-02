@@ -247,6 +247,28 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(find(app.descendants(matching: .any)["message"].firstMatch).value as? String, "Ha")
     }
 
+    func testWorkspaceSwitchKeepsDraftsSeparate() {
+        enterDemo()
+        find(app.buttons["add"]).tap()
+        find(app.buttons["workspace"]).tap()
+        let editor = app.descendants(matching: .any)["workspace-editor"].firstMatch
+        find(editor).enter("original")
+        let picker = app.buttons["workspace-switch"]
+        find(picker).tap()
+        find(app.buttons["workspace-add-local"]).tap()
+        find(app.alerts.textFields.firstMatch).enter("Studio")
+        find(app.alerts.buttons[t("Add", "Hinzufügen")]).tap()
+        XCTAssertTrue(find(picker).label.contains("Studio"))
+        XCTAssertNotEqual(find(editor).value as? String, "original")
+        editor.enter("separate")
+        find(picker).tap()
+        find(app.buttons["workspace-primary"]).tap()
+        XCTAssertEqual(find(editor).value as? String, "original")
+        find(picker).tap()
+        find(app.buttons["iPhone · Studio"]).tap()
+        XCTAssertEqual(find(editor).value as? String, "separate")
+    }
+
     func testLocalEditor() {
         enterDemo()
         ask("teste mal die computer use funktion und öffne das notepad")

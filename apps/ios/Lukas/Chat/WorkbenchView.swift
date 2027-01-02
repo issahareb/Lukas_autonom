@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
 struct WorkbenchView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    let book: Workbench
+    var fromTools = false
+
+    var body: some View {
+        WorkspaceEditor(book: app.workspaces.book(book), fromTools: fromTools)
+            .id(app.workspaces.target)
+            .onChange(of: app.workbench !== book || app.isLocked || app.isSignedOut) { _, leave in
+                if leave { dismiss() }
+            }
+    }
+}
+
+private struct WorkspaceEditor: View {
+    @State private var choosing = false
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @Bindable var book: Workbench
     var fromTools = false
     @State private var machineState: String?
@@ -38,7 +54,7 @@ struct WorkbenchView: View {
     }
 
     private var ready: Bool {
-        guard app.isHosted, !app.isSignedOut, !app.isLocked, let account = app.account, !checking, verifiedAccount == account.id,
+        guard app.computerCloud != nil, !app.isSignedOut, !app.isLocked, let account = app.computerAccount, !checking, verifiedAccount == account.id,
               account.guest == nil, let plan = app.offer?.plans.first(where: { $0.name == account.plan })
         else { return false }
         return plan.computer == true && plan.ide == true
@@ -52,9 +68,9 @@ struct WorkbenchView: View {
             case nil: return t("Waiting for confirmation…", "Warte auf Bestätigung …")
             }
         }
-        if !app.isHosted { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
+        if app.computerCloud == nil { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
         if checking { return t("Checking cloud access…", "Cloud-Zugang wird geprüft …") }
-        guard let account = app.account, verifiedAccount == account.id else {
+        guard let account = app.computerAccount, verifiedAccount == account.id else {
             return t("Couldn’t verify access", "Zugang nicht bestätigt")
         }
         if account.guest != nil { return t("Guest · Local editor", "Gast · Lokaler Editor") }
@@ -70,17 +86,28 @@ struct WorkbenchView: View {
     }
 
     private func readStatus() async {
-        guard ready, let user = verifiedAccount, let cloud = app.cloud else { return }
+        guard ready, let user = verifiedAccount, let cloud = app.computerCloud else { return }
         let ticket = UUID()
         stateRequest = ticket
         let state = try? await cloud.computerStatus()
-        guard !Task.isCancelled, stateRequest == ticket, cloud === app.cloud, user == app.account?.id, user == verifiedAccount else { return }
+        guard !Task.isCancelled, stateRequest == ticket, cloud === app.computerCloud, user == app.computerAccount?.id, user == verifiedAccount else { return }
         machineState = state ?? "unknown"
     }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
+                Button { typing = false; choosing = true } label: {
+                    HStack {
+                        Image(systemName: "square.stack.3d.up")
+                        Text(verbatim: app.workspaceTitle).multilineTextAlignment(.leading)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down")
+                    }.font(.subheadline.weight(.semibold)).contentShape(.rect)
+                }
+                .accessibilityLabel(t("Environment", "Arbeitsumgebung") + " · " + app.workspaceTitle)
+                .accessibilityIdentifier("workspace-switch")
+                .disabled(running != nil || request != nil)
                 Label(app.runtimeLabel, systemImage: app.isDemo ? "iphone" : "server.rack")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("workspace-lukas-server")
@@ -146,23 +173,23 @@ struct WorkbenchView: View {
                 }
             }
         }
+        .sheet(isPresented: $choosing) { WorkspaceChooser(directory: app.workspaces) }
         .task(id: attempt) {
             if attempt == 0 && !fromTools { typing = true }
-            guard app.isHosted else { checking = false; return }
-            let current = app.cloud
+            guard app.computerCloud != nil else { checking = false; return }
+            let current = app.computerCloud
             checking = true
             verifiedAccount = nil
             machineState = nil
             do {
                 try await app.loadOffer(refresh: true)
-                let updated = await app.refreshAccount()
-                guard !Task.isCancelled, current === app.cloud else { return }
-                if updated { verifiedAccount = app.account?.id }
+                let updated = await app.refreshComputerAccount()
+                guard !Task.isCancelled, current === app.computerCloud else { return }
+                if updated { verifiedAccount = app.computerAccount?.id }
             } catch { if Task.isCancelled { return } }
             checking = false
             await readStatus()
         }
-        .onChange(of: app.workbench !== book || app.isLocked || app.isSignedOut) { _, leave in if leave { dismiss() } }
         .onDisappear { running?.cancel() }
         .alert(t("New file", "Neue Datei"), isPresented: $naming) {
             TextField("main.py", text: $filename).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -172,7 +199,7 @@ struct WorkbenchView: View {
         .alert(t("Open Linux file", "Linux-Datei öffnen"), isPresented: $reading) {
             TextField("main.py", text: $filename).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(t("Open", "Öffnen")) {
-                if let user = app.account {
+                if let user = app.computerAccount {
                     request = Job(kind: "read", source: "", name: filename, account: user.id)
                 }
             }
@@ -183,7 +210,7 @@ struct WorkbenchView: View {
             Button(t("Cancel", "Abbrechen"), role: .cancel) {}
         }
         .alert(item: $request) { job in
-            Alert(title: Text(job.name), message: Text(explanation(job.kind)),
+            Alert(title: Text(job.name), message: Text(app.workspaceTitle + "\n" + explanation(job.kind)),
                 primaryButton: .default(Text(t("Run", "Ausführen"))) { start(job) },
                 secondaryButton: .cancel(Text(t("Cancel", "Abbrechen"))))
         }
@@ -216,7 +243,7 @@ struct WorkbenchView: View {
             Divider()
             Button(t("New file", "Neue Datei")) { filename = ""; naming = true }
             Button(t("Import", "Importieren")) { importing = true }
-            if ready, let user = app.account, running == nil {
+            if ready, let user = app.computerAccount, running == nil {
                 Button(t("Open Linux file", "Linux-Datei öffnen")) { filename = ""; reading = true }
                 Button(t("Save new copy on Linux", "Neue Kopie auf Linux sichern")) {
                     request = Job(kind: "save", source: book.text, name: book.current.name, account: user.id)
@@ -227,18 +254,18 @@ struct WorkbenchView: View {
     }
 
     @ViewBuilder private var consoleHelp: some View {
-        if !app.isHosted {
+        if app.computerCloud == nil {
             Text(t("This editor runs locally. Use a cloud account with a computer for Python and JavaScript.",
                    "Dieser Editor arbeitet lokal. Für Python und JavaScript brauchst du ein Cloud-Konto mit Rechner."))
         } else if checking {
             ProgressView()
-        } else if verifiedAccount == nil || app.account?.id != verifiedAccount {
+        } else if verifiedAccount == nil || app.computerAccount?.id != verifiedAccount {
             Text(t("Check your connection and try again. Your draft stays open.",
                    "Prüfe deine Verbindung und versuche es erneut. Dein Entwurf bleibt offen."))
-        } else if app.account?.guest != nil {
+        } else if app.computerAccount?.guest != nil {
             Text(t("Guests can edit locally. Sign in with Pro or Max to run code.",
                    "Als Gast kannst du lokal bearbeiten. Zum Ausführen melde dich mit Pro oder Max an."))
-        } else if app.account?.isFree == true {
+        } else if app.computerAccount?.isFree == true {
             Text(t("Free includes local editing. Pro and Max include a Linux computer. Operator access does not change your plan.",
                    "Mit Free kannst du lokal bearbeiten. Pro und Max enthalten einen Linux-Rechner. Betreiberrechte ändern den Tarif nicht."))
         } else if !ready {
@@ -250,7 +277,7 @@ struct WorkbenchView: View {
                 naming = true
             }
         }
-        if app.isHosted && !ready && !checking {
+        if app.computerCloud != nil && !ready && !checking {
             Button(t("Check access again", "Zugang erneut prüfen")) { attempt += 1 }
                 .accessibilityIdentifier("workspace-refresh")
         }
@@ -260,7 +287,7 @@ struct WorkbenchView: View {
         HStack {
             if running != nil {
                 Button(t("Stop", "Stopp"), role: .destructive) { running?.cancel() }
-            } else if ready, let user = app.account {
+            } else if ready, let user = app.computerAccount {
                 Button(machineState == "not_created" || machineState == "stopped" || machineState == "sleeping"
                        ? t("Start Linux and show files", "Linux starten und Dateien anzeigen")
                        : t("Linux files", "Linux-Dateien")) {
@@ -279,7 +306,7 @@ struct WorkbenchView: View {
     }
 
     private func start(_ job: Job) {
-        guard ready, app.account?.id == job.account, app.workbench === book, let cloud = app.cloud, running == nil else { return }
+        guard ready, app.computerAccount?.id == job.account, app.workspaces.book(app.workbench) === book, let cloud = app.computerCloud, running == nil else { return }
         section = 2
         typing = false
         problem = ""
@@ -290,9 +317,9 @@ struct WorkbenchView: View {
             let progress = Task {
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
-                    guard app.cloud === cloud, app.account?.id == job.account else { return }
+                    guard app.computerCloud === cloud, app.computerAccount?.id == job.account else { return }
                     let current = try? await cloud.computerPhase(job.id)
-                    guard !Task.isCancelled, app.cloud === cloud, app.account?.id == job.account else { return }
+                    guard !Task.isCancelled, app.computerCloud === cloud, app.computerAccount?.id == job.account else { return }
                     phase = current
                 }
             }
@@ -301,7 +328,7 @@ struct WorkbenchView: View {
                 let file = job.kind == "read" || job.kind == "save"
                 let result = try await cloud.run(kind: job.kind, source: job.source, requestID: job.id, filename: file ? job.name : nil)
                 try Task.checkCancellation()
-                guard app.account?.id == job.account, app.workbench === book else { return }
+                guard app.computerCloud === cloud, app.computerAccount?.id == job.account, app.workspaces.book(app.workbench) === book else { return }
                 if job.kind == "read", result.code == 0, !result.truncated, !result.timedOut {
                     let local = book.files.contains(where: { $0.name.lowercased() == job.name.lowercased() }) ? "Linux-" + job.name : job.name
                     add(local, result.output)
@@ -318,10 +345,10 @@ struct WorkbenchView: View {
                 if result.timedOut { console += t("\nTime limit reached", "\nZeitlimit erreicht") }
                 else if let code = result.code { console += "\nExit \(code)" }
                 else { console += t("\nExit status unknown", "\nEndstatus unbekannt") }
-                await app.readAccount()
+                _ = await app.refreshComputerAccount()
                 await readStatus()
             } catch {
-                guard app.account?.id == job.account, app.cloud === cloud, app.workbench === book else { return }
+                guard app.computerAccount?.id == job.account, app.computerCloud === cloud, app.workspaces.book(app.workbench) === book else { return }
                 if let issue = error as? LukasCloud.ComputerProblem {
                     console += describe(issue)
                 } else if Task.isCancelled {
@@ -393,4 +420,118 @@ private struct DraftFile: FileDocument {
         text = value
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
+}
+
+private struct WorkspaceChooser: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let directory: ComputerWorkspaces
+    @State private var login = false
+    @State private var adding = false
+    @State private var name = ""
+    @State private var remove: Keychain.ComputerSession?
+    @State private var failed = false
+
+    private var allowsLogin: Bool {
+        guard !app.isDemo, !app.isLocked, !app.isSignedOut, app.workspaces === directory,
+              AppState.hosted != nil else { return false }
+        return !app.isHosted || app.account?.isLoose == false
+    }
+
+    private func choose(_ title: String, _ target: ComputerWorkspaces.Target) -> some View {
+        Button {
+            guard directory === app.workspaces, !app.isLocked, !app.isSignedOut else { return }
+            directory.select(target)
+            dismiss()
+        } label: {
+            HStack {
+                Text(verbatim: title).foregroundStyle(.primary)
+                Spacer()
+                if directory.target == target { Image(systemName: "checkmark").foregroundStyle(.glowText) }
+            }
+        }
+        .accessibilityAddTraits(directory.target == target ? .isSelected : [])
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    choose(app.primaryWorkspaceTitle, .primary).accessibilityIdentifier("workspace-primary")
+                    ForEach(directory.local, id: \.id) { item in
+                        choose("iPhone · " + item.name, .local(item.id))
+                    }
+                    if allowsLogin {
+                        ForEach(directory.linked) { session in
+                            choose("Cloud · " + session.label, .linked(session.id))
+                                .swipeActions(allowsFullSwipe: false) {
+                                    Button(t("Disconnect", "Trennen"), role: .destructive) { remove = session }
+                                }
+                        }
+                    }
+                } header: {
+                    Text(verbatim: app.runtimeLabel)
+                } footer: {
+                    Text(t("Switching keeps this chat on its server. The editor uses the selected account's computer and allowance. Unsaved drafts stay in this app session.",
+                           "Der Chat bleibt auf seinem Server. Für den Editor gelten Rechner und Kontingent des gewählten Kontos. Ungesicherte Entwürfe bleiben während dieser App-Sitzung erhalten."))
+                }
+                Section {
+                    Button { name = ""; adding = true } label: {
+                        Label(t("New local workspace", "Neuer lokaler Arbeitsbereich"), systemImage: "folder.badge.plus")
+                    }
+                    .accessibilityIdentifier("workspace-add-local")
+                    if allowsLogin {
+                        Button { login = true } label: {
+                            Label(t("Link cloud account", "Cloud-Konto verbinden"), systemImage: "icloud.and.arrow.down")
+                        }.accessibilityIdentifier("workspace-add-cloud")
+                    }
+                } footer: {
+                    Text(t("Local workspaces keep separate files on this iPhone. Use Save to Files to keep a copy.",
+                           "Lokale Arbeitsbereiche trennen die Entwürfe auf diesem iPhone. Über „In Dateien sichern“ behältst du eine Kopie."))
+                }
+                if failed { Text(t("Could not disconnect.", "Trennen fehlgeschlagen.")) }
+            }
+            .navigationTitle(t("Environments", "Arbeitsumgebungen"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(t("Done", "Fertig")) { dismiss() } }
+        }
+        .onAppear { if allowsLogin { directory.reload() } }
+        .alert(t("New workspace", "Neuer Arbeitsbereich"), isPresented: $adding) {
+            TextField(t("Name", "Name"), text: $name)
+            Button(t("Add", "Hinzufügen")) {
+                guard directory === app.workspaces, !app.isLocked, !app.isSignedOut else { return }
+                directory.addLocal(clean)
+                dismiss()
+            }.disabled(clean.isEmpty || directory.local.contains { $0.name.localizedCaseInsensitiveCompare(clean) == .orderedSame })
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        }
+        .alert(item: $remove) { item in
+            Alert(title: Text(item.label), message: Text(t("Disconnect this computer from the app? Files on Linux are kept.",
+                "Rechner von der App trennen? Dateien auf Linux bleiben erhalten.")),
+                primaryButton: .destructive(Text(t("Disconnect", "Trennen"))) {
+                    if allowsLogin { failed = !directory.unlink(item) }
+                }, secondaryButton: .cancel())
+        }
+        .sheet(isPresented: $login) {
+            NavigationStack {
+                ScrollView {
+                    SignInChoices(computerLogin: { candidate in
+                        guard allowsLogin, let account = candidate.account else { return false }
+                        if account.id == app.account?.id {
+                            directory.select(.primary)
+                            if candidate.code != Keychain.read() { app.refuse(candidate) }
+                        } else if !directory.connect(candidate) { return false }
+                        login = false
+                        dismiss()
+                        return true
+                    }).padding()
+                }
+                .navigationTitle(t("Link cloud account", "Cloud-Konto verbinden"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(t("Cancel", "Abbrechen")) { login = false } }
+            }
+        }
+    }
+
+    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 }

@@ -6,6 +6,8 @@ import SwiftUI
 
 /// Apple, Google, X or e-mail: one tap to a Lukas that is already running. There are no passwords.
 struct SignInChoices: View {
+    /// A separate computer login must never replace the chat session or change AI consent.
+    var computerLogin: ((AppState.Candidate) -> Bool)? = nil
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
@@ -55,7 +57,7 @@ struct SignInChoices: View {
         }
         .disabled(busy != nil)
         .task { await load() }
-        .sheet(item: $sheet) { AccountSheet(step: $0.step) }
+        .sheet(item: $sheet) { AccountSheet(step: $0.step, computerLogin: computerLogin) }
     }
 
     private func label(_ text: String, _ isBusy: Bool, @ViewBuilder symbol: () -> some View) -> some View {
@@ -73,9 +75,9 @@ struct SignInChoices: View {
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
     private func open(_ step: AccountSheet.Step) {
         // The conditions have been agreed to at the beginning.
-        if case .consent(let candidate) = step, app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); return }
+        if computerLogin == nil, case .consent(let candidate) = step, app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); return }
         let start = AccountSheet.Start(step: step)
-        if app.service == nil { app.signIn = start } else { sheet = start }
+        if computerLogin == nil && app.service == nil { app.signIn = start } else { sheet = start }
     }
 
     private func run(_ way: Way) {
@@ -93,7 +95,7 @@ struct SignInChoices: View {
     }
 
     private func askApple() async throws -> LukasCloud.Entry {
-        let cloud = try Self.cloud(), nonce = try await cloud.nonce()
+        let cloud = try Self.cloud(separate: computerLogin != nil), nonce = try await cloud.nonce()
         let person = try await AppleID.ask(apple, scopes: [.fullName, .email], nonce: nonce)
         guard let token = person.identityToken else { throw LukasError.notLukas }
         // Apple tells the name only the first time.
@@ -101,22 +103,22 @@ struct SignInChoices: View {
     }
 
     private func askGoogle() async throws -> LukasCloud.Entry {
-        let cloud = try Self.cloud(), nonce = try await cloud.nonce()
+        let cloud = try Self.cloud(separate: computerLogin != nil), nonce = try await cloud.nonce()
         guard let client = app.offer?.signIn.google, let google = GoogleSignIn(client: client, nonce: nonce) else { throw LukasError.notLukas }
         let answer = try await browser.authenticate(using: google.url, callbackURLScheme: google.scheme)
         return try await cloud.signIn(google: google.token(from: answer), nonce: nonce)
     }
 
     private func askX() async throws -> LukasCloud.Entry {
-        let cloud = try Self.cloud()
+        let cloud = try Self.cloud(separate: computerLogin != nil)
         guard let way = app.offer?.signIn.x else { throw LukasError.notLukas }
         let x = XSignIn(way), answer = try await browser.authenticate(using: x.url, callbackURLScheme: XSignIn.scheme)
         return try await cloud.signIn(x: x.code(in: answer), verifier: x.verifier)
     }
 
-    static func cloud() throws -> LukasCloud {
+    static func cloud(separate: Bool = false) throws -> LukasCloud {
         // Whoever came by invitation or as a guest keeps their Lukas: the new way in is added to it.
-        if let cloud = AppState.shared.cloud, AppState.shared.account?.isLoose == true { return cloud }
+        if !separate, let cloud = AppState.shared.cloud, AppState.shared.account?.isLoose == true { return cloud }
         guard let address = AppState.hosted else { throw LukasError.notLukas }
         return LukasCloud(address: address, language: AppLanguage.code)
     }
@@ -227,6 +229,7 @@ struct AccountSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var step: Step
+    var computerLogin: ((AppState.Candidate) -> Bool)? = nil
     /// Set when it lies on the welcome page and not in a sheet.
     var leave: (() -> Void)?
     @State private var email = ""
@@ -243,7 +246,18 @@ struct AccountSheet: View {
                 case .email: page(t("What is your email address?", "Wie lautet deine E-Mail-Adresse?"), t("We send you a code. You need no password.", "Wir schicken dir einen Code. Ein Passwort brauchst du nicht.")) { emailField }
                 case .code(let email, _): page(t("Enter the code", "Gib den Code ein"), t("It is in the email to \(email).", "Er steht in der E-Mail an \(email).")) { codeField(email) }
                 case .invite: page(t("Welcome", "Schön, dass du kommst"), t("Enter the code from your invitation. It opens a new Lukas that belongs to you alone.", "Gib den Code aus deiner Einladung ein. Er öffnet einen neuen Lukas, der nur dir gehört.")) { inviteField }
-                case .consent(let candidate): ConsentView(candidate: candidate) { close() }
+                case .consent(let candidate):
+                    if let computerLogin {
+                        page(t("Link computer", "Rechner verbinden"),
+                             t("Only the workspace will use this login. The chat stays on its current server.",
+                               "Nur der Arbeitsplatz verwendet diese Anmeldung. Der Chat bleibt auf seinem aktuellen Server.")) {
+                            Text(verbatim: candidate.account?.email ?? candidate.address.host)
+                            Button(t("Add environment", "Umgebung hinzufügen")) {
+                                if computerLogin(candidate) { close() }
+                                else { problem = t("Could not link this account.", "Dieses Konto konnte nicht verbunden werden.") }
+                            }.buttonStyle(.actionWide)
+                        }
+                    } else { ConsentView(candidate: candidate) { close() } }
                 }
             }
             .transition(.push(from: .trailing))
@@ -312,7 +326,7 @@ struct AccountSheet: View {
         guard !code.isEmpty else { return }
         let code = code
         work {
-            guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(invite: code) else { throw LukasError.notLukas }
+            guard case .signedIn(let token, _) = try await SignInChoices.cloud(separate: computerLogin != nil).signIn(invite: code) else { throw LukasError.notLukas }
             let candidate = try await app.check(session: token)
             isWriting = false
             step = .consent(candidate)
@@ -347,7 +361,7 @@ struct AccountSheet: View {
     private func send(_ address: String) {
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
         work {
-            try await SignInChoices.cloud().sendCode(to: address)
+            try await SignInChoices.cloud(separate: computerLogin != nil).sendCode(to: address)
             if case .code = step { note = t("A new code is on its way.", "Ein neuer Code ist unterwegs.") } else { code = ""; step = .code(email: address, ticket: nil) }
         }
     }
@@ -357,10 +371,10 @@ struct AccountSheet: View {
         if case .code(_, let known) = step { ticket = known }
         work {
             do {
-                guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
+                guard case .signedIn(let token, _) = try await SignInChoices.cloud(separate: computerLogin != nil).signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
                 let candidate = try await app.check(session: token)
                 isWriting = false
-                if app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
+                if computerLogin == nil, app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
             } catch { code = ""; throw error }
         }
     }
