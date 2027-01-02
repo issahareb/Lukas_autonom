@@ -212,7 +212,7 @@ struct ConversationView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $watched) { LinkedVideoView(url: $0.url) }
-        .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
+        .sheet(item: $reported) { ReportView(chat: chat, message: $0).feedbackPage(.report) }
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
         .sensoryFeedback(.success, trigger: chat.messages.last?.id) { before, _ in before != nil && chat.messages.last?.role == .assistant }
     }
@@ -237,6 +237,7 @@ struct ConversationView: View {
         Task {
             do {
                 let url = try await FileStore.shared.open(file, from: chat.service)
+                app.feedback.mark(.share, in: app)
                 // The preview of iOS can save and share. A video from a link only plays.
                 if file.isFromLink { watched = Watched(url: url) } else { preview = url }
             } catch { previewFailed = true }

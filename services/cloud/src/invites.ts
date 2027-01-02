@@ -59,7 +59,7 @@ export class Invites {
       // A code nobody used gives its money back. One that was used does not, also when it was ended early.
       const { rows: [given] } = await client.query<{ open: number; micros: number }>(
         `SELECT (count(*) FILTER (WHERE revoked_at IS NULL AND CASE WHEN redeemed_at IS NULL THEN expires_at ELSE ends_at END>now()))::int AS open,
-           coalesce(sum(coalesce(micros,0)) FILTER (WHERE CASE WHEN redeemed_at IS NULL THEN revoked_at IS NULL AND expires_at>now() ELSE redeemed_at>now()-interval '31 days' END),0)::float8 AS micros FROM invites`);
+           (SELECT coalesce(sum(credited),0)::float8 FROM operator_resets WHERE sponsored AND at>=now()-interval '31 days') + coalesce(sum(coalesce(micros,0)) FILTER (WHERE CASE WHEN redeemed_at IS NULL THEN revoked_at IS NULL AND expires_at>now() ELSE redeemed_at>now()-interval '31 days' END),0)::float8 AS micros FROM invites`);
       if (given.open >= MAX_OPEN) return "many";
       if (given.micros + micros > this.money.together) return "money";
       const made = await client.query<Row>(

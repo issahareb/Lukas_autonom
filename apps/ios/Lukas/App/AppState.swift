@@ -12,6 +12,9 @@ final class AppState {
     static let shared = AppState()
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
+    let feedback = FeedbackContext()
+    var feedbackOpen = false
+    var feedbackPicker = false
     let homeWeather = HomeWeather()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
@@ -85,7 +88,7 @@ final class AppState {
     @ObservationIgnored private var offerIsNew = false
     let shop = Shop()
     let brain = BrainModel()
-    var showsPlans = false
+    var showsPlans = false { didSet { if showsPlans { feedback.mark(.plans, in: self) } } }
     /// Lukas and a new person are getting to know each other. Until then nobody arrives in the app.
     var isMeeting = false
     @ObservationIgnored private var checkRestoredSetup = false
@@ -103,15 +106,15 @@ final class AppState {
         guard let cloud, let account, !account.isLoose else { return }
         SkillReturn.schedule(cloud, account: account.id, force: true)
     }
-    var tab: Tab = .chat { didSet { showsTools = false } }
+    var tab: Tab = .chat { didSet { showsTools = false; if oldValue != tab { feedback.mark(.navigate, in: self) } } }
     /// The page of the own server that is open in the app.
     private(set) var webTool = Tool.studio
     /// The side bar with every conversation.
-    var showsChats = false
+    var showsChats = false { didSet { if showsChats { feedback.mark(.history, in: self) } } }
     /// How far a finger has pulled it in, from 0 to 1. Nothing while no finger does.
     var chatsPull: Double?
-    var showsTools = false
-    var showsSuggestions = false
+    var showsTools = false { didSet { if showsTools { feedback.mark(.tools, in: self) } } }
+    var showsSuggestions = false { didSet { if showsSuggestions { feedback.mark(.suggestions, in: self) } } }
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
@@ -128,7 +131,7 @@ final class AppState {
     var closedGuestEnd = false
 
     /// Model and thinking depth for the next messages. They stay until the user changes them.
-    var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
+    var choice = ModelChoice() { didSet { feedback.mark(.modelChanged, in: self); chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
     /// The hosted Lukas chooses by plan.
     var choosesModel: Bool { !isHosted }
     /// The separate hosted speech mode uses ordinary chat messages.
@@ -221,6 +224,7 @@ final class AppState {
     /// Shows at once and is sent when the hand rests.
     func choose(colour hex: UInt32) {
         guard hex != colour else { return }
+        feedback.mark(.colour, in: self)
         wear(hex)
         newColour = hex
         defaults.set(true, forKey: "colourIsNew")
@@ -364,6 +368,8 @@ final class AppState {
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         AnswerReader.shared.stop()
         if self.service != nil { homeWeather.setVisible(false); homeWeather.setEnabled(false) }
+        feedback.clear()
+        feedbackPicker = false
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
@@ -397,7 +403,21 @@ final class AppState {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
         if choosesModel { model.choice = choice }
         if !service.isDemo {
-            model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
+            model.onFlow = { [weak journal = diagnostics, weak self, weak model] event in
+                journal?.record(event)
+                guard let self, self.chat === model, self.tab == .chat else { return }
+                switch event {
+                case .started: self.feedback.mark(.send, in: self)
+                case .stopRequested: self.feedback.mark(.stop, in: self)
+                case .uploadStarted: self.feedback.mark(.upload, in: self)
+                default: break
+                }
+            }
+            model.onFeedbackAction = { [weak self, weak model] action in
+                guard let self, self.chat === model, self.tab == .chat,
+                      let event = FeedbackAction(rawValue: action.rawValue) else { return }
+                self.feedback.mark(event, in: self)
+            }
         }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
         // Without questions left the text stays in the field, and the sign-in comes up. It can be closed each time.
@@ -411,6 +431,7 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        feedback.clear()
         homeWeather.setVisible(false)
         homeWeather.setEnabled(false)
         matchedMessage = nil
@@ -572,6 +593,7 @@ final class AppState {
         if let place = jobs.firstIndex(where: { $0.id == job.id }) { jobs[place].news = 0 }
         Reminders.showBadge(news)
         open(conversation)
+        feedback.mark(.job, in: self)
     }
 
     private func readProviders(_ service: any LukasService) async {
@@ -600,6 +622,7 @@ final class AppState {
         chat?.close()
         chat = newModel(service, conversation)
         tab = .chat
+        feedback.mark(conversation == nil ? .newChat : .openChat, in: self)
     }
 
     /// The house in the bar: first back to the open conversation, then to the home screen. A started text comes along.

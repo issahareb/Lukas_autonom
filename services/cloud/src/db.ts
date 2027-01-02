@@ -154,6 +154,34 @@ ALTER TABLE charges ADD COLUMN IF NOT EXISTS held boolean NOT NULL DEFAULT false
 CREATE TABLE IF NOT EXISTS quotas (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, plan text NOT NULL, purchase text, share numeric NOT NULL,
   starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, before_id bigint REFERENCES quotas, warned int NOT NULL DEFAULT 0);
+ALTER TABLE quotas ADD COLUMN IF NOT EXISTS reset_through bigint NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS app_feedback (
+ id bigserial PRIMARY KEY,account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+ request_id uuid NOT NULL,body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 12000),
+ screen text NOT NULL,action text NOT NULL,build text NOT NULL,at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(account_id,request_id));
+CREATE INDEX IF NOT EXISTS app_feedback_at ON app_feedback(at);
+CREATE TABLE IF NOT EXISTS operator_activity (
+ account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+ day date NOT NULL,kind text NOT NULL,n int NOT NULL, failures int NOT NULL,last_at timestamptz NOT NULL,
+ PRIMARY KEY(account_id,day,kind));
+CREATE INDEX IF NOT EXISTS activity_day ON operator_activity(day,kind);
+CREATE TABLE IF NOT EXISTS operator_resets (
+ actor uuid REFERENCES accounts ON DELETE SET NULL,account_id uuid REFERENCES accounts ON DELETE SET NULL,
+ quota_id bigint NOT NULL,through_id bigint NOT NULL,credited bigint NOT NULL,sponsored boolean NOT NULL,
+ at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(quota_id,through_id));
+ALTER TABLE operator_resets ADD COLUMN IF NOT EXISTS plan text, ADD COLUMN IF NOT EXISTS build text,
+ ADD COLUMN IF NOT EXISTS remaining_before float8, ADD COLUMN IF NOT EXISTS remaining_after float8,
+ ADD COLUMN IF NOT EXISTS searches_before int, ADD COLUMN IF NOT EXISTS searches_after int,
+ ADD COLUMN IF NOT EXISTS prior_tokens bigint, ADD COLUMN IF NOT EXISTS period_end timestamptz;
+CREATE INDEX IF NOT EXISTS operator_reset_account ON operator_resets(account_id,at);
+CREATE TABLE IF NOT EXISTS operator_comparisons (
+ account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
+ at timestamptz NOT NULL DEFAULT clock_timestamp(), plan text NOT NULL, build text NOT NULL, quota_id bigint,
+ service text NOT NULL CHECK(service IN ('ChatGPT','Claude','Gemini','Other')),
+ result text NOT NULL CHECK(result IN ('less','same','more','unsure')), resets int NOT NULL,
+ PRIMARY KEY(account_id,request_id));
+CREATE INDEX IF NOT EXISTS operator_comparison_time ON operator_comparisons(at);
 CREATE INDEX IF NOT EXISTS quotas_account ON quotas(account_id, ends_at);
 CREATE INDEX IF NOT EXISTS quotas_purchase ON quotas(purchase, ends_at);
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS pot text NOT NULL DEFAULT 'instant', ADD COLUMN IF NOT EXISTS quota_id bigint REFERENCES quotas, ADD COLUMN IF NOT EXISTS expected bigint;
@@ -299,6 +327,10 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await db.query("DELETE FROM operator_activity WHERE day < (now() AT TIME ZONE 'UTC')::date - 89");
+  await db.query("DELETE FROM operator_resets WHERE at<now()-interval '365 days'");
+  await db.query("DELETE FROM app_feedback WHERE at<now()-interval '365 days'");
+  await db.query("DELETE FROM operator_comparisons WHERE at<now()-interval '365 days'");
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");

@@ -95,24 +95,28 @@ struct Composer: View {
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
-        .onChange(of: addMenu) { _, choice in perform(choice) }
+        .onChange(of: addMenu) { _, choice in
+            if choice == .open { app.feedback.mark(.attach, in: app) }
+            perform(choice)
+        }
+        .onChange(of: takesPhoto || scansPages || picksFiles || picksPhotos) { _, shown in app.feedbackPicker = shown }
         .onChange(of: addUnavailable || app.showsChats || app.showsTools || app.tab != .chat) { _, hide in
             if hide { addMenu = .closed }
         }
-        .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
+        .sheet(isPresented: $picksModel) { ModelSheet(chat: chat).feedbackPage(.models) }
         .sheet(item: $media) { link in
             if let service = chat.service as? HTTPLukas {
                 MediaLinkSheet(link: link, service: service, chat: chat, hosted: app.isHosted)
             }
         }
         .sheet(isPresented: $searches) {
-            GoogleSheet(service: chat.service, text: searchText)
+            GoogleSheet(service: chat.service, text: searchText).feedbackPage(.search)
         }
-        .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
+        .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench).feedbackPage(.workspace) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $spokenChat) {
-            SpokenChatPage(chat: chat).environment(app)
+            SpokenChatPage(chat: chat).feedbackPage(.voice).environment(app)
         }
         .fullScreenCover(isPresented: $scansPages) {
             PageScanner { result in
@@ -274,6 +278,7 @@ struct Composer: View {
     }
 
     private func startVoice() {
+        app.feedback.mark(.voice, in: app)
         AnswerReader.shared.stop()
         if app.isHosted { spokenChat = true }
         else if !app.isDemo && !app.agreedToVoice { asksForVoice = true }
@@ -297,7 +302,7 @@ struct Composer: View {
 
     /// Closed only a small sign, open with the names of what was chosen.
     private var model: some View {
-        Button { picksModel = true } label: {
+        Button { app.feedback.mark(.chooseModel, in: app); picksModel = true } label: {
             HStack(spacing: 6) {
                 Image(systemName: app.choice.isAuto ? "sparkles" : "brain").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText).contentTransition(.symbolEffect(.replace))
                 if isWriting { Text(chosen).font(.subheadline.weight(.medium)).lineLimit(1).transition(.opacity.combined(with: .offset(x: -8))) }

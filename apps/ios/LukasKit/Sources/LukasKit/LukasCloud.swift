@@ -450,6 +450,90 @@ public final class LukasCloud: Sendable {
 
     // MARK: Invitations, only for the owner
 
+    public struct UsageRow: Decodable, Sendable {
+        public let label: String
+        public let booked, reserved, estimated, tokens: Double
+        public let bookings: Int
+    }
+    public struct ActivityRow: Decodable, Sendable {
+        public let label: String
+        public let count, failed: Int
+    }
+    public struct QuotaReset: Decodable, Sendable, Identifiable {
+        public let id: String
+        public let at: Date
+        public let plan, actor, build: String?
+        public let expiry: Date?
+        public let prior, restored, tokens: Double?
+        public let searches, available: Int?
+        public let booked, subsequent: Double
+        public let sponsored: Bool
+    }
+    public struct Comparison: Decodable, Sendable, Identifiable {
+        public let id: UUID
+        public let service, result, plan, build: String
+        public let at: Date
+        public let resets: Int
+    }
+    public struct Opinions: Decodable, Sendable, Identifiable {
+        public var id: String { service + (extra ? "-extra" : "-base") }
+        public let service: String
+        public let extra: Bool
+        public let less, same, more, unsure: Int
+    }
+    public func compare(service: String, result: String, request: UUID) async throws {
+        _ = try await line.call("POST", "/cloud/activity/comparison",
+                               body: ["service":service, "result":result, "request":request.uuidString.lowercased()])
+    }
+    public struct OperatorPerson: Decodable, Sendable, Identifiable {
+        public let resetcount: Int
+        public let verified: Bool
+        public let id: UUID
+        public let label: String
+        public let joined: Date
+        public let opened, login, seen: Date?
+        public let stopped: Bool
+        public let booked, reserved, estimated, tokens: Double
+        public let bookings: Int
+    }
+    public struct Overview: Decodable, Sendable {
+        public struct Summary: Decodable, Sendable {
+            public let accounts, joined, active, consuming, bookings, resetcount: Int
+            public let booked, reserved, estimated, tokens: Double
+        }
+        public let summary: Summary
+        public let people: [OperatorPerson]
+        public let comparisons: [Opinions]
+        public let models, daily: [UsageRow]
+        public let activity: [ActivityRow]
+        public let next: UUID?
+    }
+    public struct OperatorDetail: Decodable, Sendable {
+        public let plan: String
+        public let remaining: Double?
+        public let searches: Int?
+        public let resets: Date?
+        public let models: [UsageRow]
+        public let activity, actions: [ActivityRow]
+        public let history: [QuotaReset]
+        public let comparisons: [Comparison]
+        public let reset: String?
+    }
+    public func appOpened() async throws {
+        _ = try await line.call("POST", "/cloud/activity/open", body: ["kind":"open"])
+    }
+    public func overview(days: Int, after: UUID? = nil) async throws -> Overview {
+        var query = ["days":String(days)]
+        if let after { query["after"] = after.uuidString.lowercased() }
+        return try await line.get("/cloud/operator", query: query)
+    }
+    public func operatorDetail(_ id: UUID, days: Int) async throws -> OperatorDetail {
+        try await line.get("/cloud/operator/" + id.uuidString.lowercased(), query: ["days":String(days)])
+    }
+    public func resetQuota(_ id: UUID, version: String) async throws {
+        _ = try await line.call("POST", "/cloud/operator/" + id.uuidString.lowercased() + "/reset", body: ["version":version])
+    }
+
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
     public func invite(note: String, plan: InvitePlan = .pro) async throws -> NewInvite {
         try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note, "plan": plan.rawValue]))

@@ -36,7 +36,7 @@ struct AccountSections: View {
                     if account.name.isEmpty && account.email.isEmpty { Text(account.guest != nil ? t("Guest", "Als Gast hier") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : account.signIn.first == "x" ? t("Signed in with X", "Mit X angemeldet") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
                 }
                 if let cloud = app.cloud, !account.isLoose {
-                    NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
+                    NavigationLink { LearnedSkills(cloud: cloud).feedbackPage(.skills) } label: { Label("Skills", systemImage: "graduationcap") }
                 }
                 if account.personalHistory == true, let cloud = app.cloud {
                     NavigationLink {
@@ -86,11 +86,21 @@ struct AccountSections: View {
                     NavigationLink(t("Temporary access", "Testzugänge")) { TemporaryPlansView() }
                         .accessibilityIdentifier("temporary-plans")
                 }
-                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
+                if account.invited == true || account.temporaryPlan == true, let cloud = app.cloud {
+                    NavigationLink { ComparisonForm(cloud: cloud, accountID: account.id).id(account.id).feedbackPage(.comparison) } label: {
+                        Label(t("Compare subscriptions", "Abo-Vergleich"), systemImage: "chart.bar.xaxis")
+                    }.accessibilityIdentifier("tester-comparison")
+                }
+                if account.owner == true, let cloud = app.cloud {
+                    NavigationLink { OperatorAnalytics(cloud: cloud).id(account.id).feedbackPage(.operatorPanel) } label: {
+                        Label(t("Operator analytics", "Betreiber · Analyse"), systemImage: "chart.xyaxis.line")
+                    }.accessibilityIdentifier("operator-analytics")
+                }
+                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView().feedbackPage(.invites) }.accessibilityIdentifier("invite-friends") }
                 if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
                 if let cloud = app.cloud, let maximum = account.storage.maxFile {
-                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id) } label: {
+                    NavigationLink { PersonalFiles(cloud: cloud, maximum: maximum).id(account.id).feedbackPage(.files) } label: {
                         Label(t("Manage files", "Dateien verwalten"), systemImage: "folder")
                     }
                 }
@@ -819,5 +829,333 @@ private struct PersonalFiles: View {
             catch { if !Task.isCancelled { problem = error.localizedDescription } }
             if !Task.isCancelled { await reload(); await app.readAccount() }
         }
+    }
+}
+
+private func dollarAmount(_ micros: Double) -> String {
+    (micros / 1_000_000).formatted(.currency(code: "USD").precision(.fractionLength(2...5)))
+}
+private func operatorDate(_ date: Date?) -> String {
+    date?.formatted(date: .abbreviated, time: .shortened) ?? "—"
+}
+private struct UsageList: View {
+    let rows: [LukasCloud.UsageRow]
+    var body: some View {
+        ForEach(rows, id: \.label) { item in
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent(item.label, value: dollarAmount(item.booked))
+                Text("\(item.bookings) " + t("bookings", "Buchungen") + " · \(Int(item.tokens)) Tokens")
+                    .font(.caption).foregroundStyle(.secondary)
+                if item.reserved > 0 { Text(t("Held ", "Reserviert ") + dollarAmount(item.reserved)).font(.caption) }
+                if item.estimated > 0 { Text(t("Of which estimated ", "Davon geschätzt ") + dollarAmount(item.estimated)).font(.caption) }
+            }
+        }
+    }
+}
+private struct ActivityList: View {
+    let rows: [LukasCloud.ActivityRow]
+    private let names = ["open":"App im Vordergrund","sign_in":"Anmeldungen","chat":"Chat-Anfragen","stop":"Abbrüche",
+        "upload":"Uploads","computer":"Rechner","feedback":"Bewertungen","job":"Aufträge","approval":"Freigaben",
+        "skill":"Skills","file":"Dateien","plan":"Tarife","memory":"Gedächtnis","workspace":"Arbeitsbereich",
+        "conversation":"Chat angelegt oder gelöscht","additional":"Ergänzungen","seen":"Chat angesehen",
+        "profile":"Profil","permission":"KI-Freigaben","provider":"Schlüsselverwaltung","phone":"Telefonie",
+        "emergency":"Notstopps","share":"Exporte","news":"Nachrichtenverwaltung","sign_out":"Abmeldungen",
+        "message_saved":"Gespeicherte Antworten","message_failed":"Antwortfehler","waiting":"Wartend",
+        "running":"Laufend","done":"Abgeschlossen","skipped":"Übersprungen","uncertain":"Unklar","reviewed":"Geprüft"]
+    var body: some View {
+        ForEach(rows, id: \.label) { item in
+            LabeledContent(t(item.label, names[item.label] ?? item.label)) {
+                Text(String(item.count))
+                if item.failed > 0 { Text("(\(item.failed) " + t("failed", "Fehler") + ")").foregroundStyle(.orange) }
+            }
+        }
+    }
+}
+private func comparisonLabel(_ value: String) -> String {
+    switch value {
+    case "less": return t("Less", "Weniger")
+    case "same": return t("About the same", "Etwa gleich viel")
+    case "more": return t("More", "Mehr")
+    default: return t("Not sure", "Noch unklar")
+    }
+}
+private func comparisonService(_ service: String) -> String {
+    service == "Other" ? t("Another subscription", "Anderes Abo") : service
+}
+private struct ComparisonForm: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let accountID: UUID
+    @State private var service = "ChatGPT"
+    @State private var result = ""
+    @State private var request = UUID()
+    @State private var pending = false
+    @State private var sent = false
+    @State private var error = false
+    private var allowed: Bool {
+        app.cloud === cloud && app.account?.id == accountID && !app.isLocked && !app.isSignedOut
+            && (app.account?.invited == true || app.account?.temporaryPlan == true)
+    }
+    var body: some View {
+        Form {
+            if allowed {
+                if sent {
+                    Label(t("Thank you for your feedback", "Danke für deine Einschätzung"), systemImage: "checkmark.circle")
+                } else {
+                    Section {
+                        Picker(t("Compare with", "Vergleichen mit"), selection: $service) {
+                            ForEach(["ChatGPT","Claude","Gemini","Other"], id: \.self) { Text(comparisonService($0)).tag($0) }
+                        }
+                        Picker(t("How much can you get done with Lukas for similar tasks?",
+                                 "Wie viel schaffst du mit Lukas bei ähnlichen Aufgaben?"), selection: $result) {
+                            Text(t("Choose", "Bitte auswählen")).tag("")
+                            ForEach(["less","same","more","unsure"], id: \.self) { Text(comparisonLabel($0)).tag($0) }
+                        }.pickerStyle(.inline)
+                    } footer: {
+                        Text(t("Optional. The operator sees your answer with your account, plan, server version, time and quota resets.",
+                               "Freiwillig. Der Betreiber sieht deine Antwort mit Konto, Tarif, Serverversion, Zeitpunkt und bisherigen Resets im Kontingent."))
+                    }.disabled(pending)
+                    .onChange(of: service) { _, _ in request = UUID(); error = false }
+                    .onChange(of: result) { _, _ in request = UUID(); error = false }
+                    Button(error ? t("Retry", "Erneut versuchen") : t("Send feedback", "Bewertung senden")) {
+                        Task { await submit() }
+                    }.disabled(result.isEmpty || pending)
+                    if pending { ProgressView() }
+                }
+            }
+        }.navigationTitle(t("Compare plans", "Abo-Vergleich"))
+    }
+    private func submit() async {
+        guard allowed, !pending, !sent, !result.isEmpty else { return }
+        pending = true
+        defer { pending = false }
+        do {
+            try await cloud.compare(service: service, result: result, request: request)
+            app.feedback.mark(.comparison, in: app)
+            sent = true
+        } catch { self.error = true }
+    }
+}
+private struct OpinionSummary: View {
+    let rows: [LukasCloud.Opinions]
+    var body: some View {
+        Section {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(comparisonService(row.service)).font(.headline)
+                    Text(row.extra ? t("After reset", "Nach Reset") : t("No reset", "Ohne Reset"))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    LabeledContent(comparisonLabel("more"), value: String(row.more))
+                    LabeledContent(comparisonLabel("same"), value: String(row.same))
+                    LabeledContent(comparisonLabel("less"), value: String(row.less))
+                    LabeledContent(comparisonLabel("unsure"), value: String(row.unsure))
+                }
+            }
+        } header: {
+            Text(t("Testers · subscriptions", "Tester · Abo-Vergleich"))
+        } footer: {
+            Text(t("Latest answer per account, service and reset phase in this period.",
+                   "Letzte Antwort pro Konto, Vergleichsdienst und Reset-Phase im Zeitraum."))
+        }
+    }
+}
+private struct OperatorHistory: View {
+    let info: LukasCloud.OperatorDetail
+    var body: some View {
+        Section {
+            if info.history.isEmpty { Text(t("No resets in this period", "Keine Resets im Zeitraum")).foregroundStyle(.secondary) }
+            ForEach(info.history) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(operatorDate(row.at)).font(.headline)
+                    LabeledContent(t("Reset by", "Zurückgesetzt von"), value: row.actor ?? "—").privacySensitive()
+                    if let plan = row.plan { LabeledContent(t("Plan", "Tarif"), value: plan.capitalized) }
+                    if let prior = row.prior, let restored = row.restored {
+                        LabeledContent(t("Strong models", "Starke Modelle"), value: "\(prior.formatted()) % → \(restored.formatted()) %")
+                    }
+                    if let before = row.searches, let after = row.available {
+                        LabeledContent(t("Searches", "Suchen"), value: "\(before) → \(after)")
+                    }
+                    if let tokens = row.tokens { LabeledContent(t("Tokens before", "Tokens davor"), value: Int(tokens).formatted()) }
+                    LabeledContent(t("Booked before", "Gebucht davor"), value: dollarAmount(row.booked))
+                    LabeledContent(t("Booked afterwards", "Gebucht danach"), value: dollarAmount(row.subsequent))
+                    if let expiry = row.expiry { LabeledContent(t("Period end", "Periodenende"), value: operatorDate(expiry)) }
+                    if row.sponsored { Text(t("From invitation budget", "Aus Einladungsbudget")).font(.caption) }
+                    if let build = row.build { Text("Server · " + build).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+        } header: {
+            Text(t("Quota resets", "Kontingent-Resets"))
+        } footer: {
+            Text(t("Costs cover adjacent intervals in the quota. Only count each interval once.",
+                   "Kosten je Abschnitt des Kontingents. Zwischen zwei Resets erscheint derselbe Betrag beim ersten danach und beim zweiten davor."))
+        }
+        if !info.comparisons.isEmpty {
+            Section(t("Subscription feedback", "Abo-Vergleich")) {
+                ForEach(info.comparisons) { row in
+                    VStack(alignment: .leading, spacing: 5) {
+                        LabeledContent(comparisonService(row.service), value: comparisonLabel(row.result))
+                        Text("\(operatorDate(row.at)) · \(row.plan.capitalized) · \(row.resets) Resets")
+                        Text("Server · " + row.build).foregroundStyle(.secondary)
+                    }.font(.subheadline)
+                }
+            }
+        }
+    }
+}
+private struct OperatorAnalytics: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    @State private var days = 30
+    @State private var data: LukasCloud.Overview?
+    @State private var people: [LukasCloud.OperatorPerson] = []
+    @State private var busy = false
+    @State private var error = false
+    @State private var generation = UUID()
+    private var allowed: Bool { app.cloud === cloud && app.account?.owner == true && !app.isLocked && !app.isSignedOut }
+    var body: some View {
+        List {
+            if allowed {
+                Picker(t("Days", "Tage"), selection: $days) {
+                    ForEach([1, 7, 30, 90], id: \.self) { Text("\($0) " + t("d", "Tage")).tag($0) }
+                }.pickerStyle(.segmented)
+                if error { Button(t("Retry", "Neu laden")) { Task { await load() } } }
+                if let data {
+                    summary(data.summary)
+                    if let api = app.service as? HTTPLukas {
+                        NavigationLink {
+                            FeedbackInbox(service: api).feedbackPage(.feedbackInbox)
+                        } label: {
+                            Label(t("Feedback inbox", "Feedback-Eingang"), systemImage: "tray")
+                        }
+                    }
+                    if !data.comparisons.isEmpty { OpinionSummary(rows: data.comparisons) }
+                    Section(t("Daily charges · UTC", "Tageskosten · UTC")) { UsageList(rows: data.daily) }
+                    Section(t("Models and services", "Modelle und Dienste")) { UsageList(rows: data.models) }
+                    Section(t("Activity", "Aktivität")) { ActivityList(rows: data.activity) }
+                    Section(t("Accounts", "Konten")) {
+                        ForEach(people) { person in
+                            NavigationLink {
+                                OperatorCustomer(cloud: cloud, person: person, days: days)
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    LabeledContent(person.label, value: dollarAmount(person.booked))
+                                    if person.resetcount > 0 {
+                                        Label("\(person.resetcount) " + t("quota resets", "Kontingent-Resets"), systemImage: "arrow.counterclockwise").font(.caption)
+                                    }
+                                    Text(t("Last opened ", "Zuletzt geöffnet ") + operatorDate(person.opened))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }.privacySensitive()
+                            }
+                        }
+                        if let next = data.next {
+                            Button(t("More accounts", "Weitere Konten")) { Task { await load(next) } }.disabled(busy)
+                        }
+                    }
+                }
+                if busy { ProgressView() }
+            }
+        }
+        .navigationTitle(t("Analytics", "Analyse"))
+        .refreshable { await load() }
+        .task(id: allowed ? days : 0) { if allowed { await load() } else { data = nil; people = [] } }
+    }
+    private func summary(_ x: LukasCloud.Overview.Summary) -> some View {
+        Section {
+            LabeledContent(t("Accounts", "Konten"), value: String(x.accounts))
+            LabeledContent(t("New accounts", "Neu registriert"), value: String(x.joined))
+            LabeledContent(t("Opened the app", "App geöffnet"), value: String(x.active))
+            LabeledContent(t("Accounts with usage", "Konten mit Nutzung"), value: String(x.consuming))
+            LabeledContent(t("Quota resets", "Kontingent-Resets"), value: String(x.resetcount))
+            LabeledContent(t("Charged", "Gebucht"), value: dollarAmount(x.booked))
+            LabeledContent(t("Including estimates", "Davon geschätzt"), value: dollarAmount(x.estimated))
+            LabeledContent(t("Reserved", "Reserviert"), value: dollarAmount(x.reserved))
+            LabeledContent("Tokens", value: Int(x.tokens).formatted())
+        } footer: {
+            Text(t("UTC calendar days. App opens require a compatible client. No message content.",
+                   "UTC-Kalendertage. Öffnungen werden ab der unterstützten App-Version gezählt. Keine Nachrichteninhalte."))
+        }
+    }
+    private func load(_ cursor: UUID? = nil) async {
+        let request = UUID()
+        generation = request
+        busy = true
+        error = false
+        if cursor == nil { data = nil; people = [] }
+        defer { if generation == request { busy = false } }
+        do {
+            let page = try await cloud.overview(days: days, after: cursor)
+            guard allowed, generation == request, !Task.isCancelled else { return }
+            data = page
+            people += page.people
+        } catch { if generation == request { self.error = true } }
+    }
+}
+private struct OperatorCustomer: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let person: LukasCloud.OperatorPerson
+    let days: Int
+    @State private var info: LukasCloud.OperatorDetail?
+    @State private var confirm = false
+    @State private var busy = false
+    @State private var failed = false
+    private var allowed: Bool { app.cloud === cloud && app.account?.owner == true && !app.isLocked && !app.isSignedOut }
+    var body: some View {
+        List {
+            if allowed {
+                Section {
+                    Text(person.label).privacySensitive()
+                    Text(person.verified ? t("Verified email", "Bestätigte E-Mail") : t("Account label", "Kontobezeichnung"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    LabeledContent(t("Account ID", "Kontokennung"), value: String(person.id.uuidString.prefix(8)))
+                    LabeledContent(t("Registered", "Registriert"), value: operatorDate(person.joined))
+                    LabeledContent(t("Last sign-in", "Letzte Anmeldung"), value: operatorDate(person.login))
+                    LabeledContent(t("Last opened", "Letzte Öffnung"), value: operatorDate(person.opened))
+                    LabeledContent(t("Session seen (approx.)", "Sitzung aktiv (ca.)"), value: operatorDate(person.seen))
+                    LabeledContent(t("Booked", "Gebucht"), value: dollarAmount(person.booked))
+                    LabeledContent("Tokens", value: Int(person.tokens).formatted())
+                }
+                if let info {
+                    Section {
+                        LabeledContent(t("Plan", "Tarif"), value: info.plan.capitalized)
+                        if let remaining = info.remaining { LabeledContent(t("Strong models left", "Starke Modelle übrig"), value: "\(remaining) %") }
+                        if let searches = info.searches { LabeledContent(t("Remaining searches", "Suchen übrig"), value: String(searches)) }
+                        if let date = info.resets { LabeledContent(t("Next period", "Nächste Periode"), value: operatorDate(date)) }
+                        if info.reset != nil && !person.stopped {
+                            Button(t("Reset allowance", "Kontingent zurücksetzen")) { confirm = true }.disabled(busy)
+                        }
+                    } footer: {
+                        Text(t("Only used monthly limits without pending reservations can be reset.",
+                               "Nur genutzte Monatskontingente ohne offene Reservierungen können zurückgesetzt werden."))
+                    }
+                    OperatorHistory(info: info)
+                    Section(t("Models and services", "Modelle und Dienste")) { UsageList(rows: info.models) }
+                    Section(t("Activity", "Aktivität")) { ActivityList(rows: info.activity) }
+                    Section(t("Tracked actions", "Protokollierte Aktionen")) { ActivityList(rows: info.actions) }
+                }
+                if failed { Button(t("Could not update. Reload", "Aktualisierung fehlgeschlagen. Neu laden")) { Task { await load() } } }
+                if busy { ProgressView() }
+            }
+        }
+        .navigationTitle(t("Account", "Konto"))
+        .task(id: allowed) { if allowed { await load() } else { info = nil } }
+        .confirmationDialog(t("Reset allowance for ", "Kontingent zurücksetzen für ") + person.label + " · " + String(person.id.uuidString.prefix(8)) + "?", isPresented: $confirm, titleVisibility: .visible) {
+            Button(t("Reset allowance", "Kontingent zurücksetzen"), role: .destructive) {
+                if let version = info?.reset { Task { await load(reset: version) } }
+            }
+        } message: {
+            Text(t("Additional usage can incur costs. Past charges and expiry stay unchanged.",
+                   "Weitere Nutzung kann Kosten verursachen. Bisherige Buchungen und Ablaufdatum bleiben erhalten."))
+        }
+    }
+    private func load(reset: String? = nil) async {
+        guard allowed, !busy else { return }
+        busy = true; failed = false
+        defer { busy = false }
+        do {
+            if let reset { try await cloud.resetQuota(person.id, version: reset); app.feedback.mark(.reset, in: app) }
+            let updated = try await cloud.operatorDetail(person.id, days: days)
+            if allowed, !Task.isCancelled { info = updated }
+        } catch { failed = true; info = nil }
     }
 }
