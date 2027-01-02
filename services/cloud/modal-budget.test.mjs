@@ -17,6 +17,7 @@ test("one free Modal allowance across operations, users, replicas and account de
   const dir = mkdtempSync(path.join(service, ".modal-budget-"));
   const env = {
     LUKAS_POOL_MODE: "off", LUKAS_MODAL_MODE: "credits-only", LUKAS_MODAL_SOURCE: "synthetic",
+    LUKAS_MODAL_ZERO_SPEND_SOURCE: "synthetic",
     LUKAS_MODAL_KEY: "fake-key-only", LUKAS_MODAL_SECRET: "mock-secret-never-send",
   };
   const old = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -54,17 +55,42 @@ test("one free Modal allowance across operations, users, replicas and account de
     const embed = (pool, user, requestId = randomUUID()) => m.modalCompute(pool,
       { operation:"embed", account:user, requestId, input:{texts:["Example"]} });
     const gpu = m.modalBound("benchmark"), cpu = m.modalBound("embed");
+    for (const [at, start, end, closing] of [
+      ["2028-02-29T23:56:00Z","2028-02-01","2028-03-01",true],
+      ["2028-03-01T00:00:00Z","2028-03-01","2028-04-01",false],
+      ["2027-12-31T23:55:59Z","2027-12-01","2028-01-01",false],
+      ["2027-12-31T19:00:00-05:00","2028-01-01","2028-02-01",false],
+    ]) {
+      assert.deepEqual(m.modalMonth(new Date(at)),{starts:new Date(start),ends:new Date(end),closing});
+    }
+    const now = (await first.query("SELECT clock_timestamp() AS at")).rows[0].at;
+    const { starts, ends, closing } = m.modalMonth(now);
+    const previous = m.modalMonth(new Date(starts.getTime()-1));
     const grant = (usage, spend, credit) => first.query(
       `INSERT INTO modal_cycles(starts,ends,source,usage_limit_micros,spend_limit_micros,allowance_micros)
-        VALUES(now()-interval '1 day',now()+interval '29 days','synthetic',$1,$2,$3)`,[usage,spend,credit]);
-    assert.equal(await embed(first, account), undefined);
+        VALUES($4,$5,'synthetic',$1,$2,$3)`,[usage,spend,credit,starts,ends]);
     await assert.rejects(grant(30_000_001,0,100));
     await assert.rejects(grant(30_000_000,1,100));
     await assert.rejects(grant(30_000_000,0,30_000_001));
-    await grant(30_000_000,0,gpu + 3*cpu);
-    await assert.rejects(grant(30_000_000,0,1000)); // No overlapping reset.
-    if ((await first.query(`SELECT date_trunc('month',now() AT TIME ZONE 'UTC')+interval '1 month'
-        <= (now() AT TIME ZONE 'UTC')+interval '4 minutes' AS closing`)).rows[0].closing) {
+    // Simulate a fully exhausted prior month. No current grant is inserted.
+    await first.query(`INSERT INTO modal_cycles(starts,ends,source,opened_at,usage_limit_micros,
+      spend_limit_micros,allowance_micros,exhausted_at)
+      VALUES($1,$2,'synthetic',$1,30000000,0,30000000,$1)`,[previous.starts,starts]);
+    await first.query(`INSERT INTO modal_receipts(id,cycle,created_at,operation,bound_micros)
+      VALUES(gen_random_uuid(),$1,$1,'whisper',30000000)`,[previous.starts]);
+    delete process.env.LUKAS_MODAL_ZERO_SPEND_SOURCE;
+    assert.equal(m.modalSettings(),undefined);
+    assert.equal(await m.modalSummary(first),undefined);
+    process.env.LUKAS_MODAL_ZERO_SPEND_SOURCE = env.LUKAS_MODAL_ZERO_SPEND_SOURCE;
+    const preview = await m.modalSummary(first);
+    assert.equal(preview.allowanceMicros,30_000_000);
+    assert.equal(preview.boundMicros,0);
+    assert.equal(preview.leftMicros,closing ? 0 : 30_000_000);
+    assert.equal((await first.query("SELECT FROM modal_cycles WHERE starts=$1",[starts])).rowCount,0);
+    await first.query("UPDATE modal_cycles SET revoked_at=now() WHERE starts=$1",[previous.starts]);
+    assert.equal((await m.modalSummary(second)).active,false);
+    await first.query("UPDATE modal_cycles SET revoked_at=NULL WHERE starts=$1",[previous.starts]);
+    if (closing) {
       assert.equal((await m.modalSummary(first)).active,false);
       return;
     }
@@ -92,6 +118,11 @@ test("one free Modal allowance across operations, users, replicas and account de
     const same = randomUUID();
     await Promise.all([embed(first,account,same),embed(second,account,same)]);
     assert.equal(calls.length,1);
+    assert.equal((await first.query("SELECT FROM modal_cycles WHERE starts=$1 AND ends=$2",[starts,ends])).rowCount,1);
+    await assert.rejects(grant(30_000_000,0,1000)); // No second issuance.
+    const used = 30_000_000 - gpu - 3*cpu;
+    await first.query(`INSERT INTO modal_receipts(id,cycle,operation,bound_micros)
+      VALUES(gen_random_uuid(),$1,'whisper',$2)`,[starts,used]);
     assert.equal(calls[0].url, "https://synthetic--lukas-embed.modal.run");
     assert.equal(calls[0].options.redirect,"error");
     assert.deepEqual(JSON.parse(calls[0].options.body),{operation:"embed",input:{texts:["Example"]}});
@@ -101,7 +132,7 @@ test("one free Modal allowance across operations, users, replicas and account de
     assert.equal(await embed(first,b), undefined);
     await first.query("DELETE FROM accounts WHERE id=$1",[b]);
     const before = (await m.budgetSummary(first,account)).modal;
-    assert.equal(before.boundMicros,3*cpu);
+    assert.equal(before.boundMicros,used + 3*cpu);
     assert.equal(before.byOperation[0].unknown,2);
     assert.equal(before.leftMicros,gpu);
 
@@ -119,6 +150,14 @@ test("one free Modal allowance across operations, users, replicas and account de
     assert.equal((await first.query("SELECT FROM pool_draws")).rowCount,0);
     assert.equal(await embed(first,account), undefined);
     assert.equal(calls.length,4);
+    // Simulate provider credit already consumed by builds.
+    // Remove only the artificial load to leave room for a denied request.
+    await first.query("DELETE FROM modal_receipts WHERE cycle=$1 AND operation='whisper'",[starts]);
+    respond = () => new Response(null,{status:402});
+    assert.equal(await embed(second,account),undefined);
+    assert.equal((await m.modalSummary(first)).leftMicros,0);
+    assert.equal(await embed(first,account),undefined);
+    assert.equal(calls.length,5);
   } finally {
     for (const [key,value] of Object.entries(old)) {
       if (value === undefined) delete process.env[key];

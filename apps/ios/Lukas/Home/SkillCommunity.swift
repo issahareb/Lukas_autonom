@@ -324,9 +324,9 @@ private struct ModalCreditsSection: View {
     var body: some View {
         Section {
             if !credits.active { Text(t("Paused", "Pausiert")).foregroundStyle(.secondary) }
-            LabeledContent(t("Confirmed allowance", "Bestätigtes Guthaben"), value: usd(credits.allowanceMicros))
+            LabeledContent(t("Monthly limit", "Monatslimit"), value: usd(credits.allowanceMicros))
             LabeledContent(t("Reserved", "Gebunden"), value: usd(credits.boundMicros))
-            LabeledContent(t("Available for new jobs", "Für neue Aufträge verfügbar"), value: usd(credits.leftMicros))
+            LabeledContent(t("Remaining local budget", "Lokal noch verfügbar"), value: usd(credits.leftMicros))
             ForEach(credits.byOperation) { line in
                 LabeledContent(title(line.operation), value: usd(line.boundMicros))
                 Text(t("\(line.completed) finished, \(line.pending) pending, \(line.unknown) unconfirmed",
@@ -350,8 +350,8 @@ private struct ModalCreditsSection: View {
             }
         } header: { Text(t("Modal · compute credits", "Modal · Gratisguthaben")) }
         footer: {
-            Text(t("The amounts are conservative reservations for this billing cycle. They do not count as subscription costs or verified savings.",
-                   "Die Beträge sind vorsichtige Reservierungen im Abrechnungszeitraum. Sie zählen weder als Abokosten noch als nachgewiesene Ersparnis."))
+            Text(t("The local limit resets automatically on the first day of each month at 00:00 UTC. Reservations are estimates. Modal may have less credit available.",
+                   "Das lokale Limit erneuert sich automatisch am Monatsersten um 00:00 UTC. Reservierungen sind Schätzungen. Bei Modal kann weniger Guthaben verfügbar sein."))
         }
     }
 

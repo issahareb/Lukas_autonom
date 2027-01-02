@@ -7,20 +7,21 @@ export type ModalTask = typeof modalities[number];
 export type ModalOperation = ModalTask | "benchmark";
 const MONTH = 30_000_000;
 export const modalSchema = `
--- Only an operator may provision a cycle from Usage & Billing. No public
--- endpoint, balance inferred from time, or renewal by a replica on restart.
+-- One ledger per UTC month across the entire installation. Persist on first
+-- reservation only. The local ceiling is never a claim about a live balance.
 CREATE TABLE IF NOT EXISTS modal_cycles (
  starts timestamptz PRIMARY KEY, ends timestamptz NOT NULL,
  source text NOT NULL CHECK (source ~ '^[a-z0-9][a-z0-9-]{0,42}$'),
- confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  usage_limit_micros int NOT NULL CHECK (usage_limit_micros BETWEEN 1 AND 30000000),
  spend_limit_micros int NOT NULL CHECK (spend_limit_micros = 0),
  allowance_micros int NOT NULL CHECK (allowance_micros BETWEEN 0 AND usage_limit_micros),
  revoked_at timestamptz,
- CHECK (starts <= confirmed_at AND confirmed_at < ends),
+ CHECK (starts <= opened_at AND opened_at < ends),
  CHECK (ends-starts BETWEEN interval '27 days' AND interval '32 days'),
  EXCLUDE USING gist (tstzrange(starts,ends,'[)') WITH &&)
 );
+ALTER TABLE modal_cycles ADD COLUMN IF NOT EXISTS exhausted_at timestamptz;
 CREATE TABLE IF NOT EXISTS modal_receipts (
  id uuid PRIMARY KEY, cycle timestamptz NOT NULL REFERENCES modal_cycles(starts),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -52,30 +53,61 @@ export function modalBound(op: ModalOperation) {
 export function modalSettings() {
   const { LUKAS_MODAL_MODE: mode, LUKAS_MODAL_SOURCE: source, LUKAS_MODAL_KEY: key,
     LUKAS_MODAL_SECRET: secret } = process.env;
-  if (mode !== "credits-only" || !source || !/^[a-z0-9](?:[a-z0-9-]{0,41}[a-z0-9])?$/.test(source)
+  // Bind the one-time zero-spend deployment policy to this exact workspace.
+  // A token alone or a different workspace must not enable automatic billing.
+  if (mode !== "credits-only" || !source || process.env.LUKAS_MODAL_ZERO_SPEND_SOURCE !== source ||
+       !/^[a-z0-9](?:[a-z0-9-]{0,41}[a-z0-9])?$/.test(source)
     || source.includes("--") || !key || !secret || !/^[!-~]{8,256}$/.test(key) || !/^[!-~]{16,512}$/.test(secret)) return;
   return { source, key, secret };
 }
 
-type Credit = { starts: Date; ends: Date; allowance: number; bound: number; utc: number; active: boolean };
-// Admission uses the provider billing cycle AND the UTC calendar month,
-// even when the provider's renewal date is different. No account multiplier.
-export async function modalRoom(db: Db, source: string, lock = false) {
-  if (lock) await db.query("SELECT pg_advisory_xact_lock(726513947)");
+// Use the database clock after acquiring the lock. UTC constructors avoid
+// local time zones, DST, 30-day arithmetic and last-day-of-month drift.
+export function modalMonth(now: Date) {
+  const year = now.getUTCFullYear(), month = now.getUTCMonth();
+  const starts = new Date(Date.UTC(year, month, 1));
+  const ends = new Date(Date.UTC(year, month + 1, 1));
+  return { starts, ends, closing: ends.getTime() - now.getTime() <= 240_000 };
+}
+
+type Credit = { source: string | null; allowance: number | null; bound: number; usable: boolean; stopped: boolean };
+
+// Read-only previews must also see next month's allowance before any call has
+// run. Never require a background cron, a client request to renew, or a new
+// operator entry. A disabled workspace gets no virtual allowance.
+export async function modalRoom(db: Db, source: string, authorizeReservation?: () => Promise<boolean>) {
+  if (authorizeReservation) {
+    await db.query("SELECT pg_advisory_xact_lock(726513947)");
+    if (!await authorizeReservation()) return;
+  }
+  const { rows: [{ at }] } = await db.query<{ at: Date }>("SELECT clock_timestamp() AS at");
+  const { starts, ends, closing } = modalMonth(at);
+  const configured = !!source && modalSettings()?.source === source;
   const { rows: [row] } = await db.query<Credit>(`
-    WITH t AS (SELECT clock_timestamp() AS at)
-    SELECT starts, ends, allowance_micros AS allowance,
-      (source=$1 AND revoked_at IS NULL AND spend_limit_micros=0 AND usage_limit_micros<=$2
-        AND confirmed_at<=t.at AND ends>t.at+interval '4 minutes'
-        AND (date_trunc('month',t.at AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
-              > t.at + interval '4 minutes') AS active,
-      (SELECT coalesce(sum(bound_micros),0)::int FROM modal_receipts WHERE cycle=c.starts) AS bound,
+    SELECT c.source, c.allowance_micros AS allowance,
+      (c.starts=$1 AND c.ends=$2 AND c.revoked_at IS NULL AND c.exhausted_at IS NULL
+        AND c.spend_limit_micros=0 AND c.usage_limit_micros<=$3) AS usable,
+      EXISTS(SELECT FROM modal_cycles WHERE revoked_at IS NOT NULL) AS stopped,
       (SELECT coalesce(sum(bound_micros),0)::int FROM modal_receipts
-         WHERE created_at >= date_trunc('month',t.at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS utc
-    FROM modal_cycles c CROSS JOIN t WHERE starts<=t.at AND t.at<ends
-    ${lock ? "FOR UPDATE OF c" : ""}`, [source, MONTH]);
-  if (!row) return;
-  return { ...row, left: row.active ? Math.max(0, Math.min(row.allowance - row.bound, MONTH - row.utc)) : 0 };
+         WHERE created_at >= $1 AND created_at < $2) AS bound
+    FROM (SELECT 1) seed LEFT JOIN modal_cycles c ON c.starts < $2 AND c.ends > $1
+    ORDER BY c.starts LIMIT 1`, [starts, ends, MONTH]);
+  if (!row.source && !configured) return;
+  // Overlaps with an older, non-calendar allowance or a source mismatch fail
+  // closed. A deliberate stop survives rollover, a provider 402 only this month.
+  const active = configured && !closing && !row.stopped &&
+    (!row.source || (row.source === source && row.usable));
+  const allowance = Math.min(row.allowance ?? MONTH, MONTH);
+  const left = active ? Math.max(0, allowance - row.bound) : 0;
+  if (authorizeReservation && left && !row.source) {
+    const created = await db.query(`INSERT INTO modal_cycles
+      (starts,ends,source,usage_limit_micros,spend_limit_micros,allowance_micros)
+      SELECT $1,$2,$3,$4,0,$4 WHERE clock_timestamp() >= $1::timestamptz
+        AND clock_timestamp() < $2::timestamptz - interval '4 minutes'
+      ON CONFLICT DO NOTHING`, [starts, ends, source, MONTH]);
+    if (!created.rowCount) return;
+  }
+  return { starts, ends, allowance, bound: row.bound, active, left };
 }
 
 // Operator view only. These amounts are neither bills nor proven savings.

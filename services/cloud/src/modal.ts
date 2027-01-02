@@ -187,14 +187,16 @@ export async function modalCompute(pool: pg.Pool, job: Request): Promise<Result 
     if (Buffer.byteLength(body) > 1_950_000) return;
     const bound = modalBound(operation);
     reserved = await inTransaction(pool, async db => {
-      const room = await modalRoom(db, source, true);
+      const room = await modalRoom(db, source, async () =>
+        !job.signal?.aborted && await authorized(db, job.account, config, source, operation));
       if (!room || room.left < bound || job.signal?.aborted) return false;
-      if (!await authorized(db, job.account, config, source, operation)) return false;
       // All five operations share the same lock, ledger and cycle. Commit the
       // receipt BEFORE leaving the database. A replay grants no second send.
       return !!(await db.query(`INSERT INTO modal_receipts(id,cycle,account_id,operation,bound_micros)
-        SELECT $1,$2,$3,$4,$5 WHERE clock_timestamp() < $6::timestamptz - interval '4 minutes'
-        ON CONFLICT(id) DO NOTHING`, [id, room.starts, job.account, operation, bound, room.ends])).rowCount;
+        SELECT $1,c.starts,$3,$4,$5 FROM modal_cycles c
+        WHERE c.starts=$2 AND c.source=$6 AND c.revoked_at IS NULL AND c.exhausted_at IS NULL
+          AND clock_timestamp()>=c.starts AND clock_timestamp()<c.ends-interval '4 minutes'
+        FOR SHARE OF c ON CONFLICT(id) DO NOTHING`, [id, room.starts, job.account, operation, bound, source])).rowCount;
     });
     if (!reserved || job.signal?.aborted) return;
     const timeout = AbortSignal.timeout(operation === "embed" ? 35_000 : 135_000);
@@ -203,6 +205,14 @@ export async function modalCompute(pool: pg.Pool, job: Request): Promise<Result 
       method: "POST", redirect: "error", signal, body,
       headers: { "content-type": "application/json", "Modal-Key": key, "Modal-Secret": secret },
     });
+    // External use or image builds may consume credits earlier. Never ask
+    // Modal for paid capacity. Close only the original cycle on a late 402.
+    if (response.status === 402) {
+      await response.body?.cancel().catch(() => undefined);
+      await pool.query(`UPDATE modal_cycles SET exhausted_at=clock_timestamp()
+        WHERE starts=(SELECT cycle FROM modal_receipts WHERE id=$1) AND exhausted_at IS NULL`, [id]);
+      return;
+    }
     const output = await readResult(response, job);
     if (!signal.aborted) result = output;
     return result;
