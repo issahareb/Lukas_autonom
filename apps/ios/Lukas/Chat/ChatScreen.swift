@@ -31,7 +31,19 @@ struct ChatScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { ChatsButton() }
-                if app.chat?.showsBento != true, let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
+                if app.isDemo {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { app.isConnecting = true } label: {
+                            HStack(spacing: 5) {
+                                Text(verbatim: "Demo").font(.subheadline.weight(.semibold))
+                                Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                            }
+                        }
+                        .accessibilityLabel(t("Demo with invented data", "Demo mit erfundenen Daten"))
+                        .accessibilityHint(AppState.hosted == nil ? t("Connect your own server", "Eigenen Server verbinden") : t("Sign in to your account", "Mit deinem Konto anmelden"))
+                        .accessibilityIdentifier("demo-connection")
+                    }
+                } else if app.chat?.showsBento != true, let account = app.account, !account.isLoose, account.guest == nil, let cloud = app.cloud, !app.isSignedOut {
                     ToolbarItem(placement: .topBarTrailing) {
                         WorkspaceEntry(account:account.id,cloud:cloud).id(account.id)
                     }
@@ -70,7 +82,6 @@ struct ConversationView: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    if app.isDemo { DemoNote() }
                     ForEach(chat.messages) { message in
                         // The saved answer takes the place of the written one without a blink.
                         MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity).id("match-\(message.id)")
@@ -148,11 +159,8 @@ struct ConversationView: View {
         // view behind it would reserve the navigation and composer insets twice.
         ZStack {
             if isEmpty {
-                VStack(spacing: 0) {
-                    if app.isDemo { DemoNote().padding(.horizontal, 18).padding(.top, 10) }
-                    EmptyChat(chat: chat, isWriting: isWriting, menu: $addMenu)
-                }
-                .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
+                EmptyChat(chat: chat, isWriting: isWriting, menu: $addMenu)
+                    .transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
             } else {
                 conversation
             }
@@ -451,11 +459,10 @@ private struct EmptyChat: View {
             let room = max(0, space.size.height - 8)
             let compact = room < 380
             let gap: CGFloat = compact ? 8 : 12
-            let height = min(width * 0.54, room * (isWriting ? 0.82 : 0.34))
+            let height = min(width * 0.56, room * (isWriting ? 0.82 : 0.36))
             VStack(spacing: gap) {
                 if !isWriting && !compact { today }
                 greeting(width: width, height: height)
-                    .padding(.vertical, isWriting ? 0 : height * 0.055)
                 if !isWriting {
                     ScrollView {
                         VStack(spacing: gap) {
@@ -593,26 +600,24 @@ private struct EmptyChat: View {
     }
 
     private func greeting(width: CGFloat, height: CGFloat) -> some View {
-        let side = min(width * 0.69, height * (isWriting ? 1 : 1.24))
+        let side = min(width * 0.52, height * (isWriting ? 1 : 1.06))
+        // Reserve the entire head and a gutter even for a long first name.
+        let textWidth = width * 0.925 - side
         let radius = min(30, height * 0.18)
-        // Only the paint is rounded. The SceneKit viewport and the name are
-        // siblings, so the antenna, ears and chin can pass the painted edge.
+        // The SceneKit viewport is larger than the visible head. Paint the
+        // card on the final frame so the viewport cannot fill the row gaps.
         return ZStack(alignment: .trailing) {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.glow)
-                .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.07), lineWidth: 1) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(isWriting ? t("What's on your mind?", "Was steht an?") : salutation)
                     .font(.system(size: min(width * 0.11, height * 0.24), weight: .black))
                     .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.38)
-                    .frame(width: width * 0.50, alignment: .leading)
+                    .frame(width: textWidth, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 if !isWriting && height >= 108 {
                     Spacer(minLength: 2)
                     Text(status).font(.subheadline.weight(.semibold))
                         .lineLimit(3).minimumScaleFactor(0.72)
-                        .frame(width: width * 0.34, alignment: .leading)
+                        .frame(width: textWidth, alignment: .leading)
                         .contentTransition(.opacity)
                     Spacer(minLength: 0)
                 }
@@ -630,9 +635,15 @@ private struct EmptyChat: View {
                         app.portraitFrame = frame
                     }
                 }
-                .offset(x: min(14, side * 0.075), y: isWriting ? 0 : -height * 0.025)
         }
         .frame(width: width, height: height)
+        .background(Color.glow, in: .rect(cornerRadius: radius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.07), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(.rect)
         .zIndex(1)
     }
 
