@@ -208,11 +208,35 @@ struct HostedServer {
         meeting.keep()
         await wait("the memory") { !meeting.isBusy }
         #expect(meeting.taken == 1 && meeting.suggestions.isEmpty && meeting.step == .others)
+        #expect(meeting.importStage == .askForMore && !meeting.isDone)
+        meeting.take("- An old paste must not start a new import.")
+        #expect(!meeting.isBusy && meeting.suggestions.isEmpty)
+        let draftData = try JSONEncoder().encode(meeting.draft)
+        #expect(!String(decoding: draftData, as: UTF8.self).contains("Gartenhaus"))
+        let restored = Meeting(cloud: friend, locale: Locale(identifier: "de_DE"))
+        restored.resume(try JSONDecoder().decode(Meeting.Draft.self, from: draftData))
+        #expect(restored.step == .others && restored.importStage == .askForMore)
+        #expect(restored.suggestions.isEmpty && !restored.isBusy && !restored.isDone)
+
+        meeting.chooseAnotherAI()
+        #expect(meeting.importStage == .another && meeting.suggestions.isEmpty)
+        meeting.take("- Mara spielt Tennis.")
+        await wait("an optional entry") { !meeting.isBusy }
+        meeting.toggle(0)
+        meeting.keep()
+        await wait("nothing selected") { !meeting.isBusy }
+        #expect(meeting.importStage == .another && meeting.taken == 1)
+        meeting.take("- Mara näht gern.")
+        await wait("another AI") { !meeting.isBusy }
+        #expect(meeting.suggestions.map(\.text) == ["Mara näht gern."])
+        meeting.keep()
+        await wait("the next memory") { !meeting.isBusy }
+        #expect(meeting.importStage == .askForMore && meeting.taken == 2 && !meeting.isDone)
         meeting.next()
         await wait("the end") { meeting.isDone }
         let known = try await friend.account()
         #expect(known.name == "Mara" && known.met == true)
-        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten."])
+        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Mara näht gern.", "Ich mag kurze Antworten."])
 
         // A later import is independent of the introduction. Only explicitly chosen lines arrive.
         var draft = try MemoryDraft("Mara mag Tee.\nMara mag Kaffee.\nIch mag kurze Antworten.")
@@ -220,7 +244,7 @@ struct HostedServer {
         draft.choose(2, true)
         #expect(try await friend.importMemories(draft) == 1)
         #expect(try await friend.importMemories(draft) == 0)
-        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten.", "Mara mag Tee."])
+        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Mara näht gern.", "Ich mag kurze Antworten.", "Mara mag Tee."])
         #expect(try await friend.account().met == true)
         #expect(try await owner.facts().allSatisfy { $0.text != "Mara mag Tee." })
         let added = try #require(try await friend.facts().first { $0.text == "Mara mag Tee." })

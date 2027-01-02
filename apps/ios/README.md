@@ -24,9 +24,9 @@ The app shows available categories for the current connection and account. A new
 | Category | Controls |
 | --- | --- |
 | Profile | Name, sign-in and subscription in Cloud. A personal server also supports About me, company and website. Only changed fields are submitted on Save. |
+| Lukas | Model and thinking depth where available, reply suggestions, reading speed, memory, skills, agents, usage and emergency stop. |
 | Notifications | iOS status, approvals and inbox on Personal, completed jobs on eligible Cloud accounts, reply alerts, optional recurring skills and email. |
 | Personalization | System, light or dark appearance, colour and icon, local weather, app language and supported workspace interests. |
-| Lukas | Model and thinking depth where available, reply suggestions, reading speed, memory, skills, agents, usage and emergency stop. |
 | Connections | Personal server, plugins, mailbox, phone and provider keys where available. |
 | Security | App lock and additional authentication for sensitive Personal approvals. |
 | Privacy & data | Recipients, privacy policy, Cloud AI permission, research, export and deletion, or reset the Personal voice consent. |
@@ -35,6 +35,10 @@ The app shows available categories for the current connection and account. A new
 | Help & about | Support, version, source, diagnostics and startup timings. |
 
 Appearance follows iOS by default. Local speech uses its standard rate and reply suggestions are visible by default. A suggestion only fills a draft. Location, microphone, screen sharing, newsletter, product research and recurring skills retain their own consent flows. Sensitive Personal actions still require device authentication by default. The optional app lock and local diagnostics start off.
+
+## Import memories during setup
+
+After you confirm a selection and the Cloud saves it, Lukas asks whether you want to bring over memories from another AI. Choose another AI for a fresh preview, or continue to finish setup. You can repeat this after each import. The setup draft remembers which question to show without retaining the pasted answer or the preview.
 
 ## Import memories after setup
 

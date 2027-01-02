@@ -1121,7 +1121,7 @@ export const EN: Record<string, string> = {
   "{v1} übernehmen": "Import {v1}",
   "Übernehmen": "Import",
   "Liest …": "Reading …",
-  "Nutzt du noch eine andere KI, deren Erinnerungen du mitbringen willst?": "Do you want to bring over memories from another AI?",
+  "Möchtest du noch Erinnerungen von einer anderen KI übernehmen?": "Do you want to bring over memories from another AI?",
   "Ja, weitere KI wählen": "Yes, choose another AI",
   "Nein, weiter": "No, continue",
   "{v1}: bereits übernommen ({v2})": "{v1} already imported ({v2})",

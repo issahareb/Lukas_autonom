@@ -21,7 +21,7 @@ import { api, readFile, type MemoryProposal } from "@/lib/lukas-api";
  * blocked. In the setup assistant, its next button controls the sequence (control + onmode); the
  * component has its own button, e.g. in the settings.
  */
-export type ImportState = { aktion: { text: string; aus?: boolean } | null; laedt: boolean };
+export type ImportState = { aktion: { text: string; aus?: boolean } | null; laedt: boolean; asksForMore?: boolean };
 export type ImportControls = { weiter: () => void };
 
 // Cutting long answers (hundreds of memories) into parts: each request remains fast, the output of
@@ -104,7 +104,10 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
     top.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [phase]);
 
-  const back = () => { setProvider(null); setText(""); setProposals(null); setExportPreview(null); setError(null); setResult(null); };
+  const back = () => {
+    setProvider(null); setText(""); setProposals(null); setExportPreview(null); setError(null); setResult(null);
+    setSelected(new Set()); setOther(null); setCopied(false);
+  };
 
   const copy = async () => {
     if (!provider) return;
@@ -206,20 +209,24 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
   };
   useImperativeHandle(controls, () => ({ weiter: () => nextRef.current() }), []);
   const actionText = action?.text, actionOff = action?.aus;
+  // “Other” can stand for a different AI on every pass through setup.
+  const alreadyImported = (a: AiProvider) => a.id in done && !(controlled && a.id === "sonstige");
+  const asksForMore = Boolean(result) && AI_PROVIDER.some((a) => !alreadyImported(a));
   useEffect(() => {
-    onState?.({ aktion: actionText ? { text: actionText, aus: actionOff } : null, laedt: loading });
-  }, [actionText, actionOff, loading, onState]);
+    onState?.({ aktion: actionText ? { text: actionText, aus: actionOff } : null, laedt: loading, asksForMore });
+  }, [actionText, actionOff, loading, asksForMore, onState]);
 
   if (result) {
-    const pending = AI_PROVIDER.filter((a) => !(a.id in done));
+    const question = t("Do you want to bring over memories from another AI?");
     return (
       <motion.div ref={top} className="ki-ablauf" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+        {controlled && asksForMore && <h2>{question}</h2>}
         <p role="status" className="ki-ok"><Check size={15} /> {result.text}</p>
-        {pending.length > 0 && (
+        {asksForMore && (
           <div className="ki-nochmal">
-            <p className="ki-titel">{t("Do you want to bring over memories from another AI?")}</p>
+            {!controlled && <p className="ki-titel">{question}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => { setResult(null); setProvider(null); }}><Plus size={16} /> {t("Yes, choose another AI")}</Button>
+              <Button onClick={back}><Plus size={16} /> {t("Yes, choose another AI")}</Button>
               {onCompletion && <Button variant="outline" onClick={onCompletion}>{t("No, continue")}</Button>}
             </div>
           </div>
@@ -232,7 +239,7 @@ export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZu
     return (
       <div className="ki-raster" role="group" aria-label={t("Choose an app")}>
         {AI_PROVIDER.map((a, i) => {
-          const doneValue = a.id in done;
+          const doneValue = alreadyImported(a);
           return (
             <motion.button
               key={a.id} type="button" className={`ki-karte${doneValue ? " ki-karte--fertig" : ""}`}
