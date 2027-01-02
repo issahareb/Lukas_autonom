@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
+import { personalPlan } from "../model/plan-scope";
 import { checkRoute } from "../model/route-policy.ts";
 import { assertSpendingPolicy, SpendingDenied, usesWorkBudget } from "./spend-policy.ts";
 import { reserveModelAttempt } from "./reservation.ts";
@@ -26,6 +27,8 @@ export async function reserveDirectAttempt(
   background = false,
   embedding?: { inputTokens: number; held: (charge: EmbeddingCharge) => void },
 ): Promise<void> {
+  // A plan grant is never permission to buy a separate media/embedding call.
+  if (personalPlan()) throw new SpendingDenied();
   try {
     const source = background ? "autonomie" : category;
     const fromWorkBudget = provider === "voyage" && embedding !== undefined && usesWorkBudget(source);

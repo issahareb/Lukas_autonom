@@ -2,6 +2,8 @@
 
 [English](README.md) · [OpenAI-Dokumentation](https://developers.openai.com/siwc/token-sharing-open-source/) · [Grenzen der Vorschau](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
+**Vorschau für iPhone** · [Hintergrundauftrag mit Werkzeugen, Gedächtnis und Subagenten auf deinem Personal-Server](PERSONAL-AGENT.md). Die Anleitung unten beschreibt den separaten Textmodus von Connect im Dashboard.
+
 Für Nutzer einer eigenen, selbst betriebenen Open-Source-Installation. Du kannst im normalen Dashboard auch am iPhone Textaufträge starten. Auf einem eigenen Rechner mit Browser läuft dafür Connect. Das geht ohne Shadow, PC-Fernsteuerung und API-Schlüssel. Die Anmeldung wurde mit simulierten Antworten geprüft. Der Test mit einem echten Abo steht noch aus. Kommerziell gehostete Dienste brauchen eine gesonderte Freigabe von OpenAI.
 
 ## So verbindest du dein Abo

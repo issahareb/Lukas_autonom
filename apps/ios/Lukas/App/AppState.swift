@@ -400,6 +400,7 @@ final class AppState {
         reviewCadence.resetSession()
         workbench = Workbench()
         brain.forget()
+        PersonalPlanAPI.forgetAll()
         Keychain.delete()
         Keychain.clearSetup()
         checkRestoredSetup = false

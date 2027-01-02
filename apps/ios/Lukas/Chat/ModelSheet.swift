@@ -45,6 +45,7 @@ struct ModelSheet: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    PersonalPlanEntry(offeredDraft: chat.pending.isEmpty && chat.about == nil && !chat.isBusy ? chat.draft : "")
                     depth
                     Text(t("Model", "Modell")).font(.headline).padding(.top, 14).accessibilityAddTraits(.isHeader)
                     row(nil, t("Auto", "Auto"), t("Lukas picks the best connected model for each task", "Lukas nimmt für jede Aufgabe das beste verbundene Modell"), "sparkles")

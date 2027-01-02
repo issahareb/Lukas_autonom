@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasBrainMessages as localizedCopy } from "../locales/de";
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
+import { personalPlan } from "@workspace/lukas-core/model/plan-scope";
 import { agentRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
@@ -222,7 +223,7 @@ export async function runLukasTurn(opts: {
     }
 
     // Heavy task -> Premium model (never with a fixed profile).
-    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, difficulty, source);
+    const premium = fixedRoute || opts.profil || personalPlan() ? null : escalatedRoute(route, difficulty, source);
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",

@@ -2,6 +2,8 @@
 
 [Deutsch](README.de.md) · [OpenAI integration guide](https://developers.openai.com/siwc/token-sharing-open-source/) · [Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
+**iPhone agent preview** · [Run a Personal task with tools, memories and subagents on your dedicated server](PERSONAL-AGENT.md). The dashboard instructions below describe the separate text-only Connect flow.
+
 For individuals running their own open-source Lukas installation. Eligible subscribers can submit text tasks from the normal dashboard, including on a phone. An independent helper runs on a personal computer with a browser. Shadow, remote control and an OpenAI API key are unnecessary. This is a preview using the documented open-source client flow. It has not been validated with a live subscription. A hosted commercial service needs separate OpenAI approval.
 
 ## Connect
