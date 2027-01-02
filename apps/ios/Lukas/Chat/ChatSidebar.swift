@@ -76,6 +76,7 @@ private struct SidebarContent: View {
     @State private var search = ""
     @State private var deleting: Conversation?
     @State private var shelf = false
+    @State private var workbench = false
     @State private var manage: DeskAction?
     @State private var section = "titles"
 
@@ -94,24 +95,36 @@ private struct SidebarContent: View {
             }
             .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 6)
             if let cloud = app.cloud, app.account?.guest == nil, app.account != nil, !app.isSignedOut {
-                Button {
-                    section = search.isEmpty ? "titles" : "messages"
-                    shelf = true
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: search.isEmpty ? "books.vertical" : "text.magnifyingglass")
-                            .foregroundStyle(.glowText).frame(width: 24).accessibilityHidden(true)
-                        Text(search.isEmpty ? t("Library and projects", "Bibliothek und Projekte") : t("Search all messages", "Alle Nachrichten durchsuchen"))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
-                            .foregroundStyle(.muted).accessibilityHidden(true)
+                VStack(spacing: 0) {
+                    if search.isEmpty && !searchFocused {
+                        shortcut(t("Projects", "Projekte"), symbol: "folder", id: "sidebar-projects") {
+                            section = "projects"
+                            shelf = true
+                        }
                     }
-                    .font(.subheadline.weight(.medium)).padding(.horizontal, 20)
-                    .frame(minHeight: 44).contentShape(.rect)
+                    shortcut(search.isEmpty ? t("Library", "Bibliothek") : t("Search all messages", "Alle Nachrichten durchsuchen"),
+                             symbol: search.isEmpty ? "books.vertical" : "text.magnifyingglass", id: "sidebar-library") {
+                        section = search.isEmpty ? "titles" : "messages"
+                        shelf = true
+                    }
                 }
-                .sheet(isPresented: $shelf) { DeskLibrary(cloud: cloud, initial: section, query: search, close: close).environment(app) }
+                .sheet(isPresented: $shelf) {
+                    DeskLibrary(cloud: cloud, initial: section, query: section == "projects" ? "" : search, close: close).environment(app)
+                }
                 .sheet(item: $manage) { action in DeskActionPage(cloud: cloud, action: action).environment(app) }
+            } else if search.isEmpty && !searchFocused {
+                if app.isDemo || app.isHosted || app.isSignedOut {
+                    shortcut(t("Workspace", "Arbeitsplatz"), symbol: "laptopcomputer", id: "sidebar-workspace") {
+                        workbench = true
+                    }
+                    .disabled(app.chat?.isUploading == true)
+                    .sheet(isPresented: $workbench) { WorkbenchView(book: app.workbench) }
+                } else {
+                    shortcut(t("Projects", "Projekte"), symbol: "folder", id: "sidebar-projects") {
+                        app.open(.code)
+                        close()
+                    }
+                }
             }
             list
             if !searchFocused { footer }
@@ -123,6 +136,21 @@ private struct SidebarContent: View {
         } message: { row in
             Text(t("“\(row.title)” and its files are deleted. This cannot be undone.", "„\(row.title)“ und die Dateien darin werden gelöscht. Das lässt sich nicht rückgängig machen."))
         }
+    }
+
+    private func shortcut(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(.glowText).frame(width: 24).accessibilityHidden(true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                    .foregroundStyle(.muted).accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.medium)).padding(.horizontal, 20)
+            .frame(minHeight: 44).contentShape(.rect)
+        }
+        .accessibilityIdentifier(id)
     }
 
     @FocusState private var searchFocused: Bool

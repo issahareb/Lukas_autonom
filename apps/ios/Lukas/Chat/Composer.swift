@@ -37,7 +37,13 @@ struct Composer: View {
     @State private var photoFailed = false
     @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
-    @State private var lightStart: ContinuousClock.Instant?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lightStart: Date?
+
+    private var activeBar: Bool {
+        scenePhase == .active && !app.isLocked && !app.showsChats && !app.showsTools &&
+            app.tab == .chat && app.chat === chat
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -69,14 +75,20 @@ struct Composer: View {
         }
         .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
         .overlay {
-            if hasFocus {
+            if activeBar && (hasFocus || chat.isBusy) {
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.18), lineWidth: still ? 2 : 1)
+                    .strokeBorder(Color.glowText.opacity(still ? 0.8 : 0.20), lineWidth: still ? 2 : 1)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                if !still, let lightStart {
-                    EdgeLight().id(lightStart).transition(.identity)
+                if !still && (chat.isBusy || lightStart != nil) {
+                    EdgeLight(working: chat.isBusy, tap: lightStart)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+        }
+        .task(id: lightStart) {
+            guard let start = lightStart else { return }
+            do { try await Task.sleep(for: .seconds(EdgeLight.duration)) } catch { return }
+            if lightStart == start { lightStart = nil }
         }
         .padding(.horizontal, 12)
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
@@ -202,10 +214,10 @@ struct Composer: View {
 
     private var free: Int { max(1, 5 - chat.pending.count) }
 
-    // A single touch can deliver both focus and tap. Let an in-flight lap finish.
+    // Coalesce focus and tap from one touch, but replay on the next tap.
     private func playLight() {
-        let now = ContinuousClock.now
-        if let lightStart, now - lightStart < .seconds(EdgeLight.duration) { return }
+        let now = Date.now
+        if let lightStart, now.timeIntervalSince(lightStart) < 0.12 { return }
         lightStart = now
     }
 
@@ -595,40 +607,47 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// The original glass reflection. Only this overlay restarts on a second tap,
-/// so the cursor and the keyboard stay where they are.
+/// Trace distance along the actual rounded outline. An angular gradient
+/// would race along the long edges and linger on the ends of the bar.
 private struct EdgeLight: View {
-    static let duration = 1.17
-    private struct Way { var turn = 0.0; var strength = 0.0 }
-    @State private var started = false
+    static let duration = 1.25
+    let working: Bool
+    let tap: Date?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .keyframeAnimator(initialValue: Way(), trigger: started) { _, way in
-                let reflection = AngularGradient(stops: [
-                    .init(color: .glow.opacity(0), location: 0),
-                    .init(color: .glow.opacity(0), location: 0.55),
-                    .init(color: .glow, location: 0.9),
-                    .init(color: .white, location: 0.97),
-                    .init(color: .glow.opacity(0), location: 1)
-                ], center: .center, angle: .degrees(way.turn - 120))
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(reflection, lineWidth: 2.4)
-                    .shadow(color: .glow.opacity(0.42), radius: 4)
-                    .opacity(way.strength)
-            } keyframes: { _ in
-                KeyframeTrack(\.turn) {
-                    LinearKeyframe(0, duration: 0.01)
-                    CubicKeyframe(420, duration: 1.15)
-                }
-                KeyframeTrack(\.strength) {
-                    LinearKeyframe(1, duration: 0.12)
-                    LinearKeyframe(1, duration: 0.6)
-                    LinearKeyframe(0, duration: 0.45)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
+            let elapsed = tap.map { max(0, tick.date.timeIntervalSince($0)) } ?? Self.duration
+            let progress = min(1.0, elapsed / Self.duration)
+            let flash = min(1.0, progress * 12, (1 - progress) * 7)
+            let phase = working ? (tick.date.timeIntervalSinceReferenceDate / 3.2).truncatingRemainder(dividingBy: 1) : progress
+            let strength = working ? 0.76 + 0.24 * flash : flash
+            beam(head: CGFloat(phase), strength: strength)
+        }
+    }
+
+    private func beam(head: CGFloat, strength: Double) -> some View {
+        Canvas { context, size in
+            guard size.width > 4, size.height > 4 else { return }
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
+            let edge = Path(roundedRect: rect, cornerRadius: 26.5, style: .continuous)
+            // Split at the seam so the tail remains visible across laps.
+            for part in 0..<12 {
+                let end = head - CGFloat(part) * 0.016
+                let to = end <= 0 ? end + 1 : end
+                let from = to - 0.016
+                let fade = Double(12 - part) / 12
+                let color = Color.glow.opacity(strength * fade * fade)
+                let style = StrokeStyle(lineWidth: 2.6, lineCap: .round)
+                context.stroke(edge.trimmedPath(from: max(0, from), to: to), with: .color(color), style: style)
+                if from < 0 {
+                    context.stroke(edge.trimmedPath(from: 1 + from, to: 1), with: .color(color), style: style)
                 }
             }
-            .onAppear { started = true }
-            .allowsHitTesting(false).accessibilityHidden(true)
+            let tip = head < 0.007 ? head + 1 : head
+            context.stroke(edge.trimmedPath(from: tip - 0.007, to: min(1, tip)),
+                           with: .color(.white.opacity(strength * 0.88)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+        .shadow(color: Color.glow.opacity(0.65), radius: 4)
     }
 }
 
