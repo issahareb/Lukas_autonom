@@ -573,7 +573,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // What comes before the first line, for example "limit reached", is an ordinary error with a status.
     const waiting: unknown[] = [];
     const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
-    const { finished } = await chats.ask({ replyPreview: req.headers["x-lukas-reply-preview"] === "1",
+    const { finished } = await chats.ask({ iphoneVoice:req.headers["x-lukas-voice"]==="1", replyPreview: req.headers["x-lukas-reply-preview"] === "1",
       account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
       language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), asks: req.body?.frontier === true, figures: req.body?.grafiken === true, ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });

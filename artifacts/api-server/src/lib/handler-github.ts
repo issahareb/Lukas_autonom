@@ -12,6 +12,14 @@ export async function handle(name: string, input: Record<string, unknown>, ctx: 
     case "github_search_code":
       return await githubSearchCode(String(input.repo), String(input.query));
     case "github_read_path":
+      if(input.pull!==undefined || input.page!==undefined) {
+        if(!ctx.iphoneVoice || typeof input.repo!=="string" || input.path || input.paths ||
+           !/^(?:[a-z0-9-]{1,39}\/)?[a-z0-9_.-]{1,100}$/i.test(input.repo))throw Error("Expected repository and PR number");
+        const {githubRequest,resolveGithubOwner}=await import("./github");
+        const {voicePull}=await import("./ai/voice-pull");
+        const {owner,repo}=await resolveGithubOwner(input.repo);
+        return voicePull(owner,repo,input.pull,input.page??1,path=>githubRequest(path),ctx.signal);
+      }
       return await githubReadPath(
         String(input.repo),
         Array.isArray(input.paths)

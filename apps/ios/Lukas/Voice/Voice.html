@@ -71,6 +71,9 @@ async function start() {
       else if (peer.connectionState === "disconnected") netTimer = setTimeout(lost, 5000);
     });
     channel = peer.createDataChannel("oai-events");
+    channel.addEventListener("open", () => {
+      if (!isOver && peer.remoteDescription && microphone.getAudioTracks().some(t => t.readyState === "live")) tell("ready");
+    });
     channel.addEventListener("message", ({ data }) => { if (typeof data === "string") tell("event", { text: data }); });
     channel.addEventListener("close", lost);
     channel.addEventListener("error", lost);

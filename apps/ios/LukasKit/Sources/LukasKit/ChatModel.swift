@@ -267,12 +267,14 @@ public final class ChatModel {
 
     // MARK: Sending
 
-    public func send() {
+    public func send() { send(iphoneVoice:false) }
+
+    public func send(iphoneVoice:Bool) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend, mayAsk() else { return }
         // Files alone are allowed. The server needs a sentence with them.
         let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
-        begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
+        begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true, iphoneVoice:iphoneVoice)
     }
 
     /// Asked once. Without an answer the choice is simply not there.
@@ -287,7 +289,7 @@ public final class ChatModel {
         begin(AgentCall(agent: agent.id, task: AgentCall(message.content)?.task ?? message.content).text, files: [], approval: nil, isDraft: false)
     }
 
-    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
+    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false, iphoneVoice:Bool = false) {
         lastReviewed = nil
         recoveredCard = nil
         let keptDraft = draft, notice = isDraft ? about : nil
@@ -300,7 +302,9 @@ public final class ChatModel {
         let start = ChatTurn(question: text)
         live = start
         turn = start
-        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
+        var outgoing = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
+        outgoing.iphoneVoice = iphoneVoice
+        let message = outgoing
         replySuggestion = nil
         turnKey = message.turn
         work = Task { [weak self] in

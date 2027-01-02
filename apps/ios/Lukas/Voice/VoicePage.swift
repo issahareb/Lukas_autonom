@@ -12,6 +12,9 @@ struct VoicePage: View {
     /// The middle of the button, in the window.
     let origin: CGPoint
     @State private var voice: VoiceModel?
+    @State private var device = VoiceDevice()
+    @State private var localAnswer: String?
+    private var utterance: VoiceTranscript.Line? { voice?.transcript.lines.last(where: { $0.isMine }) }
     @State private var line: VoiceLine?
     @State private var openness: CGFloat = 0
     @State private var head = CGRect.zero
@@ -40,11 +43,25 @@ struct VoicePage: View {
             withAnimation(.smooth(duration: still ? 0.25 : 0.6)) { openness = 1 }
             begin()
         }
-        // Nobody listens any more once the app is away or locked.
-        .onChange(of: scene) { _, now in if now == .background { voice?.end() } }
+        .task(id:utterance) {
+            guard let input=utterance, let chat=app.chat, let current=voice, !app.isDemo else { return }
+            localAnswer=nil
+            guard device.review == nil else { return }
+            device.reset()
+            do { try await Task.sleep(for:.milliseconds(950)) } catch { return }
+            guard scene == .active, !current.isOver, current === voice, input==utterance else { return }
+            let answer=await device.hear(input.text,app:app,chat:chat)
+            guard !Task.isCancelled, !current.isOver, current === voice, input==utterance else { return }
+            localAnswer=answer
+        }
+        .onChange(of:app.isLocked) { _,locked in if locked { leave() } }
+        .onChange(of:app.isSignedOut) { _,out in if out { leave() } }
+        .onChange(of:app.chat.map { ObjectIdentifier($0) }) { _,_ in leave() }
+        // Direct audio is foreground-only. Background opt-in starts SpokenChat instead.
+        .onChange(of: scene) { _, now in if now == .background { device.reset(); localAnswer=nil; voice?.end() } }
         .onChange(of: voice?.phase) { _, phase in if phase == .ended { close() } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; voice?.end() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; device.reset(); voice?.end() }
         .sensoryFeedback(.impact(weight: .medium), trigger: voice?.phase == .listening) { old, new in !old && new }
     }
 
@@ -53,13 +70,25 @@ struct VoicePage: View {
             Text(title).font(.headline).foregroundStyle(.ink).contentTransition(.opacity).animation(.smooth(duration: 0.3), value: title)
                 .padding(.top, 14).accessibilityAddTraits(.isHeader).accessibilityIdentifier("voice-state")
             if app.isDemo { Text(t("Demonstration without sound", "Vorführung ohne Ton")).font(.caption).foregroundStyle(.muted).padding(.top, 3) }
-            Spacer(minLength: 28)
+            if let checking=device.checking { Text(checking).font(.subheadline) }
+            else if let voice, !voice.isOver, !app.isDemo, device.review == nil, device.response == nil, localAnswer == nil {
+                VoiceWorkView(voice:voice).foregroundStyle(.ink).padding(.top,8)
+            }
+            Spacer(minLength: 8)
+            let hasRows = voice?.activity?.rows.isEmpty == false
+            let side = device.review != nil ? size * 0.68 : (hasRows && size < 300 ? size * 0.78 : size)
             HeadView(expression: face, thinks: voice?.phase == .connecting, plays: true, voice: voice)
-                .frame(width: size, height: size)
+                .frame(width: side, height: side)
                 .scaleEffect(still ? 1 : 0.55 + 0.45 * openness)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.room)) } action: { head = $0 }
-            Spacer(minLength: 28)
-            words.frame(maxWidth: .infinity, minHeight: 150, alignment: .bottom)
+            Spacer(minLength: 8)
+            if device.review != nil, voice?.isOver == false {
+                ScrollView { VoiceReviewCard(device:device) }.frame(maxHeight:265)
+            } else if let response=device.response ?? localAnswer, scene == .active, !app.isLocked, voice?.isOver == false {
+                Text(response).multilineTextAlignment(.center).foregroundStyle(.ink).privacySensitive()
+            } else {
+                words.frame(maxWidth: .infinity, minHeight: 150, alignment: .bottom)
+            }
             controls.padding(.top, 26).padding(.bottom, 14)
         }
         .padding(.horizontal, 26)
@@ -99,7 +128,7 @@ struct VoicePage: View {
         case .speaking: t("Lukas is speaking", "Lukas spricht")
         case .failed: t("That didn't work", "Das hat nicht geklappt")
         case .ended: t("See you", "Bis gleich")
-        case .connecting, nil: t("One moment …", "Moment …")
+        case .connecting, nil: t("Connecting…", "Verbinde …")
         }
     }
 
@@ -145,6 +174,8 @@ struct VoicePage: View {
     // MARK: From the first ring to the way back
 
     private func begin() {
+        device.reset()
+        localAnswer=nil
         guard let service = app.service else { return close() }
         let wire: any VoiceWire
         if service.isDemo { wire = DemoVoice(language: AppLanguage.code) } else { let line = VoiceLine(); self.line = line; wire = line }
@@ -159,6 +190,8 @@ struct VoicePage: View {
     }
 
     private func close() {
+        device.reset()
+        localAnswer=nil
         guard openness == 1 else { return }
         withAnimation(.smooth(duration: still ? 0.25 : 0.5)) { openness = 0 } completion: {
             app.voice = nil

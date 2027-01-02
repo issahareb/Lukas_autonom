@@ -160,7 +160,17 @@ public final class HTTPLukas: LukasService {
     }
 
     public func openVoice(_ sdp: String) async throws -> VoiceConnection {
-        try ServerLine.decoded(VoiceConnection.self, await call("POST", "/lukas/live-session", body: ["sdp": sdp]))
+        try ServerLine.decoded(VoiceConnection.self, await call("POST", "/lukas/live-session", body: ["sdp": sdp, "iphoneVoice":true]))
+    }
+
+    public func voiceActivity(_ connection: VoiceConnection) async throws -> VoiceActivity? {
+        var status = request("POST", "/lukas/live-session/\(connection.sessionId)/activity")
+        status.timeoutInterval = 5
+        status.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        status.httpBody = try JSONSerialization.data(withJSONObject:["closeToken":connection.closeToken])
+        let (head,data) = try await transport.load(status,limit:32*1024)
+        try ServerLine.check(head,data)
+        return try ServerLine.decoded(VoiceActivity.self,data)
     }
 
     public func closeVoice(_ connection: VoiceConnection) async {
@@ -278,6 +288,7 @@ public final class HTTPLukas: LukasService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(message.turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn")
+        if message.iphoneVoice { request.setValue("1", forHTTPHeaderField:"X-Lukas-Voice") }
         request.setValue("1", forHTTPHeaderField: "X-Lukas-Reply-Preview")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let ready = request
