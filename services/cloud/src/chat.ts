@@ -15,7 +15,7 @@ import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspa
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
 import { ReadStrategy } from "@workspace/lukas-core/model/read-strategy";
-import { preferred } from "@workspace/lukas-core/model/reviewed-routing";
+import { chain, checkFirst, observeRoute, rankModels, reasoning, standard } from "./dynamic-routing";
 import { isCheckFollowup } from "@workspace/lukas-core/model/model-router";
 import { learnedHint, choose } from "./learning";
 import { randomUUID } from "node:crypto";
@@ -29,7 +29,7 @@ import { onlyTextModel } from "@workspace/lukas-core/model/media";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
-import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
+import { profileField, canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
 import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
 import { BrowserProgress, escalationCause } from "@workspace/lukas-core/model/escalation";
 import { tier } from "@workspace/lukas-core/model/auto-selection";
@@ -278,7 +278,8 @@ export class Chats {
     const hard = demand.level === "large" || demand.level === "top";
     const selected = job || saving || signal.aborted ? undefined : await learnedHint(this.pool, account, text,
       previous ?? "", (owner, prompt, evidence) => this.aside(owner, prompt, evidence), turn.conversation);
-    const verifying = !!selected?.inspectionOnly || (!!selected && inspectWithoutSetup(text)) || (isCheckFollowup(text) && (!!selected || /skill|mcp|rechner|computer|sandbox|werkzeug|\bpc\b/i.test(previous??"")));
+    const firstCheck = !job && checkFirst(text);
+    const verifying = firstCheck || !!selected?.inspectionOnly || (!!selected && inspectWithoutSetup(text)) || (isCheckFollowup(text) && (!!selected || /skill|mcp|rechner|computer|sandbox|werkzeug|\bpc\b/i.test(previous??"")));
     let tip = free && hard ? proTip(demand.kind, language) : undefined;
     if (!job && await announce(this.pool, state)) {
       const { resetsAt, lastsUntil } = state.month!;
@@ -303,7 +304,22 @@ export class Chats {
       }
     }
     let writing = false;
-    const usual = (stuck = false) => own ? ownRoute(own, hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, stuck, formQuestion:writing, quick: { category: "chat", conversation: String(turn.conversation) } });
+    const original = (stuck = false) => own ? ownRoute(own, verifying ? "small" : hard ? "strong" : demand.level === "small" ? "small" : "usual") : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, stuck, formQuestion:writing, quick: { category: "chat", conversation: String(turn.conversation) } });
+    const usual = (stuck=false):ModelRoute => {
+      const current=original(stuck);
+      if(own) return current;
+      if(verifying || (demand.level==="small" && !history.kinds.length && !stuck))
+        return this.freeRoute(true,true,String(turn.conversation),potEmpty);
+      const profile=current.profile;
+      const configured=profileField(profile);
+      const pinned=!["automatisch","standard"].includes(configured.quelle);
+      const options=rankModels((stuck||hard||writing)?reasoning:standard,profile,demand.kind,"normal");
+      const eligible=current.base || canTakeOver(current,"chat");
+      if((pinned || current.base) && eligible && tier(current.model)!=="premium") return chain([current,...(current.backup??[]).filter(r=>tier(r.model)!=="premium"),...options])!;
+      const reserve=rankModels(this.config.freeModels,profile,demand.kind,"small");
+      const chosen=chain([...options,...reserve]);
+      return chosen??this.freeRoute(true,true,String(turn.conversation),potEmpty);
+    };
     // Everyday work without anybody waiting is done by the small model, on every plan.
     const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving;
     const formPrompt = /https?:\/\//i.test(text) ? text : previous && requestsFormFill(previous) &&
@@ -317,6 +333,7 @@ export class Chats {
     const inspectOnly = verifying || isCheckFollowup(text) || inspectWithoutSetup(text);
     const names = direct.flatMap(tool => tool.type==="function" ? [tool.function.name] : []);
     const readonly = new Set(["computer_status","skill_dependencies","search_memory","web_search","fetch_url","list_jobs"]);
+    if(firstCheck) messages.splice(messages.length-1,0,{role:"system",content:"First verify installation with read-only evidence. Do not execute subsequent steps until verified. Report unknown status if no evidence is available."});
     const offeredDirect = verifying ? direct.filter(t=>t.type==="function" && readonly.has(t.function.name)) : direct;
     const lesser = (): Way => ({ route: own ? ownRoute(own, "small") : this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
     // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
@@ -326,19 +343,21 @@ export class Chats {
     let helped = true;
     const offer = (one: Way) => !verifying && one.pot === "strong" && helped ? withHelpers(offeredDirect) : offeredDirect;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
-    let way = small || saving ? lesser() : { route: usual(), pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(usual()) };
+    const initial = small || saving ? undefined : usual();
+    let way:Way = initial ? { route: initial, pot: own ? demand.level === "small" ? "instant" : "strong" : this.potOf(initial) } : lesser();
     // A complex application starts on the normal reasoning route. Browser work
     // earns a premium decision only through repeated model errors in this turn.
     const eligible = !verifying && !own && !small && !saving && plan.premium;
     let browser = eligible && demand.browser && !job ? new BrowserProgress() : undefined;
     let triedReasoning = demand.browser === "complex";
     let beforeUpgrade: Way | undefined;
-    const best = eligible && !demand.browser && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual(), demand.kind) : undefined;
+    const best = eligible && !demand.browser && hard && strong >= PREMIUM_FROM ? this.premiumRoute(way.route.profile, way.route, demand.kind) : undefined;
     if (best) {
       const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
       const allowed = state.month!.leftPercent > ASKS_BELOW || !job && !!question.asks && await this.mayUse(turn, best, way.route, share, send);
       if (allowed) {
+        if(state.month!.leftPercent <= ASKS_BELOW) best.backup = best.backup?.filter(r=>tier(r.model)!=="premium");
         way = { route: best, pot: "strong" };
         if (!job) tip ??= say.share(share);
       }
@@ -355,7 +374,7 @@ export class Chats {
       }
       if (room < PREMIUM_FROM || tier(way.route.model) === "premium") return;
       const premium = this.premiumRoute(way.route.profile, way.route, demand.kind);
-      if (!different(premium) || (way.route.profile === "vision" && onlyTextModel(premium))) return;
+      if (!premium || !different(premium) || (way.route.profile === "vision" && onlyTextModel(premium))) return;
       const candidate: Way = { route: premium, pot: "strong" };
       const price = this.cost(candidate, messages, offer(candidate), EXPECTED_OUTPUT);
       if (room < price.most(WORTH.strong)) return;
@@ -363,6 +382,7 @@ export class Chats {
       if (fresh.month.leftPercent <= ASKS_BELOW) {
         const share = Math.max(1, Math.round(percentOf(fresh.plan, price.expected, fresh.part)));
         if (!question.asks || !await this.mayUse(turn, premium, way.route, share, send)) return;
+        premium.backup=premium.backup?.filter(r=>tier(r.model)!=="premium");
       }
       return { way: candidate, stage: "premium" };
     };
@@ -560,7 +580,7 @@ export class Chats {
         send({ runde: round });
         draft = "";
         preview.reset();
-        const raw = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt,
+        const raw = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt, onHealth:observeRoute,
           route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
@@ -576,6 +596,14 @@ export class Chats {
         }), () => draft.length + thought.length);
         const parsed = preview.split(raw.content, raw.finishReason, !raw.toolCalls.length);
         const result = { ...raw, content: parsed.content };
+        // Keep a successful handoff for this turn. Never replay a completed tool call.
+        if (route.exactBackups && (result.route.provider!==route.provider || result.route.model!==route.model || result.route.base!==route.base)) {
+          const index=route.backup?.findIndex(r=>r.model===result.route.model && r.provider===result.route.provider && r.base===result.route.base)??-1;
+          if(index>=0) {
+            const next=chain([result.route,...(route.backup?.slice(index+1)??[])]);
+            if(next) way={route:next,pot:this.potOf(next)};
+          }
+        }
         turn.model = result.route.model;
         send({ modell: result.route.model, eigenerServer: !!result.route.base });
         keepThought();
@@ -703,7 +731,7 @@ export class Chats {
         const last = round >= ERRAND.rounds, held = await this.reserve(turn, way, messages, HELPER_TOOLS, ERRAND.report);
         if (!held) return;
         let written = 0;
-        const result = await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt,
+        const result = await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt, onHealth:observeRoute,
           route: way.route, messages, ...(turn.own ? { providerKey: turn.own.key } : {}), ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
           onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
         }), () => written);
@@ -788,17 +816,16 @@ export class Chats {
   private freeRoute(lookup: boolean, needsModel: boolean, conversation: string, potEmpty: boolean): ModelRoute {
     const own = fastServerRoutes({ lookup, category: "chat", conversation, reason: "free" }).slice(0, 2);
     // The daily amount is used up: only what costs nothing per question may answer.
-    const paid = potEmpty ? [] : this.config.freeModels.map((spec) => chosenRoute(spec, "fast")).filter((route) => canTakeOver(route, "chat"));
-    const [first, ...backup] = needsModel ? [...paid, ...own] : [...own, ...paid];
-    if (!first) throw new NoFreeRoute("No model for the free plan");
-    return { ...first, ...(backup.length ? { backup } : {}) };
+    const paid = potEmpty ? [] : rankModels(this.config.freeModels,"fast",lookup?"data":"chat","small");
+    const route = chain(needsModel ? [...paid,...own] : [...own,...paid]);
+    if(!route) throw new NoFreeRoute("No model for the free plan");
+    return route;
   }
 
-  /** The first connected premium model. The normal choice takes over when it does not answer. */
-  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute, task: string): ModelRoute {
-    const eligible = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
-    const [first,...others] = preferred(eligible,task,(a,b)=>tier(a)==="premium" && tier(b)==="premium");
-    return first ? { ...first, backup: [...others, usual] } : usual;
+  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute, task: string): ModelRoute | undefined {
+    const premium=rankModels(this.config.premiumModels,profile,task,"premium");
+    if(!premium.length) return;
+    return chain([...premium,usual,...(usual.backup??[])]);
   }
 
   /** Pin a known vision model before accepting a frame. Recheck before each paid turn. */
@@ -873,7 +900,7 @@ export class Chats {
     if (!held) return;
     const timer = setTimeout(() => controller.abort(), task === choose ? Math.min(this.brief, 3500) : this.brief);
     try {
-      return (await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt,
+      return (await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt, onHealth:observeRoute,
         route, messages, ...(own ? { providerKey: own.key } : {}), signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !video && !!route.backup, ...(video ? { videoReview: "frames" as const } : {}),
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
@@ -910,7 +937,7 @@ export class Chats {
 
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
   private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: (beforeAttempt?: (route:ModelRoute,input:number,output:number,attemptId:string)=>Promise<void>) => Promise<T>, streamed: () => number): Promise<T> {
-    if(!turn.own && pooling()?.enforce){
+    if(!turn.own && (pooling()?.enforce || !turn.videoId)){
       const reservations=new Map<string,Hold>();
       const observed=new Map<string,MeasuredAttempt>();
       let initial=true,sequence=0;
@@ -941,10 +968,10 @@ export class Chats {
         if(initial) await held.settle(0);
         for(const [index,h] of reservations.entries()){
           const a=observed.get(index);
-          if(!a || a.model!==h.model) continue; // Ambiguous outcome: keep the full hold.
+          if(!a || a.model!==h.model){ if(!h.capped) await h.settle(h.micros); continue; } // Ambiguous outcome: keep the full hold.
           if(a.unbilled && !a.costUsd){ await h.settle(0); continue; }
           const item=this.price(a,messages,turn.controller.signal.aborted,streamed());
-          if(!item) continue;
+          if(!item) { if(!h.capped) await h.settle(0); continue; }
           if(item.estimated && item.paid) item.micros=Math.max(h.micros,item.micros);
           await h.replace([{...item,background:turn.background,
             ...(turn.videoId?{videoId:turn.videoId,pot:"instant" as const}:{})}]);

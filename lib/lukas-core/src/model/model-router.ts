@@ -22,6 +22,8 @@ export type ModelRoute = {
   context?: number;
   /** Who answers if this route does not: the next own server, then the model that would have answered without one. */
   backup?: ModelRoute[];
+  /** Cloud ranked and admitted this complete set for one request. */
+  exactBackups?: boolean;
   reviewedText?: boolean;
 };
 export type RouteInput = {
@@ -126,6 +128,7 @@ export function providerAvailable(provider: LukasProvider): boolean {
 /** Cheap paths do not automatically escalate to Core/Astra. */
 export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
   // An own server is an extra in front of the usual model, not a decision against its provider.
+  if (route.exactBackups) return route.backup ?? [];
   if (route.backup) return [...route.backup, ...route.backup.filter((r) => !r.base).flatMap(fallbackRoutes)];
   const cheap = ["fast", "general", "vision"].includes(route.profile);
   const explicit = nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + route.profile.toUpperCase()]);

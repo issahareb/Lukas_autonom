@@ -78,6 +78,7 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  onHealth?: (route: ModelRoute, ok: boolean, elapsed: number) => void;
   /** Optional cloud admission for each actual route, including fallback and retry. */
   beforeAttempt?: (route: ModelRoute, inputTokens:number, outputTokens:number, attemptId:string) => Promise<void>;
   /** Tool-free media observation. Never retry or move a recording to a fallback provider. */
@@ -555,6 +556,16 @@ export function extensionLimit(previousValue: number): number {
 }
 // Retry only a rejected streaming option. A generic 400 can also indicate
 // unsupported media, invalid tool arguments or a context limit.
+class CloudEmpty extends Error {}
+function transportFailure(error:unknown):boolean {
+  if(error instanceof CloudEmpty || error instanceof EmptyAnswerError) return true;
+  if(!(error instanceof Error) || error.name==="AbortError") return false;
+  const e=error as Error & {status?:number;code?:string;cause?:{code?:string}};
+  const status=e.status??Number(/^(?:Gemini|Anthropic|Local) (\d{3}):/.exec(e.message)?.[1]);
+  if([404,408,429,500,502,503,504,529].includes(status))return true;
+  return ["APIConnectionError","APIConnectionTimeoutError","TimeoutError"].includes(e.name)
+    || ["ECONNRESET","ECONNREFUSED","ETIMEDOUT","EAI_AGAIN","ENOTFOUND","UND_ERR_CONNECT_TIMEOUT","UND_ERR_SOCKET"].includes(e.code??e.cause?.code??"");
+}
 class StreamingUnsupported extends Error {}
 
 function rejectsStreaming(raw: string): boolean {
@@ -815,9 +826,13 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * real reason — that ends up on the log and the diagnosis, instead of Raetsel in the chat.
    */
   if (!content && toolCalls.length === 0) {
+    // An explicit refusal must never be treated as an empty transport reply.
+    if (response.output?.some((part:any)=>part.type==="refusal" ||
+        (Array.isArray(part.content)&&part.content.some((piece:any)=>piece.type==="refusal"))))
+      return {content:"",toolCalls:[],finishReason:"refusal",route:input.route,usage:consumed};
     const reasonValue = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
     // Completed without a word: more output budget would not help, a second attempt usually does.
-    if (reasonValue === "completed") throw new EmptyAnswerError(localizedCopy.callOpenAiEmptyAnswer(`${input.route.model}`));
+    if (reasonValue === "completed" || (reasonValue === "max_output_tokens" && input.route.exactBackups && input.route.backup?.length)) throw new EmptyAnswerError(localizedCopy.callOpenAiEmptyAnswer(`${input.route.model}`));
     throw new (reasonValue === "max_output_tokens" ? TruncatedOutputError : Error)(
       localizedCopy.callOpenAiModelHasNotDeliveredAnything(`${input.route.model}`, `${reasonValue}`) +
         localizedCopy.callOpenAiMaxOutputTokensHelpsBigger,
@@ -1354,13 +1369,17 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit, receipt => { hold = receipt; });
       input.signal?.throwIfAborted();
     }
+    let dispatched=false, startedAt=0;
+    const cloud = !!route.exactBackups && !input.providerKey && !input.videoReview && !input.attemptLimit && !input.webSearch;
     const calls = async (p: CallInput, phase: string) => {
+      dispatched=false;
       const attemptId=randomUUID();
       if (p.beforeAttempt) {
         p.signal?.throwIfAborted();
         await p.beforeAttempt(p.route, estimateTokens({messages:p.messages,tools:declared}),outputLimit(p),attemptId);
       }
       // Only counters enter the context telemetry, never the customer key or text.
+      startedAt=Date.now(); dispatched=true;
       const reply = await measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
         hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
@@ -1401,6 +1420,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       input.signal?.throwIfAborted();
       // Small models sometimes end a turn after a tool result without saying anything. Ask exactly
       // once more, at the end of the unchanged history, so its cached beginning is read again.
+      if (cloud && index+1<routes.length && (empty || result && (isEmptyAnswer(result) ||
+           (!result.content.trim() && !result.toolCalls.length && isTruncated(result))))) throw new CloudEmpty();
       if (empty || (result && canAskAgain && isEmptyAnswer(result))) {
         retrying = askedAgain = true;
         hold = undefined;
@@ -1435,10 +1456,13 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
           continue;
         }
       }
+      if (cloud && isEmptyAnswer(result)) throw new CloudEmpty();
       if (route.base) fastServerWorked(route.base);
       if (result.toolCalls.length && (isTruncated(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
         throw new TruncatedOutputError(localizedCopy.callLukasModelIncompleteToolCallDiscarded);
       }
+      if (cloud && dispatched && result.finishReason!=="refusal" && result.finishReason!=="content_filter")
+        input.onHealth?.(route,true,Date.now()-startedAt);
       // Keep object identity for provider-bound reasoning continuation.
       if (matched.weggelassen > 0) result.kontextVoll = true;
       if (media.omitted) result.ausgelasseneWerkzeugbilder = media.omitted;
@@ -1447,6 +1471,17 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       return result;
     } catch (err) {
       if (media.hasMedia && isUnsupportedMediaError(err)) throw new MediaError();
+      if (cloud) {
+        input.signal?.throwIfAborted();
+        // Never switch on policy, admission, user cancellation or uncertain tool execution.
+        if (!dispatched || !transportFailure(err)) throw err;
+        input.onHealth?.(route,false,Date.now()-startedAt);
+        lastError=err;
+        if(route===mainRoute) primaryError=err;
+        if(route.base) fastServerFailed(route.base,route.model,err);
+        if(index+1<routes.length) safe(input.onDelta)({art:"neu"});
+        continue;
+      }
       if (retrying || (err instanceof TruncatedOutputError && !oneTry)) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();

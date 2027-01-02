@@ -4,6 +4,7 @@
  * Everything the service needs to know from outside. A sign-in that is only half configured is a
  * start error: a button that fails for every user is worse than a service that does not start.
  */
+import { economy, advanced } from "./dynamic-routing";
 import { nimbleEnabled } from "@workspace/lukas-core/research/nimble-config";
 import { cloudModules } from "./modules";
 import { isPlan, type PlanName } from "./plans";
@@ -141,8 +142,8 @@ export function readConfig(env: Env = process.env): Config {
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     videoModel: text("LUKAS_CLOUD_VIDEO_MODEL") ?? text("LUKAS_CLOUD_FREE_MODEL")?.split(",")[0]?.trim()
       ?? small,
-    freeModels: list("LUKAS_CLOUD_FREE_MODEL", small),
-    premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
+    freeModels: list("LUKAS_CLOUD_FREE_MODEL", economy.join(",")),
+    premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", advanced.join(",")),
     freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(nimbleEnabled(env) && cloudModules(env.LUKAS_CLOUD_MODULES).has("web") ? { nimble: true } : {}),
     ...(formBrowser ? {formBrowser} : {}),
