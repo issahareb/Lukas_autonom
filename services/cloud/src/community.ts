@@ -5,6 +5,7 @@ import type pg from "pg";
 import type { Express, Request } from "express";
 import { inTransaction, type Db } from "./db";
 import { summarizeLedger } from "./cost-ledger";
+import { modalCompute } from "./modal";
 import { videoCosts } from "./video-costs";
 import { operatorComputers } from "./computer-budget";
 import { budgetSummary, costBreakdown, rewardCount } from "./portfolio";
@@ -153,6 +154,21 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
       return {cohort:await outcomes(db),pool:budget,costs,operatorComputerMicros:await operatorComputers(db),
         ledger:summarizeLedger(costs,"rateUSDPerEUR" in budget ? budget.rateUSDPerEUR : undefined)};
     }));
+  });
+  // Fixed synthetic cases only. A read of the operator dashboard never invokes a worker.
+  app.post(path+"/owner/modal-benchmark", async (req,res)=>{
+    const requestId = req.body?.requestId;
+    if (!/^Bearer [^ ]+$/.test(req.headers.authorization ?? "") || !uuid(requestId) ||
+        req.body?.suite !== "inference-v1" || Object.keys(req.body).length !== 2) {
+      res.sendStatus(400); return;
+    }
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    const score = await modalCompute(pool, { operation: "benchmark", input: {}, account: who(req),
+      requestId, signal: controller.signal });
+    if (res.destroyed) return;
+    if (!score) { res.status(409).json({error:"unavailable"}); return; }
+    res.json(score);
   });
   app.get(path+"/owner/video-costs",async(req,res)=>{
     res.json(await videoCosts(pool,who(req)));

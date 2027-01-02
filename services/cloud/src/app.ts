@@ -31,6 +31,8 @@ import { runInWorkspace, WorkspaceError } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { changeModalPermission, configureModal, modalAllowed, modalCompute, modalPermission } from "./modal";
+import { extractionFile, extractionInput, MODAL_MEDIA_BYTES } from "./modal-media";
 import { skillNotice } from "./workspace/store";
 import { stripeEvents } from "./workspace/stripe-events";
 import { shopSession,shopToken,shopPages } from "./workspace/shop";
@@ -69,6 +71,7 @@ function zoneOf(req: Request): string {
 }
 
 export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), keys = new Keys(pool, undefined), push = new Push(pool, config), pulse: every = 15_000 }: Parts): express.Express {
+  configureModal(pool, config);
   const lines = new PhoneRequests(pool);
   const acceptsLines = config.owners.size > 0;
   const invites = new Invites(pool, identity, config.owners, config.invitations);
@@ -191,8 +194,15 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   app.delete("/api/cloud/permission", async (req, res) => {
     if (!config.store) throw missing(req);
-    await pool.query("UPDATE accounts SET ai_scope=NULL, ai_allowed_at=NULL WHERE id=$1", [who(req)]);
+    await inTransaction(pool, async db => {
+      await db.query("UPDATE accounts SET ai_scope=NULL, ai_allowed_at=NULL WHERE id=$1", [who(req)]);
+      await db.query("DELETE FROM modal_permissions WHERE account_id=$1", [who(req)]);
+    });
     await chats.endAll(who(req));
+    res.status(204).end();
+  });
+  app.put("/api/cloud/modal-permission", limit(30, MINUTE, "modal-permission"), async (req, res) => {
+    if (!bearer(req) || !await changeModalPermission(pool, who(req), req.body ?? {})) throw approvalRequired(req);
     res.status(204).end();
   });
   app.get("/api/cloud/account", async (req, res) => {
@@ -203,6 +213,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
+      modal: await modalPermission(pool, account),
       personalKnowledge: await chats.personalStatus(account),
       ...(await hasPersonalHistory(pool,account) ? { personalHistory: true } : {}),
       mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), ...capacity(plan), ...(capacity(plan).maxFile ? { chatLimit: plan.storage, chatUsed: await chatStorage(pool,account) } : {}) }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
@@ -427,6 +438,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      modalPermissions: await list("SELECT enabled,changed_at FROM modal_permissions WHERE account_id=$1"),
       temporaryPlans: await list("SELECT plan,created_at,ends_at,revoked_at FROM temporary_plans WHERE account_id=$1 ORDER BY created_at"),
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
@@ -625,13 +637,46 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { id } = await conversationOf(req, req.params.conversation);
     res.json((await pool.query<StoredFile>(`SELECT ${FILE_COLUMNS} FROM files f WHERE f.conversation_id=$1 ORDER BY f.id`, [id])).rows.map(describe));
   });
-  app.post("/api/attachments/:conversation", limit(60, 10 * MINUTE, "upload"), async (req, res) => {
+  // An old server must refuse a request for text extraction, not silently
+  // store and forward the original. Ordinary attachments never use Modal.
+  app.post(["/api/attachments/:conversation", "/api/attachments/:conversation/extract/:operation"], limit(60, 10 * MINUTE, "upload"), async (req, res) => {
     const { id } = await conversationOf(req, req.params.conversation), { plan } = await planOf(pool, who(req), config.grants);
-    const tooBig = () => new Declined(413, say(req).filesTooBig(plan.messageFiles / 1024 / 1024));
-    if (Number(req.headers["content-length"] ?? 0) > plan.messageFiles + 64 * 1024) throw tooBig();
-    const upload = multer({ storage: multer.memoryStorage(), limits: { files: MAX_FILES, fileSize: plan.messageFiles, fields: 0 }, defParamCharset: "utf8" }).array("files", MAX_FILES);
+    const operation = req.params.operation;
+    if (operation !== undefined && (operation !== "whisper" && operation !== "ocr" || !bearer(req))) throw missing(req);
+    const maxFiles = operation ? 1 : MAX_FILES;
+    const maxBytes = operation ? Math.min(MODAL_MEDIA_BYTES, plan.messageFiles) : plan.messageFiles;
+    const tooBig = () => new Declined(413, operation
+      ? language(req) === "de" ? "Bitte wähle eine Datei mit maximal 1,4 MB." : "Choose one file up to 1.4 MB."
+      : say(req).filesTooBig(plan.messageFiles / 1024 / 1024));
+    if (Number(req.headers["content-length"] ?? 0) > maxBytes + 64 * 1024) throw tooBig();
+    const upload = multer({ storage: multer.memoryStorage(), limits: { files: maxFiles, fileSize: operation ? maxBytes + 1 : maxBytes, fields: 0 }, defParamCharset: "utf8" }).array("files", maxFiles);
     await new Promise<void>((resolve, reject) => upload(req, res, (error: unknown) => (error ? reject(error instanceof multer.MulterError ? tooBig() : new Declined(400, say(req).files)) : resolve())));
-    const files = (req.files as Express.Multer.File[] | undefined) ?? [], size = files.reduce((sum, file) => sum + file.size, 0);
+    let files: Pick<Express.Multer.File,"originalname"|"mimetype"|"size"|"buffer">[] = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (operation === "whisper" || operation === "ocr") {
+      if (files.length !== 1 || files[0].size > maxBytes) throw tooBig();
+      const input = extractionInput(operation, files[0]);
+      if (!input) throw new Declined(415, language(req) === "de" ? "Dieses Dateiformat wird für die Texterkennung nicht unterstützt." : "Unsupported file format for text extraction.");
+      const account = who(req);
+      if (!await allowed(pool, config, account)) throw approvalRequired(req);
+      if (!await modalAllowed(pool, account, operation)) throw new Declined(409, language(req) === "de"
+        ? "Modal ist nicht verfügbar. Prüfe die Freigabe und das Gratisguthaben."
+        : "Modal is unavailable. Check your permission and free compute credits.");
+      await conversationOf(req, req.params.conversation);
+      if (res.destroyed) return;
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      res.once("close", cancel);
+      try {
+        const output = await modalCompute(pool, { account, operation, input, signal: controller.signal }).catch(() => undefined);
+        if (controller.signal.aborted) return;
+        const file = extractionFile(operation, output?.text);
+        if (!file) throw new Declined(422, language(req) === "de"
+          ? "Kein Text verfügbar. Prüfe die Datei und das verfügbare Gratisguthaben. Die Originaldatei wurde nicht angehängt."
+          : "No text available. Check the file and available free credits. The original file was not attached.");
+        files = [file];
+      } finally { res.off("close", cancel); }
+    }
+    const size = files.reduce((sum, file) => sum + file.size, 0);
     if (size > plan.messageFiles) throw tooBig();
     const types = files.map((file) => readType(file.originalname, file.mimetype, file.buffer));
     if (!files.length || types.some((type) => !type)) throw new Declined(415, say(req).files);

@@ -62,7 +62,12 @@ public final class LukasCloud: Sendable {
         /// The address is only claimed so far. A code went there.
         case confirm(email: String, ticket: String)
     }
+    public struct ModalPermission: Decodable, Equatable, Sendable {
+        public let available, enabled: [String]
+        public let revision: String
+    }
     public struct Account: Decodable, Equatable, Sendable {
+        public var modal: ModalPermission?
         public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int; public var maxFile: Int?; public var chatLimit: Int?; public var chatUsed: Int? }
         public struct Computer: Decodable, Equatable, Sendable { public var since: Date; public var running: Bool }
         /// Travels inside a purchase, so that Apple's messages find their way back.
@@ -301,6 +306,10 @@ public final class LukasCloud: Sendable {
 
     public func allowAI(_ providers: [AIProvider]) async throws {
         _ = try await line.call("PUT", "/cloud/permission", body: ["providers": providers.map(\.id)])
+    }
+    public func allowModal(_ operation: String, enabled: Bool, revision: String) async throws {
+        _ = try await line.call("PUT", "/cloud/modal-permission",
+                                body: ["operation": operation, "enabled": enabled, "revision": revision])
     }
     public func withdrawAI() async throws {
         _ = try await line.call("DELETE", "/cloud/permission")
@@ -642,7 +651,19 @@ extension LukasCloud {
         public var id: UUID { token }
     }
     public struct Outcomes: Decodable, Sendable {
+        public struct ComputeCredits: Decodable, Sendable {
+            public struct Usage: Decodable, Sendable, Identifiable {
+                public let operation: String
+                public let completed, pending, unknown, boundMicros: Int
+                public var id: String { operation }
+            }
+            public let active, canBenchmark: Bool
+            public let allowanceMicros, boundMicros, leftMicros: Int
+            public let byOperation: [Usage]
+            public let lastBenchmark: ModalScore?
+        }
         public struct Pool: Decodable, Sendable {
+            public let modal: ComputeCredits?
             public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
             public let serviceBoundEUR: Double?, serviceRate: Double?, unfundedEUR: Double?
             public let riskReductionEUR: Double?, prelaunchLeftEUR: Double?, legacyBlocked: Bool?
@@ -686,6 +707,19 @@ extension LukasCloud {
     public func submissions() async throws -> [Submission] { try await line.get(community + "owner/queue") }
     public func review(_ id: UUID, action: String) async throws {
         _ = try await line.call("POST", community + "owner/review/" + id.uuidString, body: ["action":action])
+    }
+    public struct ModalScore: Decodable, Sendable {
+        public struct Comparison: Decodable, Sendable {
+            public let model: String
+            public let correct, total, elapsedMs: Int
+        }
+        public let comparison: Comparison
+        public let model: String
+        public let correct, total, elapsedMs: Int
+    }
+    public func modalBenchmark(requestID: UUID) async throws -> ModalScore {
+        try ServerLine.decoded(ModalScore.self, await line.call("POST", community + "owner/modal-benchmark",
+            body: ["requestId": requestID.uuidString, "suite": "inference-v1"]))
     }
     public func outcomes() async throws -> Outcomes {
         let path = community + "owner/outcomes"

@@ -26,9 +26,11 @@ export type Job = {
   time: string; days: number[]; zone: string; language: Language;
   /** This appointment, who holds it, and how often it was started. */
   run: string; worker: string; tries: number;
+  /** A previous worker may have submitted this run to the free-only endpoint. */
+  modalClaimed?: boolean;
 };
 export type Wish = { title: string; instruction: string; time: string; days: unknown; date: string };
-export type Outcome = "budget" | "plan" | "busy" | "closing" | "stopped" | "failed";
+export type Outcome = "budget" | "plan" | "busy" | "closing" | "stopped" | "failed" | "unavailable";
 export type Result = { answer: string; steps: unknown[] };
 
 /** Results in a row that nobody opened. Then the job waits until somebody looks again. */
@@ -119,13 +121,16 @@ export class Jobs {
         `WITH due AS (SELECT j.id FROM jobs j JOIN accounts a ON a.id=j.account_id WHERE j.next_at<=now() AND a.stopped_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.job_id=j.id AND r.held_until>now()) ORDER BY j.next_at LIMIT $1 FOR UPDATE OF j SKIP LOCKED),
            mine AS (INSERT INTO runs(job_id,due_at,worker,held_until,tries) SELECT id, due_at, gen_random_uuid(), now()+${HOLD}, 1 FROM jobs WHERE id IN (SELECT id FROM due)
-             ON CONFLICT (job_id,due_at) DO UPDATE SET worker=excluded.worker, held_until=excluded.held_until, tries=runs.tries+1 WHERE runs.ended_at IS NULL RETURNING id AS run, job_id, worker, tries)
-         SELECT j.id, account_id AS account, title, instruction, conversation_id AS conversation, at AS time, days, zone, language, run, worker, tries FROM jobs j JOIN mine ON mine.job_id=j.id`,
+             ON CONFLICT (job_id,due_at) DO UPDATE SET worker=excluded.worker, held_until=excluded.held_until, tries=runs.tries+1 WHERE runs.ended_at IS NULL RETURNING id AS run, job_id, worker, tries, state='modal' AS modal_claimed)
+         SELECT j.id, account_id AS account, title, instruction, conversation_id AS conversation, at AS time, days, zone, language, run, worker, tries, modal_claimed AS "modalClaimed" FROM jobs j JOIN mine ON mine.job_id=j.id`,
         [Math.max(0, this.atOnce - busy)])).rows;
     });
     for (const job of claimed) {
       // More starts than tries: it took the whole service down each time.
-      const done = this.closed ? Promise.resolve<Outcome>("closing") : job.tries > TRIES ? Promise.resolve<Outcome>("failed") : work(job).catch((error): Outcome => {
+      // Lost a free-only worker after submission. Do not retry on a paid provider, even if the
+      // configuration has changed since that run was claimed. "unavailable" ends as a failed job.
+      const done = job.modalClaimed ? Promise.resolve<Outcome>("unavailable") :
+        this.closed ? Promise.resolve<Outcome>("closing") : job.tries > TRIES ? Promise.resolve<Outcome>("failed") : work(job).catch((error): Outcome => {
         logger.warn({ err: String(error) }, "A planned job failed");
         return "failed";
       });

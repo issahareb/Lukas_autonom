@@ -17,3 +17,9 @@ Das Ziel von 8 € betrifft den Durchschnitt der qualifizierten, zahlenden Produ
 Für die Offline-Projektion kann `mix.cohorts` die übrigen zahlenden Nutzer getrennt als `[{"count":600,"eur":2},{"count":300,"eur":6}]` angeben. Die 100 Vergleichskonten stehen separat in `similar`. Die Hochrechnung setzt einen vollständigen Nutzungstag voraus und prüft keine konkreten Reservierungszeitpunkte oder Tarifgrenzen.
 
 Vorbereitete Fälle in `services/cloud/pool-scenarios.mjs` und `services/cloud/flexible-pool.test.mjs` umfassen 31 Tage, verschiedene Poolgrößen, konkurrierende Anfragen, Erstattungen und Risikosperren. Keine Messung realer Einsparungen.
+
+## Modal als getrenntes Rechenguthaben
+
+Für geeignete Aufgaben kann der Cloud-Dienst das [Modal-Gratisguthaben](../services/modal/README.md) verwenden. Der Betreiber sieht im Feld `pool.modal` der Kostenübersicht das lokale Monatslimit, die reservierten Beträge, den verbleibenden Spielraum und die Aufteilung nach Aufgaben. Das Limit erneuert sich automatisch am ersten Tag jedes Monats um 00:00 UTC. Es gibt keinen Übertrag und keine monatliche Bestätigung. Modal kann zum Beispiel durch Imagebau bereits weniger Gratisguthaben zur Verfügung stellen. Alle Beträge stehen in Mikro-US-Dollar. Das Feld fehlt, wenn weder eine Konfiguration noch ein aktueller Zeitraum existiert.
+
+Die Obergrenze von 30 USD gilt gemeinsam für alle Konten und Aufgaben. Die Reservierungen stehen außerhalb der kostenpflichtigen Buchungen. Der Abo-Pool erhält dadurch weder einen pauschalen Zuschlag noch eine Gutschrift auf bereits verbuchte Ausgaben. Der Zielwert von 8 € pro zahlendem Kunden, der Puffer von 10 % und das separate Budget für Railway-Rechner bleiben unverändert. Nur tatsächlich entfallene kostenpflichtige Aufrufe können die Ausgaben senken. Die Ansicht zeigt keine hochgerechneten Einsparungen.

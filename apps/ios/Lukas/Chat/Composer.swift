@@ -27,6 +27,7 @@ struct Composer: View {
     @State private var showsWorkbench = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
+    @State private var extraction: AttachmentExtraction?
     @State private var spokenChat = false
     @State private var scansPages = false
     @State private var scanFailed = false
@@ -109,6 +110,9 @@ struct Composer: View {
             GoogleSheet(service: chat.service, text: searchText)
         }
         .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
+        .sheet(item: $extraction) { mode in
+            ExtractAttachment(mode: mode, chat: chat)
+        }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $spokenChat) {
@@ -249,6 +253,8 @@ struct Composer: View {
         case .photos: picksPhotos = true
         case .camera: takesPhoto = true
         case .files: picksFiles = true
+        case .extract(let mode):
+            if app.isHosted, mode.permits(app.account) { extraction = mode }
         case .google: searches = true
         case .workspace: showsWorkbench = true
         case .closed, .open: break
@@ -458,6 +464,88 @@ private struct CommandList: View {
 
 enum ComposerMenu: Equatable {
     case closed, open, camera, photos, files, scan, voice, google, workspace
+    case extract(AttachmentExtraction)
+}
+
+/// Processing is a separate, one-file action. Regular attachments, live
+/// calls, microphone recordings and scanned documents keep their own paths.
+private struct ExtractAttachment: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let mode: AttachmentExtraction
+    let chat: ChatModel
+    @State private var picking = false
+    @State private var reading = false
+    @State private var failed = false
+    @State private var selected: FileToSend?
+
+    private var ready: Bool {
+        app.isHosted && !app.isSignedOut && !app.isLocked && app.chat === chat && mode.permits(app.account)
+            && !chat.isBusy && !chat.isUploading && chat.pending.count < 5
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button { picking = true } label: {
+                        Label(selected?.name ?? t("Choose a file", "Datei auswählen"), systemImage: "folder")
+                    }.disabled(reading || !ready)
+                    if reading { ProgressView() }
+                    if failed {
+                        Text(t("Choose a readable file within the limits below.", "Wähle eine lesbare Datei innerhalb der angegebenen Grenzen."))
+                            .foregroundStyle(.red)
+                    }
+                } footer: {
+                    Text(mode == .ocr
+                         ? t("JPEG or PNG up to 12 MP, or a PDF of up to 4 pages. Maximum 1.4 MB.", "JPEG oder PNG bis 12 MP oder eine PDF mit bis zu 4 Seiten. Maximal 1,4 MB.")
+                         : t("M4A, WAV, MP3 or WebM, up to 2 minutes and 1.4 MB.", "M4A, WAV, MP3 oder WebM bis 2 Minuten und 1,4 MB."))
+                }
+                Section {
+                    Text(t("Lukas sends this file to Modal for processing. Only the text will be attached. You can review it before sending the message.",
+                           "Lukas sendet diese Datei zur Verarbeitung an Modal. Nur der Text wird angehängt. Du kannst ihn vor dem Absenden ansehen."))
+                    Button(t("Send file to Modal", "Datei an Modal senden")) {
+                        guard ready, let selected else { return }
+                        dismiss()
+                        Task {
+                            guard ready else { return }
+                            await chat.attach([selected], extracting: mode)
+                        }
+                    }
+                    .disabled(!ready || reading || selected == nil)
+                    .accessibilityIdentifier("modal-extract-confirm")
+                }
+            }
+            .navigationTitle(mode == .ocr ? t("Extract text", "Text erkennen") : t("Transcribe audio", "Audio transkribieren"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
+            .fileImporter(isPresented: $picking, allowedContentTypes: mode == .ocr
+                          ? [.jpeg, .png, .pdf] : [.audio, UTType(filenameExtension: "webm") ?? .item]) { result in
+                guard case .success(let url) = result else { return }
+                selected = nil
+                reading = true
+                failed = false
+                let operation = mode
+                Task {
+                    selected = await Task.detached { Self.read(url, for: operation) }.value
+                    failed = selected == nil
+                    reading = false
+                }
+            }
+        }
+    }
+
+    nonisolated private static func read(_ url: URL, for mode: AttachmentExtraction) -> FileToSend? {
+        guard let mime = mode.mimeType(forExtension: url.pathExtension) else { return nil }
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        let maxBytes = AttachmentExtraction.maxBytes
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+              size > 0, size <= maxBytes, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxBytes + 1), data.count == size else { return nil }
+        return FileToSend(name: url.lastPathComponent, mimeType: mime, data: data)
+    }
 }
 
 private struct AddButtonBounds: PreferenceKey {
@@ -533,6 +621,16 @@ private struct ComposerMenuPanel: View {
             .padding(.bottom, 8)
             if VNDocumentCameraViewController.isSupported {
                 item(.scan, t("Scan to PDF", "Als PDF scannen"), "doc.viewfinder")
+            }
+            if app.isHosted && !app.isSignedOut {
+                if AttachmentExtraction.ocr.permits(app.account) {
+                    item(.extract(.ocr), t("Extract text", "Text erkennen"), "text.viewfinder")
+                        .accessibilityIdentifier("modal-ocr")
+                }
+                if AttachmentExtraction.whisper.permits(app.account) {
+                    item(.extract(.whisper), t("Transcribe audio", "Audio transkribieren"), "waveform.badge.mic")
+                        .accessibilityIdentifier("modal-whisper")
+                }
             }
             if !app.isDemo && !app.isSignedOut {
                 item(.voice, t("Spoken chat", "Sprachgespräch"), "waveform").accessibilityIdentifier("spoken-chat")

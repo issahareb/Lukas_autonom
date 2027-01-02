@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modalSummary } from "./modal-budget";
 import type { Db } from "./db";
 
 // One currency throughout the ledger (micro USD). Require an explicit, conservative
@@ -144,7 +145,8 @@ export async function portfolio(db: Db, account:string, lockedReservation=false,
 
 export async function budgetSummary(db:Db,account:string) {
   const p=await portfolio(db,account);
-  if (!p) return {mode:"off"};
+  const modal = await modalSummary(db);
+  if (!p) return {mode:"off", ...(modal ? { modal } : {})};
   const funded=(value:number)=>value/1e6/p.serviceRate;
   const eur=(micros:number)=>micros/1e6/p.rate;
   // Count overlapping upgrades only once. This metric is intentionally absent
@@ -160,7 +162,7 @@ export async function budgetSummary(db:Db,account:string) {
       (SELECT count(*)::int FROM pool_receipts WHERE conflict) conflicts,
       (SELECT count(*)::int FROM pool_meter_gaps WHERE NOT operator_computer AND resolved_at IS NULL) gaps
     FROM coverage CROSS JOIN bounds CROSS JOIN LATERAL unnest(periods) AS ranges(span)`,[p.month]);
-  return {mode:p.enforce?"enforce":"shadow", customers:p.customers, automatic:p.auto,
+  return {...(modal ? { modal } : {}), mode:p.enforce?"enforce":"shadow", customers:p.customers, automatic:p.auto,
     conflicts:history.conflicts, meterGaps:history.gaps, paidMonths:history.months,
     bookedPerPaidMonthEUR:history.months>0?eur(p.spend-p.held-p.estimated)/history.months:null,
     activated:p.activated, waitingForBuyer:p.waiting, bufferEUR:funded(p.target-p.ordinary),
