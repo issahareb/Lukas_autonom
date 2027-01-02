@@ -488,6 +488,7 @@ export async function checkPolicy(
   connector?: ConnectorReview,
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
+  computer?: import("./cloud-computer").PersonalComputer,
 ): Promise<PolicyDecision> {
   const isolatedWallet = sensitiveProfile === "broker" && needsWalletStamp(tool,input);
   if ((isolatedWallet && !moduleEnabled("wallet")) || !toolEnabled(tool) || profileBlocks(tool) || (!isolatedWallet && sensitiveProfile !== "legacy" && tool === "browser_do" &&
@@ -507,8 +508,12 @@ export async function checkPolicy(
   // select its destination on the strength of the normal reading exemption.
   const navigation = tool === "browser_do" && Array.isArray(input.schritte) &&
     input.schritte.some(step => step?.art === "oeffne");
+  // The account owner can opt into a sequence of offline steps for one
+  // selected project and session. External effects keep normal approvals.
+  const approvedOffline = tool==="cloud_computer" && !!computer && input.destination===computer.target &&
+    computer.offlineGrant(input.kind) && !connector && !voice;
   const afterSource = financial || navigation ? await hasRecentExternalSource(conversationId, progressKey)
-    : tool === "cloud_computer" && input.kind === "status" ? false : await requiresSourceApproval(tool, conversationId, progressKey);
+    : approvedOffline || (tool === "cloud_computer" && input.kind === "status") ? false : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && (!connector || !purchase.server))
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};

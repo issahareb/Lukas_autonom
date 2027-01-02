@@ -69,6 +69,17 @@ CREATE TABLE IF NOT EXISTS home_mailboxes (
 CREATE TABLE IF NOT EXISTS own_keys (
   id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, provider text NOT NULL CHECK (provider IN ('openai','anthropic')),
   sealed text NOT NULL, hint text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (account_id, provider));
+CREATE TABLE IF NOT EXISTS computer_projects (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  name text NOT NULL, origin jsonb, selection uuid, autonomy_link uuid, autonomy_session text REFERENCES sessions(digest) ON DELETE SET NULL, PRIMARY KEY(account_id,name));
+CREATE UNIQUE INDEX IF NOT EXISTS one_selected_project ON computer_projects(account_id) WHERE selection IS NOT NULL;
+ALTER TABLE computer_delegations ADD COLUMN IF NOT EXISTS selection uuid;
+CREATE TABLE IF NOT EXISTS project_runs (
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, id uuid NOT NULL, project text NOT NULL,
+  kind text NOT NULL, phase text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+  output text NOT NULL DEFAULT '', input text NOT NULL DEFAULT '', code int, proposal jsonb, turn_id uuid, truncated boolean NOT NULL DEFAULT false,
+  PRIMARY KEY(account_id,id));
+CREATE INDEX IF NOT EXISTS project_history ON project_runs(account_id,created DESC);
 CREATE TABLE IF NOT EXISTS ide_runs (
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, request_id uuid NOT NULL,
   until_at timestamptz NOT NULL DEFAULT now()+interval '3 minutes', cancelled boolean NOT NULL DEFAULT false,
@@ -311,6 +322,7 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   await db.query("DELETE FROM video_limits WHERE expires_at<now()-interval '1 hour'");
   await db.query("DELETE FROM video_usage WHERE started_at<now()-interval '30 days' AND NOT EXISTS (SELECT 1 FROM video_limits WHERE account_id=video_usage.account_id AND stream=video_usage.id AND expires_at>now())");
+  await db.query("DELETE FROM project_runs WHERE created<now()-interval '24 hours'");
   await db.query("DELETE FROM ide_runs WHERE until_at<now()-interval '24 hours'");
   for (const table of ["nonces", "codes", "tickets", "computer_delegations", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   // The app comes by whenever it starts. A phone that stays away for so long no longer has it.

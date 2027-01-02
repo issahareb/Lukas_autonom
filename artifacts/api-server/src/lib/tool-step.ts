@@ -8,7 +8,7 @@ const bounded = (value: string) => value.length > MAX ? localizedCopy.boundedMor
 export function toolStep(tool: string, input: Record<string, unknown>, result: string, ok: boolean, ms: number): ToolStep {
   if (tool === "cloud_computer") {
     // Keep source code, file bodies and terminal output out of saved progress cards.
-    const kind = typeof input.kind === "string" && ["files","status","read","save","python","javascript"].includes(input.kind)
+    const kind = typeof input.kind === "string" && ["files","status","read","save","python","javascript","terminal","open","edit","setup","install","download","changes","snapshot","snapshots","review"].includes(input.kind)
       ? input.kind : "cloud_computer";
     let summary = "";
     if (result) {

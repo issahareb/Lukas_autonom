@@ -20,6 +20,7 @@ struct WorkbenchView: View {
 }
 
 private struct WorkspaceEditor: View {
+    @State private var projects = false
     @State private var choosing = false
     @State private var confirmControl = false
     @Environment(AppState.self) private var app
@@ -140,6 +141,11 @@ private struct WorkspaceEditor: View {
                     }
                     files
                 }
+                if ready {
+                    Button { typing = false; projects = true } label: {
+                        Label(t("Projects, Terminal & GitHub", "Projekte, Terminal und GitHub"), systemImage: "terminal")
+                    }.disabled(running != nil).accessibilityIdentifier("workspace-projects")
+                }
                 if running != nil && phase == .preparing {
                     Text(t("The first start can take up to four minutes. You can stop it below.",
                            "Der erste Start kann bis zu vier Minuten dauern. Du kannst ihn unten stoppen."))
@@ -186,6 +192,11 @@ private struct WorkspaceEditor: View {
                     Button { exporting = true } label: { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel(t("Save to Files", "In Dateien sichern"))
                 }
+            }
+        }
+        .sheet(isPresented: $projects) {
+            if ready, let cloud = app.computerCloud, let id = verifiedAccount {
+                ProjectConsole(cloud: cloud, account: id)
             }
         }
         .sheet(isPresented: $choosing) { WorkspaceChooser(directory: app.workspaces) }
@@ -561,4 +572,323 @@ private struct WorkspaceChooser: View {
     }
 
     private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+
+private struct ProjectConsole: View {
+    typealias Board = LukasCloud.ProjectBoard
+    let cloud: LukasCloud
+    let account: UUID
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var board: Board?
+    @State private var projectName = ""
+    @State private var repo = ""
+    @State private var base = "main"
+    @State private var branch = "lukas/"
+    @State private var token = ""
+    @State private var command = ""
+    @State private var manager = "npm"
+    @State private var packages = ""
+    @State private var url = ""
+    @State private var filename = ""
+    @State private var revision = ""
+    @State private var document = ""
+    @State private var snapshot = ""
+    @State private var stdin = ""
+    @State private var focused: UUID?
+    @State private var output = ""
+    @State private var message = ""
+    @State private var reviewBranch = ""
+    @State private var loaded: UUID?
+    @State private var downloadPath = ""
+    @State private var allowAutonomy = false
+    @State private var pending: Submission?
+    @State private var submitting: UUID?
+    @State private var latest = UUID()
+
+    private struct Submission: Identifiable {
+        let id = UUID()
+        let kind, project, name, source, sha: String
+        let selection: UUID?
+    }
+
+    private var active: Board.Project? { board?.projects.first { $0.selection != nil } }
+    private var run: Board.Run? { board?.runs.first { $0.id == focused } }
+    private var valid: Bool {
+        !app.isLocked && !app.isSignedOut && cloud === app.computerCloud && account == app.computerAccount?.id
+    }
+    private var busy: Bool { submitting != nil || board?.runs.contains(where: { $0.running }) == true }
+    private func request(_ kind: String, name: String = "", source: String = "", sha: String = "") {
+        let project = ["checkout", "create"].contains(kind) ? projectName : (active?.name ?? "")
+        guard valid, !busy, !project.isEmpty else { return }
+        pending = Submission(kind: kind, project: project, name: name, source: source, sha: sha, selection: active?.selection)
+    }
+
+    private func send(_ job: Submission) {
+        guard valid, !busy, active?.selection == job.selection else { return }
+        submitting = job.id
+        focused = job.id
+        message = ""
+        output = ""
+        let key = ["checkout", "publish"].contains(job.kind) ? token : ""
+        if job.kind == "review" { reviewBranch = job.name }
+        if !key.isEmpty { token = "" }
+        Task {
+            do {
+                try await cloud.projectCommand(job.kind, id: job.id, project: job.project, name: job.name,
+                                               source: job.source, sha: job.sha, githubToken: key)
+            } catch {
+                if valid { message = t("Check activity before retrying.", "Bitte prüfe den Verlauf vor einem neuen Versuch.") }
+            }
+            submitting = nil
+            await refresh()
+        }
+    }
+
+    private func control(_ action: String, _ id: UUID? = nil, value: String = "") {
+        guard valid else { return }
+        Task {
+            do { try await cloud.projectControl(action, id: id, value: value) }
+            catch { message = t("Operation unavailable.", "Aktion nicht verfügbar.") }
+            await refresh()
+        }
+    }
+
+    private func refresh() async {
+        guard valid else { return }
+        let ticket = UUID()
+        latest = ticket
+        do {
+            let state = try await cloud.projects(link: app.workspaces.controlLink)
+            guard latest == ticket, valid, !Task.isCancelled else { return }
+            let next = state.projects.first(where: { $0.selection != nil })
+            if active?.name != next?.name {
+                output = ""
+                revision = ""
+                document = ""
+                filename = ""
+                command = ""
+                reviewBranch = ""
+                token = ""
+                focused = nil
+            }
+            board = state
+            if focused == nil { focused = state.runs.first?.id }
+            if let id = focused, let item = run, item.running || loaded != id {
+                let text = try await cloud.projectOutput(id)
+                guard latest == ticket, valid, !Task.isCancelled, focused == id else { return }
+                output = text
+                loaded = item.running ? nil : id
+                if item.id == focused, item.phase == "done", item.kind == "edit" { revision = "" }
+            }
+        } catch {
+            if valid && !Task.isCancelled { message = t("Couldn’t load project status.", "Projektstatus konnte nicht geladen werden.") }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Label(app.runtimeLabel, systemImage: "server.rack")
+                    Label(app.workspaceTitle, systemImage: "desktopcomputer")
+                    if let origin = active?.origin {
+                        Text(verbatim: origin.repo + " · " + origin.base + " · " + String(origin.commit.prefix(8)))
+                            .font(.caption.monospaced())
+                    }
+                    Picker(t("Project", "Projekt"), selection: Binding(
+                        get: { active?.name ?? "" }, set: { control("select", value: $0) })) {
+                        Text(t("No project", "Kein Projekt")).tag("")
+                        ForEach(board?.projects ?? []) { Text(verbatim: $0.name).tag($0.name) }
+                    }.disabled(busy)
+                    if !app.isHosted, let link = app.workspaces.controlLink, let project = active, let selected = project.selection {
+                        Toggle(t("Autonomous offline work", "Autonom offline arbeiten"), isOn: Binding(
+                            get: { project.autonomous },
+                            set: { on in
+                                if on { allowAutonomy = true }
+                                else { control("autonomy", selected, value: "off") }
+                            }
+                        ))
+                        .alert(t("Allow offline work?", "Offline-Arbeit erlauben?"), isPresented: $allowAutonomy) {
+                            Button(t("Allow", "Erlauben")) { control("autonomy", selected, value: link.uuidString.lowercased()) }
+                            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+                        } message: {
+                            Text(t("For this selection and session your server may run offline commands on the entire account disk across multiple steps, even with the app closed. Output can reach the model. Online actions still require approval.",
+                                   "Für diese Auswahl und Sitzung darf dein Server mehrere Offline-Befehle auf der gesamten Kontofestplatte ausführen, auch bei geschlossener App. Ergebnisse können an das Modell gehen. Online-Aktionen benötigen weiter eine Freigabe."))
+                        }
+                    }
+                } footer: {
+                    Text(t("Selection applies to this account. Projects share the same disk. Switching ends active chat grants.",
+                           "Die Auswahl gilt für dieses Konto. Projekte teilen sich die Festplatte. Ein Wechsel beendet laufende Chatfreigaben."))
+                }
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                if active != nil {
+                    terminal
+                    files
+                    setup
+                    backups
+                }
+                github
+                activity
+            }
+            .autocorrectionDisabled().textInputAutocapitalization(.never)
+            .navigationTitle(t("Projects", "Projekte")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(t("Done", "Fertig")) { dismiss() } }
+        }
+        .task {
+            while !Task.isCancelled && valid {
+                await refresh()
+                try? await Task.sleep(for: .seconds(busy ? 1 : 5))
+            }
+        }
+        .onChange(of: valid) { _, ok in if !ok { token = ""; dismiss() } }
+        .alert(item: $pending) { job in
+            let detail = job.kind == "publish"
+                ? t("Create a new branch and draft PR with the reviewed files? Repository automations may run.",
+                    "Neuen Branch und Entwurfs-PR mit den angezeigten Dateien erstellen? Repository-Automationen können starten.")
+                : t("Uses this account’s allowance and can change files. Work continues when the app closes.",
+                    "Verbraucht Kontingent und kann Dateien ändern. Der Auftrag läuft bei geschlossener App weiter.")
+            return Alert(title: Text(job.kind + " · " + job.project),
+                         message: Text([job.name, ["install", "download", "checkout"].contains(job.kind) ? job.source : "", detail].joined(separator: "\n")),
+                         primaryButton: .default(Text(t("Confirm", "Bestätigen"))) { send(job) },
+                         secondaryButton: .cancel())
+        }
+    }
+
+    private var terminal: some View {
+        Section("Terminal") {
+            TextField(t("Bash command or setup script", "Bash-Befehl oder Setup-Skript"), text: $command, axis: .vertical)
+                .font(.body.monospaced()).lineLimit(1...8)
+            Button(t("Run", "Ausführen")) { request("terminal", source: command) }.disabled(busy || command.isEmpty)
+            Button(t("Start interactive Bash", "Interaktive Bash starten")) { request("interactive") }.disabled(busy)
+            if let item = run, item.running {
+                Text(verbatim: item.project + " · " + item.kind + " · " + item.phase)
+                if item.kind == "interactive" {
+                    TextField(t("Input", "Eingabe"), text: $stdin)
+                    Button(t("Send line", "Zeile senden")) { control("input", item.id, value: stdin + "\n"); stdin = "" }
+                    Button("Ctrl-C") { control("input", item.id, value: "\u{03}") }
+                    Button("Ctrl-D") { control("input", item.id, value: "\u{04}") }
+                }
+                Button(t("Stop", "Stoppen"), role: .destructive) { control("stop", item.id) }
+            }
+            if let item = run {
+                Text(verbatim: item.kind + " · " + item.project + " · " + item.phase + (item.code.map { " · Exit \($0)" } ?? ""))
+                    .font(.caption)
+            }
+            if !output.isEmpty {
+                ScrollView([.horizontal, .vertical]) {
+                    Text(verbatim: output).font(.caption.monospaced()).textSelection(.enabled)
+                }.frame(minHeight: 140, maxHeight: 340)
+            }
+        }
+    }
+
+    private var files: some View {
+        Section {
+            DisclosureGroup(t("Project files", "Projektdateien")) {
+                TextField("src/main.ts", text: $filename).onChange(of: filename) { _, _ in revision = "" }
+                Button(t("Read file", "Datei lesen")) { request("open", name: filename) }.disabled(filename.isEmpty)
+                Button(t("Load response into editor", "Antwort in Editor laden")) {
+                    if let file = try? JSONDecoder().decode([String:String].self, from: Data(output.utf8)), file["name"] == filename,
+                       let text = file["text"], let sha = file["sha"] { document = text; revision = sha }
+                }.disabled(run?.kind != "open" || run?.project != active?.name || run?.phase != "done")
+                TextEditor(text: $document).font(.caption.monospaced()).frame(minHeight: 140)
+                Button(t("Save file", "Datei speichern")) { request("edit", name: filename, source: document, sha: revision) }
+                    .disabled(filename.isEmpty)
+                Button(t("Show changes", "Änderungen anzeigen")) { request("changes") }
+            }.disabled(busy)
+        }
+    }
+
+    private struct Dependencies: Decodable {
+        let npm, pip, missing: [String]?
+    }
+
+    private var setup: some View {
+        Section {
+            DisclosureGroup(t("Dependencies and downloads", "Abhängigkeiten und Downloads")) {
+                Button(t("Detect dependencies", "Abhängigkeiten erkennen")) { request("setup") }
+                if run?.kind == "setup", run?.phase == "done", run?.project == active?.name,
+                   let plan = try? JSONDecoder().decode(Dependencies.self, from: Data(output.utf8)) {
+                    ForEach(["npm", "pip", "apt"], id: \.self) { source in
+                        let names = (source == "npm" ? plan.npm : source == "pip" ? plan.pip : plan.missing) ?? []
+                        if !names.isEmpty {
+                            Button(t("Review", "Prüfen") + " · " + source + " (\(names.count))") {
+                                manager = source
+                                packages = names.joined(separator: " ")
+                            }
+                        }
+                    }
+                }
+                Picker(t("Source", "Quelle"), selection: $manager) {
+                    ForEach(["npm", "pip", "apt"], id: \.self) { Text($0) }
+                }
+                TextField(t("Space-separated packages", "Pakete mit Leerzeichen trennen"), text: $packages)
+                Button(t("Install", "Installieren")) { request("install", name: manager, source: packages) }.disabled(packages.isEmpty)
+                TextField("https://", text: $url)
+                TextField(t("New file path", "Neuer Dateipfad"), text: $downloadPath)
+                Button(t("Download", "Herunterladen")) { request("download", name: downloadPath, source: url) }
+                    .disabled(downloadPath.isEmpty || url.isEmpty)
+            }.disabled(busy)
+        }
+    }
+
+    private var backups: some View {
+        Section {
+            DisclosureGroup(t("Snapshots", "Sicherungen")) {
+                Button(t("Save snapshot", "Stand sichern")) { request("snapshot") }
+                Button(t("List snapshots", "Sicherungen anzeigen")) { request("snapshots") }
+                TextField("Snapshot-ID", text: $snapshot)
+                TextField(t("New project name", "Neuer Projektname"), text: $projectName)
+                Button(t("Restore as copy", "Als Kopie wiederherstellen")) {
+                    request("restore", name: projectName, source: snapshot)
+                }.disabled(snapshot.isEmpty || projectName.isEmpty)
+            }.disabled(busy)
+        }
+    }
+
+    private var github: some View {
+        Section {
+            DisclosureGroup(t("New project and GitHub", "Neues Projekt und GitHub")) {
+                TextField(t("New project name", "Neuer Projektname"), text: $projectName)
+                Button(t("Create empty project", "Leeres Projekt erstellen")) { request("create") }.disabled(projectName.isEmpty)
+                TextField("owner/repo", text: $repo)
+                TextField("Base branch", text: $base)
+                SecureField(t("GitHub token for this action", "GitHub-Token für diese Aktion"), text: $token)
+                Button(t("Import branch", "Branch importieren")) { request("checkout", name: repo, source: base) }
+                    .disabled(projectName.isEmpty || repo.isEmpty || base.isEmpty)
+                if active?.origin != nil {
+                    TextField("lukas/…", text: $branch)
+                    Button(t("Review files for GitHub", "Dateien für GitHub prüfen")) { request("review", name: branch) }
+                    if let item = run, item.kind == "review", item.phase == "done", item.project == active?.name,
+                       reviewBranch == branch, let hash = output.split(separator: "\n").first, hash.count == 64 {
+                        Button(t("Publish draft PR", "Entwurfs-PR veröffentlichen")) {
+                            request("publish", name: branch, sha: String(hash))
+                        }.disabled(token.isEmpty)
+                    }
+                }
+            }.disabled(busy)
+        } footer: {
+            Text(t("Use a fine-grained token for one repository. Only the cloud service receives it for this request.",
+                   "Verwende einen eingeschränkten Token für ein Repository. Nur der Cloud-Dienst erhält ihn für diesen Auftrag."))
+        }
+    }
+
+    private var activity: some View {
+        Section(t("Activity · 24 h", "Verlauf · 24 Std.")) {
+            ForEach(board?.runs ?? []) { item in
+                Button { focused = item.id; loaded = nil; output = ""; Task { await refresh() } } label: {
+                    Text(verbatim: item.project + " · " + item.kind + " · " + item.phase)
+                }
+                if let proposal = item.proposal, item.phase == "waiting" {
+                    Text(verbatim: proposal.detail).font(.caption.monospaced())
+                    Button(t("Allow once", "Einmal erlauben")) { control("approve", item.id, value: proposal.detail) }
+                }
+                if item.running {
+                    Button(t("Stop", "Stoppen"), role: .destructive) { control("stop", item.id) }
+                }
+            }
+        }
+    }
 }

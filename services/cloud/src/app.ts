@@ -27,6 +27,7 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { editRoutes } from "./image-edit";
 import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
+import { projectRun, projectState, projectActions, selection, control } from "./projects";
 import { runInWorkspace, WorkspaceError } from "./workbench";
 import { authorizeComputer, delegate, revoke, DelegationDenied } from "./computer-delegation";
 import type { Computers } from "./computer";
@@ -186,16 +187,35 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const grant = await authorizeComputer(pool, key, req.body);
     if (req.body.action === "close") { res.status(204).end(); return; }
     const machine = await checkComputer(grant.account);
-    if (grant.lease) { res.json({ lease: grant.lease, target: grant.target }); return; }
+    if (grant.lease) { res.json({ lease: grant.lease, target: grant.target, autonomous:grant.autonomous, project: (await selection(pool,grant.account))?.name }); return; }
     if (!grant.active) throw missing(req);
     if (req.body.action === "status") { res.json({ state: await machine.status(grant.account) }); return; }
+    if (req.body.action==="progress") {
+      const row=(await pool.query("SELECT phase,code,output,truncated FROM project_runs WHERE account_id=$1 AND turn_id=$2 AND id=$3",
+        [grant.account,req.body.turn,req.body.operation])).rows[0];
+      if(!row) throw missing(req);
+      if(["waiting","authorized","active","stopping"].includes(row.phase)) res.status(202).json({pending:true});
+      else res.json({output:row.output,code:row.phase==="done"?0:row.phase==="unknown"?null:row.code||1,
+        truncated:row.truncated,timedOut:row.code===124,lost:row.phase==="unknown"});
+      return;
+    }
     Object.assign(req, { account: grant.account });
     res.locals.computerActive = grant.active;
     next();
   }, runLimit, async (req, res) => {
     const cancel = new AbortController();
-    res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     const active: () => Promise<boolean> = res.locals.computerActive;
+    if (computers && projectActions.includes(req.body.operation?.kind)) {
+      let accepted=false;
+      try {
+        await projectRun({pool,config,machines:computers,web,account:who(req)},req.body.operation,cancel,{
+          direct:false,live:active,turn:req.body.turn,
+          accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({pending:true}); }
+        });
+      } catch(error) { if(!accepted) throw error; }
+      return;
+    }
+    res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
     res.json(await runInWorkspace(pool, config, computers, who(req), req.body.operation, cancel,
       async () => await active() && await allowed(pool, config, who(req))));
   });
@@ -436,6 +456,40 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   // Account from the authenticated session only. Never allocate, wake or run
   // a machine just to show its state on a phone.
+  const projectPath="/api/cloud/computer/projects";
+  app.get(projectPath,computerLimit(120),async(req,res)=>{
+    if(!bearer(req)) throw missing(req);
+    res.json(await projectState(pool,who(req),(req as Signed).token,req.query.link));
+  });
+  app.get(projectPath+"/:id",computerLimit(120),async(req,res)=>{
+    if(!bearer(req)||!validId(String(req.params.id).toLowerCase())) throw missing(req);
+    const {rows:[result]}=await pool.query("SELECT output FROM project_runs WHERE account_id=$1 AND id=$2 AND created>now()-interval '24 hours'",[who(req),req.params.id]);
+    if(!result) throw missing(req);
+    res.json(result);
+  });
+  app.post(projectPath+"/control",computerLimit(90),async(req,res)=>{
+    if(!bearer(req)) throw missing(req);
+    if(req.body?.action!=="stop") await checkComputer(who(req));
+    await control(pool,who(req),req.body??{},(req as Signed).token);
+    res.json({ok:true});
+  });
+  app.post(projectPath,runLimit,async(req,res)=>{
+    const session=bearer(req), account=who(req);
+    if(!session) throw missing(req);
+    const machines=await checkComputer(account);
+    const {githubToken="",...operation}=req.body??{};
+    if(req.body) delete req.body.githubToken;
+    if(typeof githubToken!=="string" || (githubToken && !["checkout","publish"].includes(operation.kind))) throw missing(req);
+    // A closed phone doesn't revoke an accepted command. An explicit stop,
+    // a changed project, the emergency stop and a lost session do.
+    let accepted=false;
+    const running=projectRun({pool,config,machines,web,account},operation,new AbortController(),{
+      direct:true,token:githubToken,live:async()=>await identity.account(session)===account,
+      accepted:()=>{ accepted=true; if(!res.destroyed) res.status(202).json({ok:true}); }
+    });
+    try { await running; }
+    catch(error) { if(accepted) return; if(error instanceof WorkspaceError) throw error; throw new WorkspaceError(503,"unknown","Check project history"); }
+  });
   app.get("/api/cloud/computer/status", computerLimit(30), async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!config.ide || !computers) throw missing(req);
@@ -463,7 +517,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
   });
   /** Lukas' computer with everything on it. The account says whether there is one. */
-  app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req)); res.status(204).end(); });
+  app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req));
+    await pool.query("DELETE FROM computer_projects WHERE account_id=$1",[who(req)]);
+    await pool.query("DELETE FROM project_runs WHERE account_id=$1",[who(req)]);
+    await pool.query("DELETE FROM computer_delegations WHERE account_id=$1",[who(req)]);
+    res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({

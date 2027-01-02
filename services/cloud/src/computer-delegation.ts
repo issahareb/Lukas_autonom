@@ -22,8 +22,8 @@ export async function delegate(pool: pg.Pool, session: string, account: string, 
   if (!uuid(body.link) || Object.keys(body).some(k => !["link","turn","conversation"].includes(k))) reject();
   const ticket = randomToken();
   const inserted = await pool.query(
-    `INSERT INTO computer_delegations(turn_id,conversation_id,link_id,session_digest,account_id,proof,expires_at)
-     SELECT $1,$2,$3,s.digest,s.account_id,$6,now()+interval '90 seconds'
+    `INSERT INTO computer_delegations(turn_id,conversation_id,link_id,session_digest,account_id,proof,expires_at,selection)
+     SELECT $1,$2,$3,s.digest,s.account_id,$6,now()+interval '90 seconds',(SELECT selection FROM computer_projects WHERE account_id=$5 AND selection IS NOT NULL)
      FROM sessions s JOIN accounts a ON a.id=s.account_id
      WHERE s.digest=$4 AND s.account_id=$5 AND s.expires_at>now() AND a.stopped_at IS NULL
        AND a.guest_left IS NULL AND EXISTS (SELECT 1 FROM identities WHERE account_id=a.id)
@@ -40,28 +40,32 @@ export async function revoke(pool: pg.Pool, session: string, link: unknown) {
 
 const valid = `d.turn_id=$1 AND d.conversation_id=$2 AND d.proof=$3 AND d.expires_at>now()
    AND d.session_digest=s.digest AND s.expires_at>now() AND s.account_id=d.account_id
+   AND d.selection IS NOT DISTINCT FROM (SELECT selection FROM computer_projects WHERE account_id=d.account_id AND selection IS NOT NULL)
    AND a.id=d.account_id AND a.guest_left IS NULL AND a.stopped_at IS NULL`;
 
 export async function authorizeComputer(pool: pg.Pool, token: unknown, body: Record<string,unknown>):
-    Promise<{ account: string; lease?: string; target?: string; active?: () => Promise<boolean> }> {
+    Promise<{ account: string; lease?: string; target?: string; autonomous?:boolean; active?: () => Promise<boolean> }> {
   const { turn, conversation } = binding(body);
   if (!isToken(token) || Object.keys(body).some(k => !["turn","conversation","action"].includes(k)
-    && !(k === "operation" && body.action === "run"))) reject();
+    && !(k === "operation" && (body.action === "run" || body.action==="progress" && uuid(body.operation))))) reject();
   const values = [turn, conversation, digest(token)];
   const claim = body.action === "claim";
   const lease = claim ? randomToken() : undefined;
   if (claim || body.action === "close") {
-    const changed = await pool.query<{account_id:string;link_id:string}>(
+    const changed = await pool.query<{account_id:string;link_id:string;selection:string|null}>(
       `UPDATE computer_delegations d SET ${claim
         ? "claimed=true, proof=$4, expires_at=now()+interval '30 minutes'"
         : "expires_at=now()"}
-       FROM sessions s, accounts a WHERE ${valid} AND ${claim ? "NOT" : ""} d.claimed RETURNING d.account_id,d.link_id`,
+       FROM sessions s, accounts a WHERE ${valid} AND ${claim ? "NOT" : ""} d.claimed RETURNING d.account_id,d.link_id,d.selection`,
       lease ? [...values,digest(lease)] : values);
     if (!changed.rows[0]) reject();
     const { account_id: account, link_id: link } = changed.rows[0];
-    return { account, lease, target: digest(account + "/" + link).slice(0, 32) };
+    const autonomous=!!(claim && changed.rows[0].selection && (await pool.query(
+      "SELECT 1 FROM computer_projects p JOIN computer_delegations d ON d.account_id=p.account_id AND p.selection=d.selection AND p.autonomy_link=d.link_id JOIN sessions s ON s.digest=p.autonomy_session AND s.digest=d.session_digest WHERE d.turn_id=$1 AND d.account_id=$2 AND d.expires_at>now() AND s.expires_at>now()",
+      [turn,account])).rowCount);
+    return { account, lease, autonomous, target: digest(account + "/" + link + (changed.rows[0].selection??"")).slice(0, 32) };
   }
-  if (body.action !== "run" && body.action !== "status") reject();
+  if (body.action !== "run" && body.action !== "status" && !(body.action==="progress" && uuid(body.operation))) reject();
   const lookup = async () => (await pool.query<{account_id:string}>(
     `SELECT d.account_id FROM computer_delegations d,sessions s,accounts a WHERE ${valid} AND d.claimed`, values)).rows[0]?.account_id;
   const account = await lookup();

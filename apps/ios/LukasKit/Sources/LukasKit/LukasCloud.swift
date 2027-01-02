@@ -893,4 +893,60 @@ extension LukasCloud {
             throw error
         }
     }
+
+    public struct ProjectBoard: Decodable, Sendable {
+        public struct Project: Decodable, Sendable, Identifiable {
+            public struct Origin: Decodable, Sendable {
+                public let repo, base, commit: String
+            }
+            public let name: String
+            public let selection: UUID?
+            public let autonomous: Bool
+            public let origin: Origin?
+            public var id: String { name }
+        }
+        public struct Run: Decodable, Sendable, Identifiable {
+            public struct Approval: Decodable, Sendable { public let detail: String }
+            public let id: UUID
+            public let project, kind, phase: String
+            public let code: Int?
+            public let proposal: Approval?
+            public var running: Bool { ["waiting", "authorized", "active", "stopping"].contains(phase) }
+        }
+        public let projects: [Project]
+        public let runs: [Run]
+    }
+
+    private var projectsPath: String { "/cloud/computer/projects" }
+
+    public func projects(link: UUID?) async throws -> ProjectBoard {
+        try await line.get(projectsPath, query: link.map { ["link": $0.uuidString.lowercased()] } ?? [:])
+    }
+
+    public func projectOutput(_ id: UUID) async throws -> String {
+        struct Reply: Decodable { let output: String }
+        let reply: Reply = try await line.get(projectsPath + "/" + id.uuidString.lowercased())
+        return reply.output
+    }
+
+    public func projectControl(_ action: String, id: UUID? = nil, value: String = "") async throws {
+        guard address.isEncrypted else { throw LukasError.notLukas }
+        var body = ["action": action, "value": value]
+        if let id { body["id"] = id.uuidString.lowercased() }
+        _ = try await line.call("POST", projectsPath + "/control", body: body)
+    }
+
+    public func projectCommand(_ kind: String, id: UUID, project: String, name: String, source: String,
+                               sha: String, githubToken: String) async throws {
+        guard address.isEncrypted else { throw LukasError.notLukas }
+        var request = line.request("POST", projectsPath)
+        request.timeoutInterval = 1100
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "requestID": id.uuidString.lowercased(), "project": project, "kind": kind,
+            "name": name, "source": source, "sha": sha, "githubToken": githubToken
+        ])
+        let (head, data) = try await line.transport.load(request, limit: 32768)
+        try ServerLine.check(head, data)
+    }
 }

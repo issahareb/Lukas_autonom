@@ -91,3 +91,44 @@ test("quota denial is explicit, never a successful file write",async()=>{
   await assert.rejects(machine.run("a",{kind:"save",name:"file.txt",source:"sample"},signal),/quota/);
   assert.equal(sends,2);
 });
+
+test("only the selected project can receive offline commands and only with a server-issued scope",async()=>{
+  for(const autonomous of [true,false]) {
+    const computer=await connectComputer(ticket,turn,42,async(_,init)=>{
+      const message=JSON.parse(String(init?.body));
+      if(message.action==="claim") return Response.json({lease,target,project:"demo",autonomous});
+      if(message.action==="close") return new Response(null,{status:204});
+      assert.equal(message.operation.project,"demo");
+      assert.equal(message.operation.kind,"terminal");
+      return ok();
+    });
+    assert.equal(computer.offlineGrant("terminal"),autonomous);
+    for(const action of ["download","install","publish","checkout","interactive","python"])
+      assert.equal(computer.offlineGrant(action),false);
+    await assert.rejects(computer.run("bad",{kind:"terminal",source:"pwd",project:"other"},signal));
+    await assert.rejects(computer.run("bad",{kind:"publish"},signal));
+    await assert.rejects(computer.run("bad",{kind:"python",source:"print(1)"},signal));
+    assert.equal(JSON.parse(await computer.run("good",{kind:"terminal",source:"pwd"},signal)).status,"ok");
+    await computer.close();
+    assert.equal(computer.offlineGrant("terminal"),false);
+  }
+});
+
+test("accepted command is polled by receipt, never resubmitted",async()=>{
+  let id="",runs=0;
+  const computer=await connectComputer(ticket,turn,42,async(_,init)=>{
+    const message=JSON.parse(String(init?.body));
+    if(message.action==="claim") return Response.json({lease,target,project:"demo"});
+    if(message.action==="run") {
+      runs++;
+      id=message.operation.requestID;
+      return Response.json({pending:true},{status:202});
+    }
+    assert.equal(message.action,"progress");
+    assert.equal(message.operation,id);
+    return ok();
+  });
+  const result=await computer.run("step",{kind:"terminal",source:"ls"},signal);
+  assert.equal(JSON.parse(result).code,0);
+  assert.equal(runs,1);
+});
