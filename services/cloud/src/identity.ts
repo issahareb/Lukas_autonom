@@ -143,6 +143,9 @@ export class Identity {
   private async session(client: Db, account: string): Promise<string> {
     const token = randomToken();
     await client.query("INSERT INTO sessions(digest,account_id,expires_at) VALUES($1,$2,now()+make_interval(days=>$3))", [digest(token), account, DAYS]);
+    await client.query(`INSERT INTO operator_activity(account_id,day,kind,n,failures,last_at)
+      VALUES($1,(now() AT TIME ZONE 'UTC')::date,'sign_in',1,0,now())
+      ON CONFLICT(account_id,day,kind) DO UPDATE SET n=operator_activity.n+1,last_at=greatest(operator_activity.last_at,excluded.last_at)`,[account]);
     return token;
   }
 

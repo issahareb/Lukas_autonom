@@ -11,6 +11,7 @@
  * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
  * answer is finished anyway and lies ready.
  */
+import { recordActivity } from "./operator-insights";
 import { groundedPreview, ReplyPreview, replyPreviewInstruction } from "@workspace/lukas-core/model/reply-preview";
 import { bindVerified, capabilityReport, machineStatus } from "./skill-capabilities";
 import { COMPUTER_STATUS, SKILL_DEPENDENCIES } from "./tools";
@@ -210,6 +211,7 @@ export class Chats {
       return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
         .catch((error) => {
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
+          void recordActivity(this.pool,account,"message_failed",false).catch(()=>{});
           // Its error can repeat what the person wrote.
           if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
           // No prompt, provider body or document content in logs.
@@ -682,6 +684,7 @@ export class Chats {
       return saved?.id;
     });
     if (!stopped) {
+      if(answerId) void recordActivity(this.pool,account,"message_saved").catch(()=>{});
       send({ content });
       const nextMessage = groundedPreview(proposedReply, content);
       if (answerId && nextMessage)

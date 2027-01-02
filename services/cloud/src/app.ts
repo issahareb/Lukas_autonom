@@ -40,6 +40,7 @@ import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { PhoneRequests, application, decision, validId } from "./phone-requests";
+import { overview, detail, eventFor, recordActivity, resetQuota, saveComparison } from "./operator-insights";
 import { Invites } from "./invites";
 import { activeGrants, grantInput, grantPlan } from "./temporary-plans";
 import { News, newsPage } from "./news";
@@ -169,6 +170,46 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next();
   });
   const who = (req: Request) => (req as Signed).account;
+  app.post("/api/cloud/activity/open",limit(45,MINUTE,"foreground"),async(req,res)=>{
+    await recordActivity(pool,who(req),"open");
+    res.status(204).end();
+  });
+  app.post("/api/cloud/activity/comparison",limit(6,MINUTE,"comparison"),async(req,res)=>{
+    const { request,service,result }=req.body??{};
+    if(typeof request!=="string"||!validId(request)||!await saveComparison(pool,config,who(req),request,service,result))
+      throw missing(req);
+    res.status(204).end();
+  });
+  const stats="/api/cloud/operator";
+  const days=(req:Request)=>[1,7,30,90].includes(Number(req.query.days))?Number(req.query.days):30;
+  app.use(stats,limit(60,MINUTE,"operator"),async(req,res,next)=>{
+    res.set("Cache-Control","private, no-store");
+    next(await invites.isOwner(who(req))?undefined:missing(req));
+  });
+  app.get(stats,async(req,res)=>{
+    const after=String(req.query.after??"");
+    if(after&&!validId(after))throw missing(req);
+    res.json(await overview(pool,days(req),after||undefined));
+  });
+  app.get(stats+"/:id",async(req,res)=>{
+    const id=req.params.id;
+    if(!validId(id))throw missing(req);
+    const data=await detail(pool,config,id,days(req));
+    if(!data)throw missing(req);
+    res.json(data);
+  });
+  app.post(stats+"/:id/reset",limit(10,MINUTE,"quota-reset"),async(req,res)=>{
+    const id=String(req.params.id),version=req.body?.version;
+    if(!validId(id)||typeof version!=="string"||!/^\d{1,19}-\d{1,19}-\d{1,19}$/.test(version))throw missing(req);
+    if(!await resetQuota(pool,config,who(req),id,version))
+      throw new Declined(409,language(req)==="de"?"Kontingent geändert, reserviert oder Kostenrahmen erreicht.":"Quota changed, funds held or budget reached.");
+    res.status(204).end();
+  });
+  app.use((req,res,next)=>{
+    const event=eventFor(req.method,req.path);
+    if(event) res.once("finish",()=>{ void recordActivity(pool,who(req),event,res.statusCode<400).catch(()=>{}); });
+    next();
+  });
   // Signed computer requests share an account budget across devices, not a
   // household NAT address. The global IP guard still runs before authentication.
   const computerLimit = (count: number) => rateLimit({
@@ -427,6 +468,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      activity: await list("SELECT day,kind,n,failures,last_at FROM operator_activity WHERE account_id=$1 ORDER BY day,kind"),
+      comparisons: await list("SELECT at,plan,build,service,result,resets FROM operator_comparisons WHERE account_id=$1 ORDER BY at"),
+      quotaResets: await list("SELECT at,plan,build,remaining_before,remaining_after,searches_before,searches_after,period_end FROM operator_resets WHERE account_id=$1 ORDER BY at"),
       temporaryPlans: await list("SELECT plan,created_at,ends_at,revoked_at FROM temporary_plans WHERE account_id=$1 ORDER BY created_at"),
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),

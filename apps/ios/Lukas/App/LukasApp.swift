@@ -24,6 +24,10 @@ struct LukasApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                .task(id: phase == .active && !app.isLocked && !app.isSignedOut ? app.account?.id : nil) {
+                    guard phase == .active, !app.isLocked, !app.isSignedOut, app.account != nil, let cloud = app.cloud else { return }
+                    try? await cloud.appOpened()
+                }
                 .onChange(of: WidgetStatus.Counts.visible(in: app), initial: true) { _, counts in
                     WidgetStatus.publish(counts)
                 }

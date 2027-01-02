@@ -201,8 +201,10 @@ async function monthly(db: Db, account: string, { plan, until, purchase, share, 
   const { rows: [spent] } = await db.query<{ total: number; strong: number; searches: number; reserve: number; first: Date | null; background: number }>(
     `SELECT coalesce(sum(micros) FILTER (WHERE pot<>'reserve'),0)::float8 AS total, coalesce(sum(micros) FILTER (WHERE pot='strong'),0)::float8 AS strong,
        (count(*) FILTER (WHERE pot='search'))::int AS searches, coalesce(sum(micros) FILTER (WHERE pot='reserve'),0)::float8 AS reserve,
-       min(at) FILTER (WHERE pot='reserve') AS first, coalesce(sum(micros) FILTER (WHERE background),0)::float8 AS background FROM charges WHERE quota_id=ANY($1::bigint[])`,
-    [quota ? [quota.id, quota.before_id].filter(Boolean) : []]);
+       min(at) FILTER (WHERE pot='reserve') AS first, coalesce(sum(micros) FILTER (WHERE background),0)::float8 AS background FROM charges WHERE quota_id=ANY($1::bigint[])
+     AND id>greatest(coalesce((SELECT reset_through FROM quotas WHERE id=$2),0),
+       coalesce((SELECT reset_through FROM quotas WHERE id=charges.quota_id),0))`,
+    [quota ? [quota.id, quota.before_id].filter(Boolean) : [], quota?.id??null]);
   const now = (quota?.now ?? new Date()).getTime(), start = quota?.starts_at.getTime() ?? now, end = quota?.ends_at.getTime() ?? now + 365.25 / 12 * DAY * 1000;
   const total = Math.max(0, month.micros - spent.total), most = strongest(month), strong = Math.max(0, Math.min(total, most - spent.strong)), saving = total < SHORT;
 
