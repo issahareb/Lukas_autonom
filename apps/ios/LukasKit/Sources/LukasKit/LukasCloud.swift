@@ -806,7 +806,18 @@ extension LukasCloud {
     private struct UploadTicket: Decodable { let id: UUID; let partSize: Int }
     private func vaultPath(_ id: UUID) -> String { "/cloud/vault/" + id.uuidString.lowercased() }
 
-    public func vaultFiles() async throws -> [VaultFile] { try await line.get("/cloud/vault") }
+    public enum VaultSort: String, Sendable { case recent, name, size }
+    public enum VaultScope: String, Sendable { case all, active, archive }
+    public struct VaultPage: Decodable, Sendable {
+        public let files: [VaultFile]
+        public let next: String?
+    }
+
+    public func vaultPage(query: String, sort: VaultSort, scope: VaultScope, cursor: String? = nil) async throws -> VaultPage {
+        var body = ["query": query, "sort": sort.rawValue, "scope": scope.rawValue]
+        if let cursor { body["cursor"] = cursor }
+        return try ServerLine.decoded(VaultPage.self, await line.call("POST", "/cloud/vault/list", body: body))
+    }
 
     public func removeVaultFile(_ id: UUID) async throws {
         _ = try await line.call("DELETE", vaultPath(id))
@@ -850,7 +861,7 @@ extension LukasCloud {
 
     public func retrieveFile(_ file: VaultFile, progress: @Sendable (Double) async -> Void) async throws -> URL {
         guard !["", ".", ".."].contains(file.name), !file.name.contains("/"), !file.name.contains("\\"),
-              file.bytes > 0, file.bytes <= 2_147_483_648 else { throw URLError(.badServerResponse) }
+              file.bytes > 0, file.bytes <= Int.max - 4 * 1024 * 1024 else { throw URLError(.badServerResponse) }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let url = folder.appendingPathComponent(file.name)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

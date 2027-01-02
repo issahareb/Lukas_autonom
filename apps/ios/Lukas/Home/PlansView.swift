@@ -119,7 +119,7 @@ struct PlansView: View {
                 if let searches = plan.searches, searches > 0 { point(t("\(searches) web searches a month", "\(searches) Websuchen im Monat")) }
                 point(t("Premium models for code, analysis and long tasks", "Premium-Modelle für Code, Analysen und lange Aufgaben"))
                 point(t("\(size(plan.storage)) for your files, up to \(size(plan.messageFiles)) per message", "\(size(plan.storage)) für deine Dateien, bis \(size(plan.messageFiles)) je Nachricht"))
-                if let maximum = plan.maxFile { point(t("Up to " + size(maximum) + " per stored file", "Bis " + size(maximum) + " pro gespeicherter Datei")) }
+                if let maximum = plan.maxFile, maximum < plan.storage { point(t("Up to " + size(maximum) + " per stored file", "Bis " + size(maximum) + " pro gespeicherter Datei")) }
                 if let jobs = plan.jobs, jobs > 0 { point(t("Works on his own: up to \(jobs) jobs at fixed times", "Arbeitet selbstständig: bis zu \(jobs) Aufträge zu festen Zeiten")) }
                 if plan.computer == true { point(t("A computer of his own: writes programs, tests ideas, creates Excel, Word and PDF files", "Eigener Computer: schreibt Programme, testet Ideen, erstellt Excel, Word und PDF")) }
                 point(t("\(plan.atOnce) answers at the same time", "\(plan.atOnce) Antworten gleichzeitig"))

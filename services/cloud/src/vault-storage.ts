@@ -8,10 +8,12 @@ import type { Db } from "./db";
 
 const MiB = 1024 ** 2;
 export const PART = 4 * MiB;
+// maxFile is still the client capability flag. Personal files share one byte budget.
+const storage = (total: number) => ({ total, maxFile: total });
 export const allowances = {
-  free: { total: 500 * MiB, maxFile: 20 * MiB },
-  pro: { total: 25 * 1024 * MiB, maxFile: 500 * MiB },
-  max: { total: 100 * 1024 * MiB, maxFile: 2048 * MiB },
+  free: storage(500 * MiB),
+  pro: storage(25 * 1024 * MiB),
+  max: storage(100 * 1024 * MiB),
 };
 export const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const compress = promisify(gzip), decompress = promisify(gunzip);
@@ -100,6 +102,10 @@ CREATE TABLE IF NOT EXISTS vault_files (
   touched timestamptz NOT NULL DEFAULT now(), archived boolean NOT NULL DEFAULT false,
   UNIQUE (account_id,id));
 CREATE INDEX IF NOT EXISTS vault_owner ON vault_files(account_id,touched);
+CREATE INDEX IF NOT EXISTS vault_pending ON vault_files(account_id) WHERE NOT ready;
+CREATE INDEX IF NOT EXISTS vault_recent ON vault_files(account_id,touched,id) WHERE ready;
+CREATE INDEX IF NOT EXISTS vault_by_name ON vault_files(account_id,lower(name),id) WHERE ready;
+CREATE INDEX IF NOT EXISTS vault_by_size ON vault_files(account_id,bytes,id) WHERE ready;
 CREATE TABLE IF NOT EXISTS vault_parts (
   account_id uuid NOT NULL, file_id uuid NOT NULL, slot integer NOT NULL,
   object_id uuid NOT NULL, hash text NOT NULL, compressed boolean NOT NULL,

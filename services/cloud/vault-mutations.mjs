@@ -13,9 +13,9 @@ async function exercise(code) {
     platform: "node", format: "esm", bundle: true, write: false });
   const api = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
   const unit = 1024 ** 2;
-  for (const [plan,total,file] of [["free",500,20],["pro",25600,500],["max",102400,2048]]) {
+  for (const [plan,total] of [["free",500],["pro",25600],["max",102400]]) {
     assert.equal(api.allowances[plan].total, total*unit);
-    assert.equal(api.allowances[plan].maxFile, file*unit);
+    assert.equal(api.allowances[plan].maxFile, total*unit);
   }
   assert.equal(api.PART, 4*unit);
   const bytes = Buffer.alloc(65536, 7), hash = api.digest(bytes);
@@ -26,8 +26,8 @@ async function exercise(code) {
 }
 await exercise(source);
 for (const [from,to] of [
-  ["total: 500 * MiB","total: 50 * MiB"], ["25 * 1024 * MiB","25 * MiB"],
-  ["100 * 1024 * MiB","10 * 1024 * MiB"], ["2048 * MiB","2047 * MiB"],
+  ["500 * MiB","50 * MiB"], ["25 * 1024 * MiB","25 * MiB"],
+  ["100 * 1024 * MiB","10 * 1024 * MiB"], ["maxFile: total","maxFile: total - 1"],
   ["PART = 4","PART = 8"], ["digest(raw) !== hash","false"], ["packed.length < data.length","false"],
 ]) {
   assert.ok(source.includes(from));

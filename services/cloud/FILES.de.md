@@ -2,13 +2,19 @@
 
 Unter Konto → Dateien verwalten legt die iPhone-App Kopien ausgewählter Dokumente ab. Die Dateien-App vermittelt den Zugriff auf eingerichtete Anbieter wie iCloud Drive, OneDrive und Google Drive. Ein späterer Wechsel des Originals ändert die Kopie nicht. Ein Download stellt die Kopie über das Teilen-Menü bereit. Das Kontoexport-JSON enthält ein Verzeichnis, keine Binärdaten. Es gibt keine automatische Modellfreigabe.
 
-| Tarif | Gesamt | Je importierter Datei | Davon maximal für Chat-Anhänge | Je Chatnachricht |
-| --- | ---: | ---: | ---: | ---: |
-| Free | 500 MiB | 20 MiB | 50 MiB | 4 MiB |
-| Pro | 25 GiB | 500 MiB | 1 GiB | 20 MiB |
-| Max | 100 GiB | 2 GiB | 5 GiB | 20 MiB |
+| Tarif | Gesamt | Davon maximal für Chat-Anhänge | Je Chatnachricht |
+| --- | ---: | ---: | ---: |
+| Free | 500 MiB | 50 MiB | 4 MiB |
+| Pro | 25 GiB | 1 GiB | 20 MiB |
+| Max | 100 GiB | 5 GiB | 20 MiB |
 
-Die Gesamtsumme umfasst gespeicherte Dateien, offene Reservierungen, Chat-Anhänge und deren PDF-Layout. Chattext und Gedächtnis bleiben unabhängig. Die Grenze für Chat-Anhänge schützt die bisherige PostgreSQL-Speicherung. Vorhandene Dateien bleiben am bisherigen Ort. Nach einem Tarifwechsel bleiben Lesen und Löschen möglich. Die Dateiverwaltung akzeptiert bis zu 10.000 Einträge je Konto, höchstens acht offene Importe und keine leeren Dateien.
+Für persönliche Dateien gibt es keine feste Anzahl und keine zusätzliche Größenobergrenze je Datei. Eine einzelne Datei darf den gesamten noch freien Speicher belegen. Die Gesamtsumme umfasst gespeicherte Dateien, offene Reservierungen, Chat-Anhänge und deren PDF-Layout. Chattext und Gedächtnis bleiben unabhängig. Die Grenze für Chat-Anhänge schützt die bisherige PostgreSQL-Speicherung. Vorhandene Dateien bleiben am bisherigen Ort. Nach einem Tarifwechsel bleiben Lesen und Löschen möglich. Leere Dateien sind ausgeschlossen. Je Konto dürfen acht Importe gleichzeitig offen sein. Beim neunten meldet der Server HTTP 429. Die Server prüfen den verfügbaren Speicher unter Kontosperre bei der Reservierung und beim Abschluss.
+
+### Dateiliste auf dem iPhone
+
+Die App lädt jeweils eine Seite mit bis zu 100 fertigen Einträgen über `POST /api/cloud/vault/list`. Im JSON-Body stehen optional `query` (wörtlicher Teil des Dateinamens ohne Unterscheidung der Groß- und Kleinschreibung), `scope` (all, active, archive), `sort` (recent, name, size), `limit` (1 bis 100) und `cursor`. Die Antwort enthält `files` und `next`. Bei `next: null` ist die letzte Seite erreicht. Die Suche umfasst auch noch nicht geladene Seiten des angemeldeten Kontos. Sortiert wird nach letzter Nutzung absteigend, Name aufsteigend oder Größe absteigend. Die ID entscheidet bei Gleichstand. Beim Wechsel von Konto, Suche, Filter oder Sortierung neu beginnen. Änderungen während des Blätterns erscheinen spätestens nach Aktualisieren der Liste.
+
+Ältere Apps erhalten über GET weiterhin das JSON-Array, das der Server in Seiten ausliefert. Diese Apps halten die gesamte Liste lokal und können eigene Downloadgrenzen haben. Vor dem neuen iPhone-Client Cloud und Datenbankschema aktualisieren. Bei separaten Übertragungsservern müssen auch beide Server und die Eingangsroute fünfstellige Blocknummern akzeptieren. Beim Max-Tarif hat eine 100-GiB-Datei 25.600 Blöcke mit Nummern von 0 bis 25.599. Große Transfers benötigen Zeit und lokal freien Platz. Gültige Tarifgrenzen für Chat-Anhänge bleiben separat.
 
 ## Serverseitige Vorbereitung
 
@@ -26,7 +32,7 @@ Ohne vollständige Bucket-Konfiguration bleiben die bisherigen Tarife aktiv. Bei
 
 Der Server reserviert die unkomprimierte Dateigröße unter Kontosperre. Er verarbeitet 4-MiB-Blöcke und prüft beim Lesen jeweils SHA-256. Identische Blöcke innerhalb eines Kontos teilen Speicher. Logisch zählt jede Kopie. Nur kleinere gzip-Ergebnisse werden gespeichert. Die Archivansicht greift nach 90 Tagen ohne Zugriff. Lesen holt Dateien zurück. Ein Wechsel der physischen Speicherklasse hängt vom Anbieter ab.
 
-Abgebrochene Importe verfallen nach 24 Stunden Inaktivität. Ein Löschauftrag bleibt bis zur erfolgreichen Bereinigung erhalten. Betreiber sollten die Warteschlange vault_garbage, Fehlerraten sowie Speicher-, Anfrage- und Transferkosten überwachen. Die Wartung läuft minütlich. Vor einer Freigabe mit einem getrennten Test-Bucket Abbrüche, Neustart, Download, Löschung und einen über 2 GiB liegenden Grenzfall prüfen. Die vorbereiteten synthetischen Fälle liegen in cloud.test.mjs und vault-mutations.mjs.
+Abgebrochene Importe verfallen nach 24 Stunden Inaktivität. Ein Löschauftrag bleibt bis zur erfolgreichen Bereinigung erhalten. Betreiber sollten die Warteschlange vault_garbage, Fehlerraten sowie Speicher-, Anfrage- und Transferkosten überwachen. Die Wartung läuft minütlich. Vor einer Freigabe mit einem getrennten Test-Bucket Abbrüche, Neustart, Download, Löschung sowie mehr als 10.000 Einträge, alle Sortierungen, Übertragungen über Block 9.999 hinaus und eine Datei an der jeweiligen Tarifgrenze prüfen. Die vorbereiteten synthetischen Fälle liegen in cloud.test.mjs und vault-mutations.mjs.
 
 ## Optionales EU-Profil für den gemeinsamen Kostenpool
 
@@ -46,7 +52,7 @@ LUKAS_FILES_BACKUP_ROUTE=railway
 LUKAS_FILES_ARCHIVE=off
 ```
 
-BUCKET durch den privaten Namen ersetzen. Alternativ ist eu-south-mil für den Hauptspeicher vorbereitet. LUKAS_FILES_KEY und LUKAS_FILES_SECRET ausschließlich über den jeweiligen Secret Store bereitstellen. Zusätzlich gelten der bestehende Poolmodus shadow, auto oder enforce und der konservative Kurs LUKAS_POOL_USD_PER_EUR. Die Limits für alle Konten und Chat-Anhänge bleiben unverändert.
+BUCKET durch den privaten Namen ersetzen. Alternativ ist eu-south-mil für den Hauptspeicher vorbereitet. LUKAS_FILES_KEY und LUKAS_FILES_SECRET ausschließlich über den jeweiligen Secret Store bereitstellen. Zusätzlich gelten der bestehende Poolmodus shadow, auto oder enforce und der konservative Kurs LUKAS_POOL_USD_PER_EUR. Das EU-Profil ändert weder die Speichervolumina noch die Chat-Grenzen.
 
 ### Unabhängige Sicherung
 

@@ -719,7 +719,17 @@ private struct PersonalFiles: View {
     @Environment(AppState.self) private var app
     let cloud: LukasCloud
     let maximum: Int
-    @State private var files: [LukasCloud.VaultFile] = []
+    private struct Filter: Equatable {
+        var query = ""
+        var sort: LukasCloud.VaultSort = .recent
+        var scope: LukasCloud.VaultScope = .all
+    }
+    @State private var filter = Filter()
+    @State private var page: LukasCloud.VaultPage?
+    @State private var history: [String] = []
+    @State private var requestID = UUID()
+    @State private var loading = false
+    @State private var listError: String?
     @State private var picking = false
     @State private var removing: LukasCloud.VaultFile?
     @State private var transfer: Task<Void, Never>?
@@ -743,16 +753,47 @@ private struct PersonalFiles: View {
                     }
                 }
             } footer: {
-                Text(t("Up to \(size(maximum)) per file. Choose a provider in Files. Imports stay separate from chat.",
-                       "Bis \(size(maximum)) pro Datei. Wähle den Anbieter in der Dateien-App. Importe bleiben vom Chat getrennt."))
+                if let storage = app.account?.storage {
+                    let available = max(0, storage.total - storage.used)
+                    Text(t("\(size(available)) available. Imports stay separate from chat.",
+                           "\(size(available)) frei. Importe bleiben vom Chat getrennt."))
+                }
             }
-            group(false)
-            group(true)
+            Section {
+                Picker(t("Show", "Anzeigen"), selection: $filter.scope) {
+                    Text(t("All", "Alle")).tag(LukasCloud.VaultScope.all)
+                    Text(t("Files", "Dateien")).tag(LukasCloud.VaultScope.active)
+                    Text(t("Archive", "Archiv")).tag(LukasCloud.VaultScope.archive)
+                }.pickerStyle(.segmented)
+                Picker(t("Sort by", "Sortieren nach"), selection: $filter.sort) {
+                    Text(t("Recently used", "Zuletzt verwendet")).tag(LukasCloud.VaultSort.recent)
+                    Text(t("Name (A–Z)", "Name (A–Z)")).tag(LukasCloud.VaultSort.name)
+                    Text(t("Largest first", "Größte zuerst")).tag(LukasCloud.VaultSort.size)
+                }
+            }
+            if loading { ProgressView() }
+            if let listError {
+                Section {
+                    Text(listError).foregroundStyle(.secondary)
+                    Button(t("Retry", "Erneut versuchen")) { Task { await reload() } }
+                }
+            }
+            if let page {
+                navigation(page)
+                Section {
+                    if page.files.isEmpty {
+                        Text(t("No files found", "Keine Dateien gefunden")).foregroundStyle(.secondary)
+                    }
+                    ForEach(page.files) { file in fileRow(file) }
+                }.disabled(transfer != nil || loading)
+                if page.files.count > 8 { navigation(page) }
+            }
         }
         .navigationTitle(t("My files", "Meine Dateien"))
-        .task { await reload() }
+        .searchable(text: $filter.query, prompt: t("Search filenames", "Dateinamen suchen"))
+        .task(id: filter) { await reload(debounce: !filter.query.isEmpty) }
         .refreshable { await reload() }
-        .onDisappear { transfer?.cancel(); discard() }
+        .onDisappear { requestID = UUID(); transfer?.cancel(); discard() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
             do {
                 let url = try result.get()
@@ -771,30 +812,43 @@ private struct PersonalFiles: View {
         } message: { file in Text(file.name) }
     }
 
-    @ViewBuilder private func group(_ archived: Bool) -> some View {
-        let items = files.filter { $0.archived == archived }
-        if !items.isEmpty {
-            Section(archived ? t("Archive", "Archiv") : t("Files", "Dateien")) {
-                ForEach(items) { file in
-                    Button {
-                        perform {
-                            let url = try await cloud.retrieveFile(file) { value in await update(value) }
-                            if Task.isCancelled { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-                            else { download = url }
-                        }
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.down.circle")
-                            Text(file.name).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Text(size(file.bytes)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .swipeActions {
-                        Button(role: .destructive) { removing = file } label: { Label(t("Delete", "Löschen"), systemImage: "trash") }
-                    }
-                }
-            }.disabled(transfer != nil)
+    @ViewBuilder private func navigation(_ page: LukasCloud.VaultPage) -> some View {
+        if !history.isEmpty || page.next != nil {
+            HStack {
+                Button(t("Back", "Zurück")) {
+                    let previous = Array(history.dropLast())
+                    Task { await reload(cursors: previous) }
+                }.disabled(history.isEmpty)
+                Spacer()
+                Text(t("Page \(history.count + 1)", "Seite \(history.count + 1)")).font(.caption)
+                Spacer()
+                Button(t("Next", "Weiter")) {
+                    guard let next = page.next else { return }
+                    let following = history + [next]
+                    Task { await reload(cursors: following) }
+                }.disabled(page.next == nil)
+            }.buttonStyle(.borderless).disabled(loading || transfer != nil)
+        }
+    }
+
+    private func fileRow(_ file: LukasCloud.VaultFile) -> some View {
+        Button {
+            perform {
+                let url = try await cloud.retrieveFile(file) { value in await update(value) }
+                if Task.isCancelled { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                else { download = url }
+            }
+        } label: {
+            HStack {
+                Image(systemName: file.archived ? "archivebox" : "arrow.down.circle")
+                    .accessibilityLabel(file.archived ? t("Archive", "Archiv") : t("Download", "Herunterladen"))
+                Text(file.name).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Text(size(file.bytes)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .swipeActions {
+            Button(role: .destructive) { removing = file } label: { Label(t("Delete", "Löschen"), systemImage: "trash") }
         }
     }
 
@@ -804,9 +858,29 @@ private struct PersonalFiles: View {
         if let download { try? FileManager.default.removeItem(at: download.deletingLastPathComponent()) }
         download = nil
     }
-    private func reload() async {
-        do { files = try await cloud.vaultFiles() }
-        catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    // Keep only one page of metadata. A late response cannot replace a newer
+    // search or populate the next account after a sign-out.
+    private func reload(cursors: [String] = [], debounce: Bool = false) async {
+        let id = UUID(), selection = filter
+        requestID = id
+        loading = true
+        listError = nil
+        if cursors.isEmpty { page = nil; history = [] }
+        defer { if requestID == id { loading = false } }
+        do {
+            if debounce { try await Task.sleep(for: .milliseconds(300)) }
+            try Task.checkCancellation()
+            guard requestID == id, app.cloud === cloud else { return }
+            let result = try await cloud.vaultPage(query: selection.query, sort: selection.sort,
+                                                   scope: selection.scope, cursor: cursors.last)
+            guard !Task.isCancelled, requestID == id, filter == selection, app.cloud === cloud else { return }
+            page = result
+            history = cursors
+        } catch {
+            if !Task.isCancelled, requestID == id, filter == selection, app.cloud === cloud {
+                listError = error.localizedDescription
+            }
+        }
     }
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard transfer == nil else { return }

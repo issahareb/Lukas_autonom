@@ -39,7 +39,7 @@ if (role==="backup") {
   const users=new WeakMap<express.Request,string>();
   app.use(async(req,res,next)=>{
     if (!["GET","PUT"].includes(req.method) ||
-        !/^\/api\/cloud\/vault\/[a-f0-9-]{36}\/\d{1,4}$/i.test(req.path)) {
+        !/^\/api\/cloud\/vault\/[a-f0-9-]{36}\/\d{1,5}$/i.test(req.path)) {
       res.sendStatus(404);return;
     }
     const token=/^Bearer (\S{1,100})$/.exec(req.headers.authorization??"")?.[1];

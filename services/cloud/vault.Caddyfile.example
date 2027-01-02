@@ -3,7 +3,7 @@
 {$PUBLIC_HOST} {
   @block {
     method GET PUT
-    path_regexp ^/api/cloud/vault/[A-Fa-f0-9-]{36}/[0-9]{1,4}$
+    path_regexp ^/api/cloud/vault/[A-Fa-f0-9-]{36}/[0-9]{1,5}$
     header Authorization Bearer*
   }
   handle @block {
