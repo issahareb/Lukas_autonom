@@ -94,6 +94,9 @@ struct Composer: View {
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
+        .onChange(of: isWriting) { _, writing in
+            if !writing && hasFocus { hasFocus = false }
+        }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .onChange(of: addMenu) { _, choice in perform(choice) }
         .onChange(of: addUnavailable || app.showsChats || app.showsTools || app.tab != .chat) { _, hide in
