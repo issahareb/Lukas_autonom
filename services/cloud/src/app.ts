@@ -487,7 +487,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       temporaryPlans: await list("SELECT plan,created_at,ends_at,revoked_at FROM temporary_plans WHERE account_id=$1 ORDER BY created_at"),
       phoneRequest: await lines.current(who(req)),
       workspace: await exportWorkspace(pool, who(req)),
-      account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),
+      account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at, ab_excluded FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at, context_space, goal_refs FROM facts WHERE account_id=$1 ORDER BY id"),
       actions: await list(`SELECT a.id,a.conversation_id,a.tool,a.state,a.observation,a.created_at,a.changed_at
         FROM chat_actions a JOIN conversations c ON c.id=a.conversation_id
         WHERE a.account_id=$1 AND c.account_id=$1 AND c.lock_hash IS NULL ORDER BY a.id`),

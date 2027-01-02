@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { productSchema } from "./product-trials";
+import { productSchema, sealProductRuns } from "./product-trials";
 import { journeySchema } from "./journey";
 import { phoneSchema } from "./phone-requests";
 import { vaultSchema } from "./vault-storage";
@@ -325,6 +325,7 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
+  await sealProductRuns(db);
   await db.query("DELETE FROM product_trials WHERE entered<now()-interval '90 days'");
   await db.query("DELETE FROM journey_sessions WHERE started<now()-interval '30 days'");
   await db.query("DELETE FROM journey_turns WHERE at<now()-interval '90 days'");

@@ -1076,6 +1076,32 @@ extension LukasCloud {
             public let requests, saved, failed, stopped, positive, rated, previews, followed: Int
             public let booked, estimated, held: Double?
         }
+        public struct Budget: Decodable, Sendable {
+            public let targetEUR, ordinaryEUR, bufferEUR: Double
+            public let state: String
+        }
+        public struct Comparison: Decodable, Sendable {
+            public struct Interval: Decodable, Sendable {
+                public let delta, lower, upper: Double
+            }
+            public struct Rates: Decodable, Sendable {
+                public let d1, d7, errors, ratings: Double?
+            }
+            public struct Cost: Decodable, Sendable {
+                public let perAccountUSD, totalUSD: Double
+                public let exceeded, pending: Bool
+            }
+            public let trial, state: String
+            public let perArm: Int
+            public let minimum, goal, capUSD, totalCapUSD: Double
+            public let interval: Interval?
+            public let changes: Rates?
+            public let limits: Rates
+            public let warnings: [String]
+            public let cost: Cost?
+        }
+        public let budget: Budget?
+        public let comparisons: [Comparison]?
         public let active: String
         public let groups: [Group]
     }

@@ -16,7 +16,8 @@ enum ProductTest: String {
 
 extension AppState {
     func productArm(_ test: ProductTest) -> String? {
-        guard !isSignedOut, !isLocked, cloud != nil, let study = account?.productStudy,
+        guard !isSignedOut, !isLocked, cloud != nil, account?.invited != true,
+              account?.temporaryPlan != true, let study = account?.productStudy,
               study.name == test.rawValue, study.ticket != nil, let expiry = study.expiry, expiry > Date()
         else { return nil }
         return study.arm
@@ -45,15 +46,16 @@ struct StudyChoice: View {
     @State private var expanded = false
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            if let study = app.account?.productStudy, let test = ProductTest(rawValue:study.name) {
+            if app.account?.invited != true, app.account?.temporaryPlan != true,
+               let study = app.account?.productStudy, let test = ProductTest(rawValue:study.name) {
                 if study.eligible && test == .setup && !setup {
                     Text(t("Participation is available at the start of setup.","Die Teilnahme ist zu Beginn der Einrichtung möglich."))
                 } else if study.eligible {
                     DisclosureGroup(t("Optional product comparison", "Freiwilliger App-Vergleich"),isExpanded:$expanded) {
                         VStack(alignment:.leading,spacing:10) {
                             Text(test.name).font(.headline)
-                            Text(t("For 30 days your account gets one of two versions. We compare actions, use, ratings, returns and costs by group. The assignment, build number, test account status, links to requests with suggestions and first occurrence of selected actions are kept for up to 90 days. No chat text or replay. You can withdraw in Settings without affecting your plan.",
-                                   "Dein Konto erhält für 30 Tage eine von zwei Varianten. Wir vergleichen Aktionen, Nutzung, Bewertungen, Rückkehr und Kosten je Gruppe. Zuteilung, Build, Testkontostatus, Verweise auf Anfragen mit Vorschlag und das erste Auftreten ausgewählter Aktionen bleiben bis zu 90 Tage gespeichert. Ohne Chattexte oder Replay. Widerruf in den Einstellungen ohne Auswirkung auf deinen Tarif."))
+                            Text(t("For up to 30 days your account gets one of two versions. We compare actions, use, ratings, returns and costs by group. The assignment, build number, test account status, links to requests with suggestions and first occurrence of selected actions are kept for up to 90 days. No chat text or replay. You can withdraw in Settings without affecting your plan.",
+                                   "Dein Konto erhält für bis zu 30 Tage eine von zwei Varianten. Wir vergleichen Aktionen, Nutzung, Bewertungen, Rückkehr und Kosten je Gruppe. Zuteilung, Build, Testkontostatus, Verweise auf Anfragen mit Vorschlag und das erste Auftreten ausgewählter Aktionen bleiben bis zu 90 Tage gespeichert. Ohne Chattexte oder Replay. Widerruf in den Einstellungen ohne Auswirkung auf deinen Tarif."))
                                 .font(.footnote).foregroundStyle(.secondary)
                             Button(t("Agree and join", "Zustimmen und teilnehmen")) { change(test) }
                                 .buttonStyle(.bordered).disabled(busy)

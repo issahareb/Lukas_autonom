@@ -613,13 +613,25 @@ private struct ProductPanel: View {
     var body: some View {
         Section {
             LabeledContent(t("Active","Aktiv"),value:ProductTest(rawValue:results.active)?.name ?? t("Off","Aus"))
+            if let budget = results.budget {
+                LabeledContent(t("Paid pool · monthly average","Bezahlter Pool · Monatsmittel"),
+                               value:money(budget.targetEUR))
+                LabeledContent(t("Usable / buffer","Nutzbar / Puffer"),
+                               value:money(budget.ordinaryEUR) + " / " + money(budget.bufferEUR))
+                LabeledContent(t("Pool status","Poolstatus"),value:poolLabel(budget.state))
+            }
+            ForEach(results.comparisons ?? [], id:\.trial) { item in
+                if let test = ProductTest(rawValue:item.trial) {
+                    comparison(item, test)
+                }
+            }
             if results.groups.isEmpty {
                 Text(t("No participants in the past 90 days.","Keine Teilnahmen in den letzten 90 Tagen."))
                     .foregroundStyle(.secondary)
             }
             ForEach(results.groups.indices,id:\.self) { i in
                 let g = results.groups[i]
-                if let test = ProductTest(rawValue:g.trial) {
+                if !g.tester, let test = ProductTest(rawValue:g.trial) {
                     DisclosureGroup {
                         LabeledContent(t("Assigned","Zugeteilt"),value:String(g.assigned))
                         LabeledContent(t("24 h complete","24 h vollständig"),value:String(g.mature))
@@ -628,7 +640,7 @@ private struct ProductPanel: View {
                         quality(g)
                     } label: {
                         VStack(alignment:.leading,spacing:4) {
-                            Text(test.name + " · " + g.arm + (g.tester ? t(" · Test access"," · Testzugang") : ""))
+                            Text(test.name + " · " + g.arm)
                                 .font(.headline)
                             Text(variant(test,g.arm)).font(.caption).foregroundStyle(.secondary)
                             switch test {
@@ -646,8 +658,83 @@ private struct ProductPanel: View {
         } header: {
             Text(t("App A/B tests · 90 days","A/B-Tests der App · 90 Tage"))
         } footer: {
-            Text(t("First 24 hours after joining. Day 1 and day 7 each require a complete follow-up day. Test access is classified at enrollment. Small groups and repeated requests can distort the comparison. No automatic winner.",
-                   "Erste 24 Stunden ab Teilnahme. Für Tag 1 und Tag 7 zählt jeweils ein vollständiger Folgetag. Testzugänge werden bei Eintritt getrennt. Kleine Gruppen und viele Anfragen einzelner Konten können das Bild verzerren. Keine automatische Gewinnerwahl."))
+            Text(t("First 24 hours after joining. Day 1 and day 7 each require a complete follow-up day. Invites and test accounts are excluded. Review resets and safety manually. Stop for privacy or critical incidents or any unintended send. No automatic rollout.",
+                   "Erste 24 Stunden ab Teilnahme. Für Tag 1 und Tag 7 zählt jeweils ein vollständiger Folgetag. Einladungen und Testzugänge sind ausgeschlossen. Resets und Sicherheit manuell prüfen. Bei Datenschutzvorfall, kritischem Fehler oder unbeabsichtigtem Versand sofort stoppen. Keine automatische Übernahme."))
+        }
+    }
+
+    private func poolLabel(_ state:String) -> String {
+        switch state {
+        case "ok": t("Within budget","Im Rahmen")
+        case "blocked": t("Budget or risk warning","Budget- oder Risikowarnung")
+        default: t("Unconfirmed","Nicht bestätigt")
+        }
+    }
+
+    private func status(_ state:String) -> String {
+        switch state {
+        case "locked": t("Previous study pending","Vorgänger offen")
+        case "planned": t("Planned","Geplant")
+        case "waiting": t("Waiting for sample and D7","Stichprobe oder D7 offen")
+        case "incomplete": t("Incomplete","Unvollständig")
+        case "cost": t("Budget warning","Budgetwarnung")
+        case "worse": t("Worse outcome","Verschlechterung")
+        case "review": t("Review data and risks","Daten und Risiken prüfen")
+        case "candidate": t("Ready for manual review","Zur Entscheidung vorlegen")
+        default: t("No clear benefit","Kein klarer Vorteil")
+        }
+    }
+
+    private func points(_ value:Double?) -> String {
+        guard let value else { return "–" }
+        return value.formatted(.number.precision(.fractionLength(1)).sign(strategy:.always())) + t(" pp"," Pp.")
+    }
+
+    private typealias Comparison = LukasCloud.ProductGroups.Comparison
+    private func comparison(_ item:Comparison, _ test:ProductTest) -> some View {
+        let arms = results.groups.filter { !$0.tester && $0.trial == item.trial }
+        let mature = arms.reduce(0) { $0 + $1.n7 }
+        return DisclosureGroup {
+            LabeledContent(t("D7 complete","D7 vollständig"),value:"\(mature) / \(item.perArm * 2)")
+            LabeledContent(t("Minimum / goal · B − A","Minimum / Ziel · B − A"),
+                           value:points(item.minimum) + " / " + points(item.goal))
+            if let i = item.interval {
+                LabeledContent(t("Effect","Effekt"),value:points(i.delta))
+                LabeledContent(t("95% interval","95-%-Intervall"),value:points(i.lower) + " … " + points(i.upper))
+            }
+            costs(item)
+            safeguards(item)
+        } label: {
+            VStack(alignment:.leading,spacing:4) {
+                Text(test.name + " · \(item.perArm) + \(item.perArm)").font(.headline)
+                Text(status(item.state)).font(.subheadline)
+            }
+        }
+    }
+
+    @ViewBuilder private func costs(_ item:Comparison) -> some View {
+        Text(t("Additional paid usage · first 24 h · B − A","Bezahlte Mehrnutzung · erste 24 h · B − A")).font(.caption)
+        LabeledContent(t("Per account / cap","Je Konto / Grenze"),
+                       value:money(item.cost?.perAccountUSD,"USD") + " / " + money(item.capUSD,"USD"))
+        LabeledContent(t("B total / cap","B gesamt / Grenze"),
+                       value:money(item.cost?.totalUSD,"USD") + " / " + money(item.totalCapUSD,"USD"))
+        if item.cost?.exceeded == true { Text(t("Cost limit exceeded","Kostengrenze überschritten")).foregroundStyle(.orange) }
+        if item.cost?.pending == true { Text(t("Includes estimates or holds","Enthält Schätzungen oder Reservierungen")).font(.caption) }
+    }
+
+    @ViewBuilder private func safeguards(_ item:Comparison) -> some View {
+        Text(t("B − A / warning threshold","B − A / Warnschwelle")).font(.caption)
+        guardRow("D1","d1",item.changes?.d1,item.limits.d1,item)
+        guardRow("D7","d7",item.changes?.d7,item.limits.d7,item)
+        guardRow(t("Errors / limits","Fehler / Limits"),"errors",item.changes?.errors,item.limits.errors,item)
+        guardRow(t("Helpful","Hilfreich"),"ratings",item.changes?.ratings,item.limits.ratings,item)
+    }
+
+    private func guardRow(_ label:String,_ key:String,_ actual:Double?,_ limit:Double?,_ item:Comparison) -> some View {
+        let flagged = item.warnings.contains(key) || item.warnings.contains(key+"Missing")
+        return LabeledContent(label) {
+            if flagged { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange) }
+            Text(points(actual) + " / " + points(limit))
         }
     }
 

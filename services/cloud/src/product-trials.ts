@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
+import type { budgetSummary } from "./portfolio";
+import { comparisons, plans, poolStatus, type Trial } from "./product-decisions";
 import type { Express, Request } from "express";
 import type pg from "pg";
 import { inTransaction, type Db } from "./db";
@@ -11,7 +13,7 @@ const actions = {
   "progress-v1":["exposed","leftWhileBusy","stopRequested"],
   "followup-v1":["exposed","visible","inserted","dismissed"]
 } as const;
-type Trial = keyof typeof actions;
+
 export function productTrial(value=process.env.LUKAS_PRODUCT_TRIAL, pricing=currentTrial()):Trial|undefined {
   // A concurrent plan comparison would contaminate both outcomes.
   if (!pricing && value && Object.hasOwn(actions,value)) return value as Trial;
@@ -44,21 +46,73 @@ CREATE TABLE IF NOT EXISTS product_previews (
   ticket uuid NOT NULL REFERENCES product_trials(ticket) ON DELETE CASCADE,
   request int PRIMARY KEY REFERENCES journey_turns(request) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS journey_person_turn ON journey_turns(account_id,at);
+
+-- No invitation codes or lists of users. Retain the exclusion on the account
+-- through expiry, revocation and normal deletion of the invitation receipt.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ab_excluded boolean NOT NULL DEFAULT false;
+CREATE OR REPLACE FUNCTION exclude_test_access() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.account_id IS NOT NULL THEN
+    UPDATE cloud.accounts SET ab_excluded=true WHERE id=NEW.account_id;
+    DELETE FROM cloud.product_trials WHERE person=NEW.account_id;
+    DELETE FROM cloud.desk_trials WHERE person=NEW.account_id;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER no_invite_trials AFTER INSERT OR UPDATE OF account_id ON invites
+  FOR EACH ROW EXECUTE FUNCTION exclude_test_access();
+CREATE OR REPLACE TRIGGER no_grant_trials AFTER INSERT OR UPDATE OF account_id ON temporary_plans
+  FOR EACH ROW EXECUTE FUNCTION exclude_test_access();
+UPDATE accounts SET ab_excluded=true WHERE NOT ab_excluded AND id IN (
+  SELECT account_id FROM invites WHERE account_id IS NOT NULL
+  UNION SELECT account_id FROM temporary_plans
+  UNION SELECT person FROM product_trials WHERE test_account);
+DELETE FROM product_trials t USING accounts a WHERE t.person=a.id AND a.ab_excluded;
+DELETE FROM desk_trials t USING accounts a WHERE t.person=a.id AND a.ab_excluded;
+
+-- Only the study clock survives the 90-day deletion of individual assignments.
+CREATE TABLE IF NOT EXISTS product_runs (
+  trial text PRIMARY KEY, started timestamptz NOT NULL DEFAULT now(), completed timestamptz);
+INSERT INTO product_runs(trial,started)
+  SELECT trial,min(entered) FROM product_trials GROUP BY trial ON CONFLICT DO NOTHING;
 `;
+
+// The hourly sweep seals a study only after both arms have complete D7
+// windows. No automatic transition, enablement or decision. A withdrawal
+// before sealing frees a place for the same arm during recruitment.
+export async function sealProductRuns(db:Db) {
+  const name=productTrial();
+  if (!name) return;
+  await db.query(`UPDATE product_runs r SET completed=now()
+    WHERE trial=$1 AND completed IS NULL AND now()<started+interval '90 days'
+      AND (SELECT count(*) FROM (
+        SELECT t.arm FROM product_trials t JOIN accounts a ON a.id=t.person
+        WHERE t.trial=r.trial AND NOT t.test_account AND NOT a.ab_excluded
+        GROUP BY t.arm HAVING count(*)=$2 AND max(t.entered)<=now()-interval '192 hours'
+      ) ready)=2`,[name,plans[name].perArm]);
+}
 
 export async function offerTrial(db:Db,person:string) {
   const name=productTrial();
   if(!name)return null;
+  const plan=plans[name];
   const {rows:[row]}=await db.query(`SELECT t.arm,t.ticket,t.entered+interval '30 days' AS expiry,
     (t.entered IS NULL AND ($2<>'onboarding-v1' OR
       (a.met_at IS NULL AND a.created_at>now()-interval '24 hours' AND
        NOT EXISTS (SELECT FROM conversations c JOIN messages m ON m.conversation_id=c.id
          WHERE c.account_id=a.id AND m.interactive AND m.role='user')))) AS eligible
     FROM accounts a LEFT JOIN product_trials t ON t.person=a.id AND t.trial=$2
+    LEFT JOIN product_runs run ON run.trial=$2
     WHERE a.id=$1 AND a.guest_left IS NULL AND a.stopped_at IS NULL
+    AND NOT a.ab_excluded AND NOT coalesce(t.test_account,false)
+    AND ($3::text IS NULL OR EXISTS (SELECT FROM product_runs WHERE trial=$3 AND completed IS NOT NULL))
+    AND (t.entered IS NOT NULL OR (run.completed IS NULL
+      AND (run.started IS NULL OR run.started>now()-interval '1920 hours')
+      AND (SELECT count(*) FROM product_trials p JOIN accounts b ON b.id=p.person
+        WHERE p.trial=$2 AND p.arm=$4 AND NOT p.test_account AND NOT b.ab_excluded)<$5))
     AND (t.entered IS NULL OR t.entered>now()-interval '30 days')
     AND NOT EXISTS (SELECT FROM product_trials p WHERE p.person=a.id AND p.trial<>$2
-      AND p.entered>now()-interval '30 days')`,[person,name]);
+      AND p.entered>now()-interval '30 days')`,[person,name,plan.previous,armFor(person,name),plan.perArm]);
   return row && (row.eligible || row.arm) ? {name,...row} : null;
 }
 
@@ -68,8 +122,8 @@ export async function markPreview(db:Db,person:string,request:number) {
   if(productTrial()!=="followup-v1")return;
   await db.query(`INSERT INTO product_previews(ticket,request)
     SELECT t.ticket,j.request FROM product_trials t JOIN journey_turns j ON j.account_id=t.person
-    JOIN messages m ON m.id=j.response
-    WHERE t.person=$1 AND t.trial='followup-v1' AND j.request=$2 AND j.result='saved'
+    JOIN messages m ON m.id=j.response JOIN accounts a ON a.id=t.person
+    WHERE NOT a.ab_excluded AND NOT t.test_account AND t.person=$1 AND t.trial='followup-v1' AND j.request=$2 AND j.result='saved'
       AND j.at>=t.entered AND m.created_at>=j.at AND m.created_at<t.entered+interval '24 hours'
     ON CONFLICT DO NOTHING`,[person,request]);
 }
@@ -81,14 +135,17 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
     if(!active || !b || b.trial!==active || b.consent!==1 || Object.keys(b).length!==3 ||
        !Number.isInteger(b.build)||b.build<0||b.build>2147483647){res.sendStatus(400);return}
     const result=await inTransaction(pool,async db=>{
+      // Serialize the last slot across replicas, then recount in a new
+      // READ COMMITTED statement. Never rebalance an account into another arm.
+      await db.query("SELECT pg_advisory_xact_lock(726513978)");
       await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[person]);
       const offer=await offerTrial(db,person);
       if(!offer||offer.name!==active)return null;
       if(offer.arm)return offer;
+      await db.query("INSERT INTO product_runs(trial) VALUES ($1) ON CONFLICT DO NOTHING",[active]);
       await db.query(`INSERT INTO product_trials(person,trial,arm,consent,build,test_account)
-        SELECT $1,$2,$3,1,$4,(EXISTS(SELECT FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now())
-          OR EXISTS(SELECT FROM temporary_plans WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()))
-        ON CONFLICT(person,trial) DO NOTHING`,[person,active,armFor(person,active),b.build]);
+        VALUES ($1,$2,$3,1,$4,false) ON CONFLICT(person,trial) DO NOTHING`,
+        [person,active,armFor(person,active),b.build]);
       return offerTrial(db,person);
     });
     if(!result){res.sendStatus(409);return}
@@ -108,8 +165,9 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
     // Deduplicate per enrolled account. A retry or a second device cannot
     // manufacture more participants. A revoked ticket cannot be resurrected.
     const result=await pool.query(`WITH active AS (
-      SELECT ticket FROM product_trials WHERE person=$1 AND trial=$2 AND ticket=$3
-      AND entered>now()-interval '30 days' FOR KEY SHARE
+      SELECT t.ticket FROM product_trials t JOIN accounts a ON a.id=t.person
+      WHERE t.person=$1 AND trial=$2 AND ticket=$3 AND NOT a.ab_excluded AND NOT t.test_account
+      AND entered>now()-interval '30 days' FOR KEY SHARE OF t
     ), written AS (
       INSERT INTO product_signals(ticket,event) SELECT ticket,$4 FROM active ON CONFLICT DO NOTHING
     ) SELECT ticket FROM active`,[who(req),name,b.ticket,b.event]);
@@ -120,7 +178,7 @@ export function productRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>string
 
 // Keep assignment, actual exposure, account and attempt denominators distinct.
 // Only fully observed windows contribute to 24 h, D1 and D7 rates.
-export async function productMetrics(db:Db) {
+export async function productMetrics(db:Db,pool:Awaited<ReturnType<typeof budgetSummary>>) {
   const {rows}=await db.query(`WITH cohort AS (
     SELECT t.*,events.shown,events.used,events.left_busy,events.clicked_stop,events.visible,events.dismissed,
       t.entered<=now()-interval '24 hours'-CASE WHEN t.trial='followup-v1' THEN interval '10 minutes' ELSE interval '0' END AS day0,
@@ -164,7 +222,8 @@ export async function productMetrics(db:Db) {
       FROM charges WHERE paid AND NOT operator_computer AND account_id=t.person
         AND at>=t.entered AND at<t.entered+interval '24 hours'
     ) budget
-    WHERE t.entered>now()-interval '90 days'
+    WHERE t.entered>now()-interval '90 days' AND NOT t.test_account
+      AND EXISTS(SELECT FROM accounts a WHERE a.id=t.person AND NOT a.ab_excluded)
   ) SELECT trial,arm,test_account AS tester,count(*)::int assigned,
     count(*) FILTER(WHERE day0)::int mature,count(*) FILTER(WHERE day0 AND shown)::int exposed,
     count(*) FILTER(WHERE day0 AND visible)::int visible,count(*) FILTER(WHERE day0 AND used)::int used,
@@ -183,9 +242,24 @@ export async function productMetrics(db:Db) {
     coalesce(sum(rated) FILTER(WHERE day0),0)::int rated,
     coalesce(sum(previews) FILTER(WHERE day0),0)::int previews,
     coalesce(sum(followed) FILTER(WHERE day0),0)::int followed,
+    -- Account-level second moments for cluster-robust ratio intervals.
+    sum(stopped::float8*stopped) FILTER(WHERE day0) AS ss,
+    sum(stopped::float8*requests) FILTER(WHERE day0) AS sr,
+    sum(requests::float8*requests) FILTER(WHERE day0) AS rr,
+    sum(followed::float8*followed) FILTER(WHERE day0) AS ff,
+    sum(followed::float8*previews) FILTER(WHERE day0) AS fp,
+    sum(previews::float8*previews) FILTER(WHERE day0) AS pp,
+    sum(booked+estimated+held) FILTER(WHERE day0)::text AS micros,
     (avg(booked) FILTER(WHERE day0)/1e6)::float8 AS booked,
     (avg(estimated) FILTER(WHERE day0)/1e6)::float8 AS estimated,
     (avg(held) FILTER(WHERE day0)/1e6)::float8 AS held
   FROM cohort GROUP BY trial,arm,test_account ORDER BY trial,test_account,arm`);
-  return {active:productTrial()??"",groups:rows};
+  const runs=await db.query(`SELECT trial,completed IS NOT NULL AS sealed,
+    started<=now()-interval '1920 hours' AS closed,
+    started<=now()-interval '90 days' AS expired FROM product_runs`);
+  const budget=poolStatus(pool);
+  const states=comparisons(rows,runs.rows,budget.state);
+  const selected=states.find(s=>s.trial===productTrial());
+  const active=selected && selected.state!=="locked" ? selected.trial : "";
+  return {active,groups:rows,budget,comparisons:states};
 }

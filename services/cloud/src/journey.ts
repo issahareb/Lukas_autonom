@@ -274,7 +274,8 @@ async function report(db:Db,days:number,account:string) {
     SELECT ARRAY[solved,friction,slow,switched,tools,quick,second] AS features,
       count(*)::int AS n,sum(returned)::int AS back
     FROM observations GROUP BY 1`,[days])).rows;
+  const pool=await budgetSummary(db,account);
   return {total,screens,paths,actions,heat,waits,versions,quality,active,patterns,
-    cohort:await outcomes(db),pool:await budgetSummary(db,account),costs:await costBreakdown(db),
-    product:await productMetrics(db),trial:currentTrial(),experiments:await metrics(db)};
+    cohort:await outcomes(db),pool,costs:await costBreakdown(db),
+    product:await productMetrics(db,pool),trial:currentTrial(),experiments:await metrics(db)};
 }
