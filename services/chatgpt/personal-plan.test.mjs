@@ -3,12 +3,22 @@
 // Prepared synthetic cases. No browser, DB, API key or network required.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { generateKeyPair, SignJWT } from "jose";
 import { setImmediate as tick } from "node:timers/promises";
 import { personalPlanSession, exclusiveInstallation } from "../../artifacts/api-server/src/personal-plan.ts";
-import { PlanGrant, prepareLogin, parseReturn } from "../../artifacts/api-server/src/lib/plan-oauth.ts";
+import { planOAuth, PlanGrant, prepareLogin, parseReturn } from "../../artifacts/api-server/src/lib/plan-oauth.ts";
 import { personalPlan } from "../../lib/lukas-core/src/model/plan-scope.ts";
 import { reserveDirectAttempt } from "../../lib/lukas-core/src/usage/direct-spend.ts";
+
+function latch() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
 
 const model = "fixture-agent";
 const grant = () => ({
@@ -61,7 +71,7 @@ test("consent, session, model and last result are bound to one owner decision", 
 });
 
 test("accepted work continues without polling, children inherit plan and the finished scope closes", async () => {
-  const wait = Promise.withResolvers(), entered = Promise.withResolvers();
+  const wait = latch(), entered = latch();
   let child, runs = 0;
   const { submit, status, body } = await fixture({
     async turn(options) {
@@ -111,7 +121,7 @@ test("accepted work continues without polling, children inherit plan and the fin
 });
 
 test("cancellation during an outstanding tool wins over a late result", async () => {
-  const wait = Promise.withResolvers(), started = Promise.withResolvers();
+  const wait = latch(), started = latch();
   const { api, submit, status, body } = await fixture({
     async turn({ signal }) { started.resolve(signal); return wait.promise; },
   });
@@ -128,13 +138,16 @@ test("cancellation during an outstanding tool wins over a late result", async ()
 });
 
 test("disconnect clears status, cancels and revokes before accepting a new login", async () => {
-  const started = Promise.withResolvers(), wait = Promise.withResolvers();
-  const { api, submit, account, status } = await fixture({
+  const started = latch(), wait = latch();
+  const { api, submit, account, status, body } = await fixture({
     async turn({ signal }) { started.resolve(signal); return wait.promise; },
   });
   await submit();
   const signal = await started.promise;
-  const result = await api("disconnect", {});
+  await assert.rejects(api("disconnect", { session: randomUUID(), previous: body.id }), refused("conflict"));
+  await assert.rejects(api("disconnect", { session: body.session, previous: null }), refused("conflict"));
+  assert.equal(signal.aborted, false);
+  const result = await api("disconnect", { session: body.session, previous: body.id });
   assert.equal(result.connected, false);
   assert.equal(result.session, undefined);
   assert.ok(account.closed && signal.aborted);
@@ -200,4 +213,169 @@ test("simultaneous children rotate once, disconnect revokes the newest token", a
   assert.equal(await session.close(), true);
   assert.deepEqual(seen, [["token", "r1"], ["revoke", "r2"]]);
   await assert.rejects(session.access(), refused("expired"));
+});
+
+test("foreign, noncanonical and oversized photo inputs do not start a job", async () => {
+  const { submit, status } = await fixture();
+  for (const image of [null, 123, { url: "file:///test" }, "https://example.invalid/x.jpg",
+    "data:image/jpeg;base64,bm90LWFuLWltYWdl", "data:image/jpeg;base64," + "A".repeat(2_000_004)])
+    await assert.rejects(submit({ image }), refused("invalid"));
+  assert.equal((await status()).job, undefined);
+});
+
+test("photo selection on a text-only route cannot quietly lose the input", async t => {
+  const previous = process.env.LUKAS_TEXT_ONLY_MODELS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.LUKAS_TEXT_ONLY_MODELS;
+    else process.env.LUKAS_TEXT_ONLY_MODELS = previous;
+  });
+  process.env.LUKAS_TEXT_ONLY_MODELS = "openai:" + model;
+  let calls = 0;
+  const { submit, status } = await fixture({
+    async turn(options) {
+      return (await personalPlan().invoke({ messages: options.history, quelle: "chat",
+        route: { model, provider: "openai", profile: "general", reason: "fixture" } })).content;
+    },
+    transport: async () => { calls++; return response(); },
+  });
+  const image = "data:image/jpeg;base64," + Buffer.from([255,216,255,1,1,1,1,1,1,1,255,217]).toString("base64");
+  await submit({ image }); await tick();
+  assert.equal((await status()).job.state, "blocked");
+  assert.equal(calls, 0);
+});
+
+test("permission withdrawn between tool steps blocks subsequent model calls", async () => {
+  let paused = false, calls = 0;
+  const { submit, status } = await fixture({
+    paused: () => paused,
+    async turn() {
+      await invoke();
+      paused = true;
+      await invoke("unteragent");
+      return "unexpected";
+    },
+    transport: async () => { calls++; return response(); },
+  });
+  await submit(); await tick();
+  assert.equal((await status()).job.state, "blocked");
+  assert.equal(calls, 1);
+});
+
+test("signed OIDC flow binds device, subject, nonce, client and scope with no credential file", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "lukas-oidc-fixture-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const redirect = "http://127.0.0.1:49194/auth/callback";
+  const client = "oaiapp_fixture";
+  let flow, subject = "fixture-owner", wrongNonce = false, permission = true, models = 0, revoked = 0;
+  const provider = async (url, init) => {
+    assert.equal(init.redirect, "error");
+    if (url === "https://api.openai.com/v1/models") {
+      assert.equal(init.headers.Authorization, "Bearer fixture-access");
+      models++;
+      return Response.json({ models: [{ slug: model, visibility: "list" }, { slug: "hidden", visibility: "hide" }] });
+    }
+    const form = init.body;
+    assert.equal(form.get("client_id"), client);
+    if (url === "https://auth.openai.com/api/accounts/oauth/revoke") {
+      assert.equal(form.get("token"), "fixture-refresh");
+      revoked++;
+      return new Response("");
+    }
+    assert.equal(url, "https://auth.openai.com/api/accounts/oauth/token");
+    assert.equal(form.get("redirect_uri"), redirect);
+    assert.equal(form.get("resource"), "https://api.openai.com/v1");
+    assert.equal(form.get("code"), "fixture-code");
+    assert.equal(createHash("sha256").update(form.get("code_verifier")).digest("base64url"), flow.get("code_challenge"));
+    const id = await new SignJWT({ nonce: wrongNonce ? "other" : flow.get("nonce") })
+      .setProtectedHeader({ alg: "RS256" }).setSubject(subject).setIssuer("https://auth.openai.com")
+      .setAudience(client).setIssuedAt().setExpirationTime("5m").sign(privateKey);
+    return Response.json({ token_type: "Bearer", access_token: "fixture-access", refresh_token: "fixture-refresh",
+      expires_in: 3600, id_token: id, scope: permission ? "resource.invoke chatgpt.tokens.use.direct" : "openid" });
+  };
+  const make = () => planOAuth(directory, provider, async () => publicKey);
+  let login = make();
+  const start = async () => {
+    flow = new URL((await login.authorize(redirect)).url).searchParams;
+    return redirect + "?code=fixture-code&state=" + flow.get("state") +
+      (flow.get("client_id") === "dynamic_agent_client" ? "&client_id=" + client : "");
+  };
+  const first = await start();
+  assert.equal(flow.get("client_id"), "dynamic_agent_client");
+  const host = flow.get("ext_agent_host_id");
+  const owner = await login.connect(first);
+  assert.deepEqual(owner.models, [model]);
+  await assert.rejects(login.connect(first), refused("invalid"));
+  assert.equal(await owner.close(), true);
+  assert.deepEqual(await readdir(directory), ["registration.json"]);
+  const path = join(directory, "registration.json");
+  if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600);
+  const saved = await readFile(path, "utf8");
+  for (const value of ["fixture-access", "fixture-refresh", "fixture-owner", "fixture-code", flow.get("nonce")])
+    assert.equal(saved.includes(value), false);
+  login = make();
+  subject = "other-person";
+  await assert.rejects(login.connect(await start()), refused("invalid"));
+  assert.equal(flow.get("client_id"), client);
+  assert.equal(flow.get("ext_agent_host_id"), host);
+  assert.equal(await readFile(path, "utf8"), saved);
+  subject = "fixture-owner";
+  wrongNonce = true;
+  await assert.rejects(login.connect(await start()), refused("invalid"));
+  wrongNonce = false;
+  permission = false;
+  await assert.rejects(login.connect(await start()), refused("policy"));
+  assert.equal(models, 1);
+  assert.equal(revoked, 4);
+  permission = true;
+  const reconnected = await login.connect(await start());
+  assert.equal(flow.get("prompt"), "consent");
+  assert.notEqual(reconnected.session, owner.session);
+  assert.equal(await reconnected.close(), true);
+});
+
+test("sign-out during rotation revokes the newest credential and blocks the pending model call", async () => {
+  const wait = latch(), entered = latch(), revoked = [];
+  const tokens = { expires_in: 3600, token_type: "Bearer", refresh_token: "before", access_token: "old" };
+  const grant = new PlanGrant("oaiapp_fixture", tokens, 0, async (url, init) => {
+    if (url.endsWith("/revoke")) { revoked.push(init.body.get("token")); return new Response(""); }
+    entered.resolve();
+    await wait.promise;
+    return Response.json({ ...tokens, access_token: "new", refresh_token: "after" });
+  });
+  const result = assert.rejects(grant.access(), refused("expired"));
+  await entered.promise;
+  const closing = grant.close();
+  wait.resolve();
+  await result;
+  assert.equal(await closing, true);
+  assert.deepEqual(revoked, ["after"]);
+});
+
+test("the actual web search tool skips separately priced providers inside a plan scope", async t => {
+  const { webSearch } = await import("../../artifacts/api-server/src/lib/web-search.ts");
+  const send = globalThis.fetch, saved = process.env.BRAVE_SEARCH_API_KEY;
+  const urls = [];
+  let paid = 0;
+  t.after(() => {
+    globalThis.fetch = send;
+    if (saved === undefined) delete process.env.BRAVE_SEARCH_API_KEY;
+    else process.env.BRAVE_SEARCH_API_KEY = saved;
+  });
+  process.env.BRAVE_SEARCH_API_KEY = "fixture";
+  globalThis.fetch = async url => {
+    urls.push(new URL(url).hostname);
+    return new Response('<a class="result__a" href="https://example.invalid/page">Fixture</a>');
+  };
+  const { submit, status } = await fixture({
+    async turn() {
+      return webSearch("Fixture", undefined, { provider: async () => { paid++; }, turn: "only-this-job" });
+    },
+  });
+  await submit(); await tick();
+  const result = await status();
+  assert.equal(result.job.state, "done");
+  assert.match(result.job.text, /example\.invalid/);
+  assert.deepEqual(urls, ["html.duckduckgo.com"]);
+  assert.equal(paid, 0);
 });

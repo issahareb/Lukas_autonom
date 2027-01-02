@@ -2,19 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import SwiftUI
 import LukasKit
+import PhotosUI
+import CoreTransferable
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Nothing is sent when this row appears. Opening it retrieves the last job
 /// from the paired server. A supplied draft stays editable until confirmation.
 struct PersonalPlanEntry: View {
     @Environment(AppState.self) private var app
-    @State private var showsPlan = false
+    @State private var presentedScope: String?
     private let offeredDraft: String
 
     init(offeredDraft: String = "") { self.offeredDraft = offeredDraft }
 
     var body: some View {
         if let api = PersonalPlanAPI(app) {
-            Button { showsPlan = true } label: {
+            Button { presentedScope = api.scope } label: {
                 HStack(spacing: 12) {
                     RowSymbol(name: "person.badge.clock")
                     VStack(alignment: .leading, spacing: 3) {
@@ -28,7 +32,9 @@ struct PersonalPlanEntry: View {
                 .padding(12).cardSurface(20).contentShape(.rect)
             }
             .buttonStyle(.plain).accessibilityIdentifier("personal-plan-open")
-            .sheet(isPresented: $showsPlan) {
+            .sheet(isPresented: Binding(get: { presentedScope == api.scope }, set: {
+                if !$0 { presentedScope = nil }
+            })) {
                 PersonalPlanView(api: api, draft: offeredDraft).id(api.scope)
             }
             .id(api.scope)
@@ -44,26 +50,34 @@ private struct PersonalPlanView: View {
     @State private var draft: String
     @State private var secret = ""
     @State private var paired = false
+    @State private var replaceKey = false
     @State private var status: PersonalPlanAPI.Status?
     @State private var model = ""
     @State private var consent = false
-    @State private var confirmDisconnect = false
+    @State private var disconnectTarget: (session: String?, previous: String?)?
     @State private var confirmForget = false
     @State private var message: String?
     @State private var revocationUnconfirmed = false
     @State private var reading = false
     @State private var operation: Task<Void, Never>?
-    @State private var outstandingID: String?
+    @State private var submission: (id: String, prompt: String, photo: UUID?)?
+    @State private var selection: PhotosPickerItem?
+    @State private var photo: AnalysisPhoto?
+    @State private var photoFailed = false
 
     init(api: PersonalPlanAPI, draft: String) {
         self.api = api
         _draft = State(initialValue: draft)
     }
 
-    private var active: Bool { phase == .active && !app.isLocked }
+    private var active: Bool {
+        phase == .active && !app.isLocked && !app.isSignedOut && !app.isDemo &&
+        !app.isHosted && app.service != nil && app.address == api.address
+    }
     private var busy: Bool { reading || operation != nil }
     private var watch: String? {
-        guard active, message == nil, operation == nil, status?.job?.state == .running else { return nil }
+        guard active, message == nil, operation == nil, disconnectTarget == nil,
+              status?.job?.state == .running else { return nil }
         return status?.job?.id
     }
 
@@ -88,14 +102,14 @@ private struct PersonalPlanView: View {
                     if status.connected {
                         if status.job?.state != .running { composer(status) }
                     } else { login }
-                } else if !paired && !reading { pairing }
+                } else if (!paired || replaceKey) && !reading { pairing }
                 connection
             }
             .scrollDismissesKeyboard(.interactively).scrollContentBackground(.hidden).background(Color.paper)
             .navigationTitle(t("Personal · ChatGPT plan", "Personal · ChatGPT-Abo")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(t("Done", "Fertig")) { dismiss() }
+                    Button(t("Done", "Fertig")) { dismiss() }.disabled(operation != nil)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() }
@@ -108,7 +122,27 @@ private struct PersonalPlanView: View {
             }
         }
         .tint(.glowText)
-        .task(id: active) { if active { await refresh() } }
+        .interactiveDismissDisabled(operation != nil)
+        .opacity(active ? 1 : 0)
+        .accessibilityHidden(!active)
+        .allowsHitTesting(active)
+        .onChange(of: active) {
+            if !active {
+                secret = ""
+                consent = false
+                disconnectTarget = nil
+                confirmForget = false
+            }
+        }
+        .task(id: active) {
+            guard active else { return }
+            // A cancelled read from before the lock can still be unwinding.
+            // Wait for that read only. A mutation supplies its own status.
+            while reading {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
+            await refresh()
+        }
         .task(id: watch) {
             guard let id = watch else { return }
             while watch == id {
@@ -117,7 +151,7 @@ private struct PersonalPlanView: View {
                 await refresh()
             }
         }
-        .onDisappear { operation?.cancel(); secret = ""; consent = false }
+        .onDisappear { operation?.cancel(); secret = ""; removePhoto() }
     }
 
     private var pairing: some View {
@@ -166,12 +200,14 @@ private struct PersonalPlanView: View {
                     Text(t("Shorten the task to 32,000 UTF-8 bytes.", "Kürze den Auftrag auf 32.000 UTF-8-Bytes."))
                         .font(.footnote).foregroundStyle(.warn)
                 }
+                photoInput
                 Toggle(isOn: $consent) {
                     Text(t("Allow this job to run in the background", "Diesen Auftrag im Hintergrund erlauben")).font(.headline)
                     Text(t("My server may use Lukas tools, memories and subagents for this task and send relevant context to OpenAI, even after I close the app. My plan and enabled credits may be used. Other services may charge separately.",
                            "Mein Server darf dafür auch bei geschlossener App Lukas-Werkzeuge, Erinnerungen und Unteragenten nutzen und relevanten Kontext an OpenAI senden. Das kann Abo-Kontingent und freigegebene Credits verbrauchen. Andere Dienste können extra kosten."))
                         .font(.footnote).foregroundStyle(.muted)
                 }
+                .disabled(selection != nil || photoFailed)
                 .accessibilityIdentifier("personal-plan-consent")
                 Button(t("Start with ChatGPT plan", "Mit ChatGPT-Abo starten")) { submit(status) }
                     .disabled(!canSubmit(status)).accessibilityIdentifier("personal-plan-submit")
@@ -183,6 +219,49 @@ private struct PersonalPlanView: View {
                    "Der neue Auftrag ersetzt das letzte Ergebnis. Sichere es vorher. Freigaben bleiben in Lukas. Kein automatischer Wechsel zur API-Abrechnung."))
         }
         .disabled(operation != nil)
+    }
+
+    @ViewBuilder private var photoInput: some View {
+        PhotosPicker(selection: Binding(get: { selection }, set: { item in
+            guard let item else { return }
+            removePhoto()
+            selection = item
+        }), matching: .images, preferredItemEncoding: .current) {
+            Label(photo == nil ? t("Choose a photo for analysis", "Foto zur Analyse auswählen")
+                               : t("Replace photo", "Foto ersetzen"), systemImage: "photo")
+        }
+        .accessibilityIdentifier("personal-plan-photo")
+        .task(id: selection) {
+            guard let item = selection else { return }
+            let loaded = try? await item.loadTransferable(type: AnalysisPhoto.self)
+            guard !Task.isCancelled, selection == item else { return }
+            photo = loaded
+            photoFailed = loaded == nil
+            consent = false
+            selection = nil
+        }
+        if selection != nil || photoFailed || photo != nil {
+            if let photo {
+                Image(decorative: photo.preview, scale: 1)
+                    .resizable().scaledToFit().frame(maxHeight: 140)
+                    .accessibilityLabel(t("Photo preview", "Fotovorschau"))
+                Text(t("Analysis only. When you start, your server sends this resized JPEG to OpenAI. Original photo metadata is removed on this iPhone.",
+                       "Nur zur Analyse. Beim Start geht dieses verkleinerte JPEG über deinen Server an OpenAI. Das iPhone entfernt die ursprünglichen Fotometadaten."))
+                    .font(.footnote).foregroundStyle(.muted)
+            } else if photoFailed {
+                Text(t("Could not prepare the photo. Choose another or remove it.",
+                       "Foto konnte nicht vorbereitet werden. Wähle ein anderes oder entferne es.")).foregroundStyle(.warn)
+            } else { ProgressView(t("Preparing photo", "Foto wird vorbereitet")) }
+            Button(t("Remove photo", "Foto entfernen"), role: .destructive) { removePhoto() }
+                .accessibilityIdentifier("personal-plan-photo-remove")
+        }
+    }
+
+    private func removePhoto() {
+        selection = nil
+        photo = nil
+        photoFailed = false
+        consent = false
     }
 
     private func result(_ job: PersonalPlanAPI.Job) -> some View {
@@ -225,12 +304,18 @@ private struct PersonalPlanView: View {
                 Link(t("Manage ChatGPT usage", "ChatGPT-Verbrauch verwalten"), destination: usage)
             }
             if paired {
-                if status?.connected == true || status?.job != nil {
-                    Button(t("Disconnect ChatGPT", "ChatGPT trennen"), role: .destructive) { confirmDisconnect = true }
+                if let status, status.connected || status.job != nil {
+                    Button(t("Disconnect ChatGPT", "ChatGPT trennen"), role: .destructive) {
+                        disconnectTarget = (status.session, status.job?.id)
+                    }
                         .disabled(busy)
                         .confirmationDialog(t("Stop work, clear the result and end the server session?", "Auftrag stoppen, Ergebnis löschen und Serversitzung beenden?"),
-                                            isPresented: $confirmDisconnect, titleVisibility: .visible) {
-                            Button(t("Disconnect", "Trennen"), role: .destructive) { perform { try await api.disconnect() } }
+                                            isPresented: Binding(get: { disconnectTarget != nil }, set: {
+                                                if !$0 { disconnectTarget = nil }
+                                            }), titleVisibility: .visible, presenting: disconnectTarget) { snapshot in
+                            Button(t("Disconnect", "Trennen"), role: .destructive) {
+                                perform { try await api.disconnect(session: snapshot.session, previous: snapshot.previous) }
+                            }
                         }
                 }
                 Button(t("Forget owner key", "Betreiberschlüssel vergessen"), role: .destructive) { confirmForget = true }
@@ -245,7 +330,7 @@ private struct PersonalPlanView: View {
     }
 
     private func canSubmit(_ status: PersonalPlanAPI.Status) -> Bool {
-        active && !busy && consent && message == nil && outstandingID == nil &&
+        active && !busy && consent && message == nil && submission == nil && selection == nil && !photoFailed &&
         status.connected && status.session != nil && status.models.contains(model) && status.job?.state != .running &&
         draft.utf8.count <= 32_000 && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -254,9 +339,11 @@ private struct PersonalPlanView: View {
         guard canSubmit(snapshot), let session = snapshot.session, UUID(uuidString: session) != nil,
               status?.session == session, status?.job?.id == snapshot.job?.id else { return }
         let id = UUID().uuidString.lowercased(), prompt = draft, selected = model
-        outstandingID = id
+        let jpeg = photo?.jpeg
+        submission = (id, prompt, photo?.id)
         perform {
-            try await api.submit(id: id, previous: snapshot.job?.id, session: session, model: selected, prompt: prompt)
+            try await api.submit(id: id, previous: snapshot.job?.id, session: session, model: selected,
+                                 prompt: prompt, image: jpeg)
         }
     }
 
@@ -272,7 +359,7 @@ private struct PersonalPlanView: View {
     }
 
     private func refresh() async {
-        guard !busy, active else { return }
+        guard !busy, active, !Task.isCancelled else { return }
         reading = true
         defer { reading = false }
         do {
@@ -283,12 +370,19 @@ private struct PersonalPlanView: View {
     }
 
     private func receive(_ update: PersonalPlanAPI.Status) {
-        if let id = outstandingID, id == update.job?.id { draft = "" }
+        // An acknowledgement can arrive after a network error and a new edit.
+        if let submission, submission.id == update.job?.id {
+            if draft == submission.prompt { draft = "" }
+            if let id = submission.photo, photo?.id == id { removePhoto() }
+        }
+        if status?.session != update.session || status?.account != update.account || !update.connected { removePhoto() }
         if status?.session != update.session || status?.job?.id != update.job?.id ||
             status?.account != update.account || !update.connected { consent = false }
-        outstandingID = nil
+        submission = nil
         status = update
         paired = true
+        replaceKey = false
+        secret = ""
         if !update.models.contains(model) { model = update.models.first ?? "" }
         if update.revocationUnconfirmed == true { revocationUnconfirmed = true }
         message = nil
@@ -297,21 +391,27 @@ private struct PersonalPlanView: View {
     private func forget() {
         do {
             try api.forget()
+            removePhoto()
             paired = false
+            replaceKey = false
+            secret = ""
             status = nil
             model = ""
             draft = ""
             consent = false
-            outstandingID = nil
+            submission = nil
             message = nil
         } catch { show(error) }
     }
 
     private func show(_ error: Error) {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
         consent = false
         switch error as? PersonalPlanAPI.Failure {
         case .invalidKey, .status(403):
+            removePhoto()
+            status = nil
+            replaceKey = true
             message = t("Check the owner key and server permissions.", "Prüfe Betreiberschlüssel und Serverberechtigungen.")
         case .keychain:
             message = t("The iPhone keychain is unavailable.", "Der iPhone-Schlüsselbund ist nicht verfügbar.")
@@ -330,6 +430,57 @@ private struct PersonalPlanView: View {
         default:
             message = t("No confirmation. Check status before trying again.", "Keine Bestätigung. Prüfe vor einem neuen Versuch den Status.")
         }
+    }
+}
+
+/// Read the picker's temporary file inside the import callback. Only a fresh
+/// raster enters the encoder, so EXIF, location and the original file stay out.
+private struct AnalysisPhoto: Transferable, Sendable {
+    let id = UUID()
+    let jpeg: Data
+    let preview: CGImage
+    private enum Problem: Error { case unreadable }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation<Self>(importedContentType: .image) { file in
+            guard let source = CGImageSourceCreateWithURL(file.file as CFURL, nil) else { throw Problem.unreadable }
+            for side in [2048, 1536, 1024, 768] {
+                try Task.checkCancellation()
+                let raster = try thumbnail(source, side: side)
+                guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+                      let canvas = CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                else { throw Problem.unreadable }
+                let bounds = CGRect(x: 0, y: 0, width: CGFloat(raster.width), height: CGFloat(raster.height))
+                canvas.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+                canvas.fill(bounds)
+                canvas.draw(raster, in: bounds)
+                let data = NSMutableData()
+                guard let image = canvas.makeImage(),
+                      let output = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
+                else { throw Problem.unreadable }
+                let options = [kCGImageDestinationLossyCompressionQuality as String: 0.84] as CFDictionary
+                CGImageDestinationAddImage(output, image, options)
+                guard CGImageDestinationFinalize(output) else { throw Problem.unreadable }
+                if data.length <= 1_500_000 {
+                    let jpeg = data as Data
+                    guard let encoded = CGImageSourceCreateWithData(jpeg as CFData, nil) else { throw Problem.unreadable }
+                    return Self(jpeg: jpeg, preview: try thumbnail(encoded, side: 420))
+                }
+            }
+            throw Problem.unreadable
+        }
+    }
+
+    private static func thumbnail(_ source: CGImageSource, side: Int) throws -> CGImage {
+        let options: [String: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+            kCGImageSourceCreateThumbnailWithTransform as String: true,
+            kCGImageSourceThumbnailMaxPixelSize as String: side
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              image.width <= side, image.height <= side else { throw Problem.unreadable }
+        return image
     }
 }
 

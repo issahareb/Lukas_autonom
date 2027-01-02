@@ -124,6 +124,7 @@ test("only complete, known, unambiguous calls can reach the tool loop", async ()
     { name: "not_approved" }, { namespace: null }, { namespace: "remote" },
     { call_id: "" }, { call_id: "call_old" }, { arguments: '{"x":1,"x":2}' },
     { arguments: "[]" }, { arguments: '{"x":1e999}' }, { arguments: "{" },
+    { arguments: '{"password":"private"}' },
   ]) {
     await assert.rejects(planResponse({ ...base, messages: history, tools: [tool] }, auth,
       async () => stream(completed(message, { ...call, ...patch }))), rejects("policy"));

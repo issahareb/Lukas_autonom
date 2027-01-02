@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { checkRoute } from "@workspace/lukas-core/model/route-policy";
 
 const issuer = "https://auth.openai.com";
@@ -181,7 +181,10 @@ export class PlanGrant {
   }
 }
 
-export function planOAuth(directory = process.env.LUKAS_PERSONAL_PLAN_DIR || join(homedir(), ".lukas", "personal-plan")) {
+export function planOAuth(
+  directory = process.env.LUKAS_PERSONAL_PLAN_DIR || join(homedir(), ".lukas", "personal-plan"),
+  transport: typeof fetch = fetch, resolveKey: JWTVerifyGetKey = keys,
+) {
   let pending: Attempt | undefined;
   return {
     cancel() { pending = undefined; },
@@ -196,11 +199,11 @@ export function planOAuth(directory = process.env.LUKAS_PERSONAL_PLAN_DIR || joi
       const { code, client } = parseReturn(attempt, callback);
       const issued = Date.now();
       const tokens = await exchange({ client_id: client, grant_type: "authorization_code", code,
-        code_verifier: attempt.verifier, redirect_uri: attempt.redirect }, fetch);
-      const grant = new PlanGrant(client, tokens, issued);
+        code_verifier: attempt.verifier, redirect_uri: attempt.redirect }, transport);
+      const grant = new PlanGrant(client, tokens, issued, transport);
       try {
         if (typeof tokens.id_token !== "string") throw new GrantError("invalid");
-        const { payload } = await jwtVerify(tokens.id_token, keys, {
+        const { payload } = await jwtVerify(tokens.id_token, resolveKey, {
           issuer, audience: client, algorithms: ["RS256"], requiredClaims: ["sub", "exp", "iat", "nonce"],
         });
         if (payload.nonce !== attempt.nonce || !payload.sub?.trim() || (payload.iat ?? Infinity) > Date.now()/1000 + 5 ||

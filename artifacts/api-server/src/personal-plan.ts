@@ -57,6 +57,22 @@ function ordinary(text: unknown, limit: number): text is string {
     Buffer.byteLength(text) <= limit && classifyOutboundData(text) === "ordinary";
 }
 
+// Only an explicitly attached, locally re-encoded JPEG. Never load a remote
+// URL or take an attachment ID from a separate conversation or installation.
+function photo(value: unknown): string | undefined {
+  if (value === undefined) return;
+  const prefix = "data:image/jpeg;base64,";
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > prefix.length + 2_000_000)
+    throw new GrantError("invalid");
+  const encoded = value.slice(prefix.length);
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.length < 12 || bytes.length > 1_500_000 || bytes.toString("base64") !== encoded ||
+      bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff ||
+      bytes.at(-2) !== 0xff || bytes.at(-1) !== 0xd9)
+    throw new GrantError("invalid");
+  return value;
+}
+
 function finish(active: Active, state: Exclude<Job["state"], "running">, text?: string) {
   if (active.job.state !== "running") return;
   active.job.state = state;
@@ -89,7 +105,7 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
     models: grant ? [...grant.models] : [], job: latest && { ...latest }, revocationUnconfirmed,
   });
 
-  async function execute(owner: Grant, work: Active, prompt: string) {
+  async function execute(owner: Grant, work: Active, prompt: string, image?: string) {
     const { job, controller } = work;
     const signal = controller.signal;
     const stillAllowed = () => active === work && owner === grant && !deps.paused();
@@ -138,7 +154,9 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
           }
         },
       }, () => deps.turn({
-        quelle: "chat", userText: prompt, history: [{ role: "user", content: prompt }],
+        quelle: "chat", userText: prompt, history: [{ role: "user", content: image ? [
+          { type: "text", text: prompt }, { type: "image_url", image_url: { url: image, detail: "auto" } },
+        ] : prompt }],
         progressKey: "personal-plan:" + job.id, signal,
         systemPromptExtra: "Ein einzelner freigegebener Hintergrundauftrag des Inhabers. " +
           "Nutze bei Bedarf Lukas-Werkzeuge, Gedächtnis und Unteragenten. " +
@@ -169,6 +187,8 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
     }
     if (mutating) throw new GrantError("conflict");
     if (op === "disconnect") {
+      if (body.session !== (grant?.session ?? null) || body.previous !== (latest?.id ?? null))
+        throw new GrantError("conflict");
       mutating = true;
       try {
         const previous = grant;
@@ -201,6 +221,7 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
     if (session !== grant.session || previous !== (latest?.id ?? null) || used.has(id) || id === previous)
       throw new GrantError("conflict");
     if (background !== true || deps.paused() || !grant.models.includes(model)) throw new GrantError("policy");
+    const image = photo(body.image);
     // Reserve synchronously before the first await. Reconnecting clients must
     // read status, never re-submit a task when a response was lost.
     used.add(id);
@@ -209,7 +230,7 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
     active = { job: latest, controller: new AbortController() };
     const snapshot = status();
     const work = active;
-    void execute(grant, work, prompt).catch(() => {
+    void execute(grant, work, prompt, image).catch(() => {
       finish(work, "failed");
       if (active === work) active = undefined;
     });
@@ -219,9 +240,9 @@ export function personalPlanSession(deps: Dependencies = dependencies()) {
 
 const codes = { invalid: 400, expired: 401, policy: 412, limit: 429, conflict: 409, unavailable: 503 };
 
-export function personalPlanHandler(): RequestHandler {
-  const parse = express.json({ limit: "256kb", strict: true, inflate: false });
-  const session = personalPlanSession();
+export function personalPlanHandler(session = personalPlanSession()): RequestHandler {
+  const small = express.json({ limit: "32kb", strict: true, inflate: false });
+  const submit = express.json({ limit: "2304kb", strict: true, inflate: false });
   return (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!exclusiveInstallation()) return void res.status(404).json({ error: "disabled" });
@@ -231,10 +252,15 @@ export function personalPlanHandler(): RequestHandler {
     const operation = req.params.operation;
     if (typeof operation !== "string" || !req.is("application/json") || req.originalUrl.includes("?"))
       return void res.status(400).json({ error: "invalid" });
+    const parse = operation === "submit" ? submit : small;
     parse(req, res, (error?: unknown) => {
       if (error || !req.body || typeof req.body !== "object" || Array.isArray(req.body))
         return void res.status(400).json({ error: "invalid" });
-      void session(operation, req.body).then(data => { res.json(data); }, err => {
+      // Connection loss after acceptance means only the response was lost.
+      void session(operation, req.body).then(data => {
+        if (!res.destroyed && !res.writableEnded) res.json(data);
+      }, err => {
+        if (res.destroyed || res.writableEnded) return;
         const reason = err instanceof GrantError ? err.reason : "unavailable";
         res.status(codes[reason]).json({ error: reason });
       });

@@ -24,13 +24,19 @@ Den Schlüssel im Secret Store der eigenen Installation hinterlegen und ausschli
 
 1. In der verbundenen Personal-App **Einstellungen → ChatGPT-Abo** oder das Modellmenü öffnen. Den separaten Betreiberschlüssel einmal eingeben. Die App speichert ihn im lokalen Schlüsselbund für diese Serververbindung.
 2. **Mit ChatGPT fortfahren** wählen. Die Anmeldung erfolgt im Systembrowser bei OpenAI. Die App empfängt den Rückruf auf der lokalen Loopback-Adresse. Der eigene Server tauscht den kurzlebigen Code mit PKCE ein, prüft die Identität und übernimmt spätere Tokenwechsel.
-3. Das gewünschte Modell auswählen, den Auftrag lesen und **Diesen Auftrag im Hintergrund erlauben** aktivieren. Dann **Mit ChatGPT-Abo starten** wählen. Die Freigabe gilt genau für diesen Auftrag. Ein übernommener Textentwurf umfasst weder Anhänge noch den bisherigen Chatverlauf.
+3. Das gewünschte Modell auswählen, den Auftrag lesen und **Diesen Auftrag im Hintergrund erlauben** aktivieren. Dann **Mit ChatGPT-Abo starten** wählen. Die Freigabe gilt genau für diesen Auftrag. Ein übernommener Textentwurf umfasst weder Anhänge noch den bisherigen Chatverlauf. Optional vor der Freigabe über **Foto zur Analyse auswählen** ein einzelnes Bild anfügen. Die Vorschau zeigt die neu kodierte JPEG-Datei. Ein Wechsel des Fotos oder des Modells setzt die Freigabe zurück.
 4. Sobald der Status **In Arbeit** erscheint, kann die App geschlossen werden. Der Server führt den normalen Lukas-Agentenlauf aus. Werkzeuge, Gedächtnis und Subagenten folgen den üblichen Zugriffsregeln. Kritische Schritte benötigen weiterhin ihre Freigabe. Der Modus startet keine neuen, zeitgesteuerten Ziele und erlaubt keine Befehle direkt auf dem Host.
 5. Dasselbe Menü erneut öffnen, um den Stand zu sehen, den Auftrag zu stoppen oder das Ergebnis zu kopieren. Nach unklarer Netzantwort zuerst den Status abrufen. Eine Wiederholung mit einer neuen ID kann bereits ausgeführte Aktionen verdoppeln.
 
+## Medien
+
+Das iPhone bereitet ein gewähltes Foto lokal auf, entfernt die ursprünglichen Metadaten und begrenzt das JPEG auf 1.500.000 Bytes. Erst nach Freigabe erhält der Server das Bild. Das Modell muss Bildeingaben verarbeiten können. Sichtbare vertrauliche Inhalte vorher unkenntlich machen. Die Bilddaten selbst werden nicht auf Geheimnisse geprüft.
+
+Die [Vorschau](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) unterstützt derzeit keine Bilderzeugung, generative Bildbearbeitung, Audio- oder Videoeingabe oder Transkription über diese Anmeldung. Die separate [Bilder-API](https://developers.openai.com/api/docs/guides/image-generation) erfordert eigenen Modellzugang und wird separat abgerechnet. Der Abo-Auftrag schaltet diesen Weg nicht automatisch ein.
+
 ## Daten, Kosten und Stopp
 
-- Die Hintergrundarbeit läuft im eigenen API-Prozess. OpenAI erhält einzelne Anfragen mit dem nötigen Kontext, darunter ggf. Erinnerungen, Werkzeugergebnisse und Bilder. Die Wissenssuche verwendet lokale Text-, Archiv- und Graphdaten. Separat berechnete Embeddings werden in diesem Lauf übersprungen.
+- Die Hintergrundarbeit läuft im eigenen API-Prozess. OpenAI erhält einzelne Anfragen mit dem nötigen Kontext, darunter ggf. Erinnerungen, Werkzeugergebnisse und Bilder. Die Wissenssuche verwendet lokale Text-, Archiv- und Graphdaten. Separat berechnete Embeddings werden in diesem Lauf übersprungen. Die Lukas-Websuche lässt in diesem Modus die kostenpflichtigen Such-APIs von Brave und Modellanbietern aus. Suchbegriffe können an öffentliche Suchdienste gehen.
 - Hauptagent und Unteragenten verwenden dieselbe freigegebene Modellsitzung. Ein Limit, eine abgelaufene Anmeldung oder eine gesperrte Funktion lösen keinen automatischen Wechsel zur API-Abrechnung aus. Freigeschaltete Credits, Werkzeuge externer Dienstleister und Serverbetrieb können Kosten verursachen.
 - Unter **Messwerte** stehen Laufzeit, Schritte des Hauptagenten, Modellaufrufe und gemeldete Eingabe- und Ausgabetokens einschließlich Unteragenten. Aufrufe ohne Tokenwerte werden gesondert gezählt. Diese Zahlen sind keine Prozentangabe für das verbleibende Abo.
 - Ein Auftrag gleichzeitig. Der nächste Auftrag ersetzt das letzte Ergebnis im Abo-Menü. Agentenfortschritt, ausdrücklich gespeicherte Erinnerungen, Werkzeugprotokolle, Dateien und bereits bewirkte Aktionen können unabhängig davon erhalten bleiben. Abbruch stoppt weitere Arbeit, soweit die Werkzeuge Abbruch unterstützen. Er macht bereits ausgeführte Aktionen nicht rückgängig.
@@ -41,6 +47,14 @@ Den Schlüssel im Secret Store der eigenen Installation hinterlegen und ausschli
 
 Die App sendet ausschließlich authentifizierte POST-Anfragen unter `/api/personal-plan/`. Eine Auftrags-ID, Sitzungs-ID und der zuletzt gesehene Auftrag schützen vor doppelter Übermittlung. Der Modellzugriff bleibt auf den asynchronen Kontext des Auftrags begrenzt. L.U.K.A.S. verarbeitet Funktionsaufrufe nach einem abgeschlossenen Antwortstrom und setzt dabei seine bestehenden Regeln durch. Weder der normale Chat noch ein Webhook bekommt Zugriff auf die Abo-Sitzung.
 
-Die synthetischen Testfälle in [personal-plan.test.mjs](personal-plan.test.mjs) und [plan-responses.test.mjs](plan-responses.test.mjs) sind vorbereitet. Der Entwurf enthält keinen Nachweis eines erfolgreichen Live-Laufs oder einer Freigabe für ein gehostetes Produkt.
+## Lokale Tests und späterer Verbrauchsvergleich
+
+Im eingerichteten Repository laufen die Tests mit `NODE_ENV=production node --import tsx --test services/chatgpt/*.test.mjs`. [Anmeldung und Auftragsstatus](personal-plan.test.mjs), [Verbindungsabbruch](plan-connection.test.mjs), [Modellantworten](plan-responses.test.mjs) und [Dashboard-Connect](relay.test.mjs) verwenden lokale Daten. Im Verbindungstest läuft ein HTTP-Server auf der Loopback-Adresse. Modellantworten, Gedächtnisinhalte und die delegierte Tätigkeit sind simuliert. Ein erfolgreicher Geräte- oder Abo-Livetest steht aus.
+
+Für einen späteren Vergleich in beiden Apps einen neuen Chat öffnen und denselben Auftrag mit denselben Eingaben starten. Beispiele für einen kontrollierten Vergleich sind eine Rechnung aus den drei Posten 18,50 €, 7,20 € und 3,30 € oder die Übertragung einer identischen, synthetischen Tabelle aus einem Foto. Für einen separaten Hintergrundtest den Auftrag nach Bestätigung schließen und nach dem Wiederöffnen Ergebnis und Anzahl der Ausführungen prüfen. Keine echten Geschäftsdaten verwenden.
+
+Je Lauf Modell, Uhrzeit, Erfolg, Dauer, verfügbare Tokenwerte und Änderungen der zugehörigen Kontingentanzeige getrennt festhalten. Andere aktive Aufträge und unterschiedliche Kontingente können den Vergleich verfälschen. Fehlende Messwerte offen lassen. Die in Lukas gemessenen Tokens erlauben keine direkte Umrechnung in Abo-Prozente.
+
+Für gehostete oder kostenpflichtige Produkte gibt es das [Interessenformular](https://openai.com/form/sign-in-with-chatgpt-interest/). Eine Einreichung bestätigt weder die Freigabe der Betriebsart noch zusätzliche Medienfunktionen.
 
 [OpenAI-Bedingungen](https://openai.com/policies/sign-in-with-chatgpt-terms/) · [Open-Source-Integration](https://developers.openai.com/siwc/token-sharing-open-source/) · [Eigene VM](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) · [Grenzen der Vorschau](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)

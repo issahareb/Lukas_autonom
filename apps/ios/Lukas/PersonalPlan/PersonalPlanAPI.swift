@@ -71,6 +71,7 @@ struct PersonalPlanAPI {
     }
 
     func forget() throws {
+        _ = try currentCode()
         let result = SecItemDelete(query as CFDictionary)
         guard result == errSecSuccess || result == errSecItemNotFound else { throw Failure.keychain }
     }
@@ -89,6 +90,8 @@ struct PersonalPlanAPI {
     func pair(_ candidate: String) async throws -> Status {
         let key = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         let status: Status = try await request("status", owner: key)
+        // A server switch or sign-out must win over a late pairing response.
+        _ = try currentCode()
         let changes: [String: Any] = [kSecValueData as String: Data(key.utf8),
                                       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         let insert = query.merging(changes) { _, value in value }
@@ -99,14 +102,24 @@ struct PersonalPlanAPI {
     }
 
     func status() async throws -> Status { try await request("status") }
-    func disconnect() async throws -> Status { try await request("disconnect") }
+    func disconnect(session: String?, previous: String?) async throws -> Status {
+        let expected: Any = (session as Any?) ?? NSNull()
+        let last: Any = (previous as Any?) ?? NSNull()
+        return try await request("disconnect", ["session": expected, "previous": last])
+    }
     func cancel(_ id: String) async throws -> Status { try await request("cancel", ["id": id]) }
 
     /// Only call from the one-job confirmation action. Never retry a submission.
-    func submit(id: String, previous: String?, session: String, model: String, prompt: String) async throws -> Status {
+    func submit(id: String, previous: String?, session: String, model: String, prompt: String,
+                image: Data? = nil) async throws -> Status {
         let last: Any = (previous as Any?) ?? NSNull()
-        return try await request("submit", ["id": id, "previous": last, "session": session, "model": model,
-                                            "prompt": prompt, "background": true])
+        var body: [String: Any] = ["id": id, "previous": last, "session": session, "model": model,
+                                   "prompt": prompt, "background": true]
+        if let image {
+            guard image.count <= 1_500_000, image.starts(with: [0xff, 0xd8, 0xff]) else { throw Failure.unexpected }
+            body["image"] = "data:image/jpeg;base64," + image.base64EncodedString()
+        }
+        return try await request("submit", body)
     }
 
     func connect() async throws -> Status {
@@ -120,6 +133,12 @@ struct PersonalPlanAPI {
                   parts.queryItems?.filter({ $0.name == "redirect_uri" }).map({ $0.value ?? "" }) == [redirect.absoluteString],
                   let url = parts.url else { throw Failure.unexpected }
             return url
+        }
+        // Returning from a second-factor app can leave the app's Face ID
+        // curtain up briefly. Never deliver a callback while locked.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while app.isLocked, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(150))
         }
         return try await request("exchange", ["callback": callback.absoluteString])
     }
@@ -146,7 +165,7 @@ struct PersonalPlanAPI {
         message.setValue("application/json", forHTTPHeaderField: "Content-Type")
         message.setValue("Bearer " + code, forHTTPHeaderField: "Authorization")
         message.setValue(key, forHTTPHeaderField: "X-Lukas-Plan-Owner")
-        message.httpBody = try JSONSerialization.data(withJSONObject: body)
+        message.httpBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
         let (data, response) = try await Self.session.data(for: message)
         _ = try currentCode()
         guard let http = response as? HTTPURLResponse, http.url == url else { throw Failure.unexpected }

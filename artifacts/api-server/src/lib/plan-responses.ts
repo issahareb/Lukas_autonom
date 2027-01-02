@@ -58,7 +58,10 @@ function transcript(messages: Input["messages"], withTools: boolean) {
   const items: Fields[] = [];
   const previous = new Set<string>();
   const pending = new Set<string>();
-  let sentImage = false;
+  // Scan tool text and instructions separately from bounded image bytes.
+  // Never run the text classifier on a base64-encoded screenshot.
+  const images: { part: Fields; data: string }[] = [];
+  let imageBytes = 0;
   function history(item: Fields) {
     // A tool-free final pass still needs the evidence. Keep it unprivileged,
     // with no callable tools or native call items on the wire.
@@ -89,8 +92,12 @@ function transcript(messages: Input["messages"], withTools: boolean) {
         if (part.type === "refusal") return { type: "input_text", text: part.refusal };
         if (part.type === "image_url" && role === "user" &&
             /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(part.image_url.url)) {
-          sentImage = true;
-          return { type: "input_image", image_url: part.image_url.url, detail: part.image_url.detail ?? "auto" };
+          const data = part.image_url.url;
+          imageBytes += data.length;
+          if (imageBytes > 16 * 1024 * 1024) stop("unsupported");
+          const image: Fields = { type: "input_image", detail: part.image_url.detail ?? "auto" };
+          images.push({ part: image, data });
+          return image;
         }
         stop("unsupported");
       });
@@ -111,7 +118,8 @@ function transcript(messages: Input["messages"], withTools: boolean) {
   }
   if (pending.size || !items.length) stop("unsupported");
   inspect(items);
-  return { items, previous, sentImage };
+  for (const { part, data } of images) part.image_url = data;
+  return { items, previous, sentImage: images.length > 0 };
 }
 
 function failure(code: unknown, status: number): never {
@@ -141,6 +149,7 @@ function completed(response: Fields, names: Set<string>, ids: Set<string>) {
       if (item.namespace !== namespace || !validName(item.name) || !names.has(item.name) ||
           !validID(item.call_id) || ids.has(item.call_id) || typeof item.arguments !== "string" ||
           !toolArguments(item.arguments)) stop("policy");
+      inspect(toolArguments(item.arguments));
       ids.add(item.call_id);
       toolCalls.push({ id: item.call_id, name: item.name, arguments: item.arguments });
       continue;
