@@ -165,6 +165,11 @@ struct ConversationView: View {
                 conversation
             }
         }
+        // Scope this gesture to the page underneath the floating composer.
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded {
+            if isWriting { isWriting = false }
+        })
         .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) {
