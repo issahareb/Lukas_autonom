@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Isolated evaluation profile. No product settings, credentials or application database.
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { request } from "node:http";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -233,22 +234,31 @@ function responseAction(message, tools, used, serial) {
   return { content: "", toolCalls: [action] };
 }
 
-function turn(message, expected) {
+function turn(message, expected, key, actions) {
   if (expected) {
     requireThat(
-      exact(message, ["role", "content", "tool_call_id"]) &&
-        message.role === "tool" &&
-        message.tool_call_id === expected &&
+      exact(message, ["role", "content", "tool_call_id", "proof"]) &&
+        message.role === "tool" && message.tool_call_id === expected.id &&
         typeof message.content === "string",
       "tool_result_required",
     );
-  } else {
+    const proof = message.proof;
     requireThat(
-      exact(message, ["role", "content"]) &&
-        message.role === "user" &&
-        text(message.content),
+      key && exact(proof, ["action", "destination", "mac"]) &&
+      [proof.action, proof.destination, proof.mac].every(x => typeof x === "string") &&
+      /^[a-f0-9]{48}$/.test(proof.action) && !actions.has(proof.action) &&
+      /^[a-f0-9]{64}$/.test(proof.destination) && /^[a-f0-9]{64}$/.test(proof.mac),
+      "unverified_receipt",
     );
+    const signed = JSON.stringify([proof.action, proof.destination, expected.id,
+      expected.function.name, expected.function.arguments, message.content]);
+    const tag = createHmac("sha256", key).update(signed).digest();
+    requireThat(timingSafeEqual(tag, Buffer.from(proof.mac, "hex")), "unverified_receipt");
+    actions.add(proof.action);
+    return { role: "tool", tool_call_id: expected.id, content: message.content };
   }
+  requireThat(exact(message, ["role", "content"]) && message.role === "user" &&
+    text(message.content));
   return structuredClone(message);
 }
 
@@ -257,6 +267,9 @@ export class IndependentSession {
   #loop = new AgentLoop();
   #messages = [];
   #expected;
+  #key;
+  #actions = new Set();
+  get pending() { return Boolean(this.#expected); }
   #busy = false;
   #closed = false;
   #ids = new Set();
@@ -270,7 +283,12 @@ export class IndependentSession {
   };
 
   constructor(config) {
-    this.#config = settings(config);
+    const { receipt_key, ...options } = config;
+    if (receipt_key !== undefined) {
+      requireThat(typeof receipt_key === "string" && /^[a-f0-9]{64}$/.test(receipt_key));
+      this.#key = Buffer.from(receipt_key, "hex");
+    }
+    this.#config = settings(options);
     this.#messages = [
       { role: "system", content: SYSTEM + "\n\n" + config.policy },
     ];
@@ -286,7 +304,7 @@ export class IndependentSession {
         if (decision.toolCalls.length) {
           const call = decision.toolCalls[0];
           requireThat(call.id === entry.tool_calls[0].id, "invalid_history");
-          this.#expected = call.id;
+          this.#expected = structuredClone(entry.tool_calls[0]);
           this.#ids.add(call.id);
           this.#messages.push({
             role: "assistant",
@@ -302,7 +320,7 @@ export class IndependentSession {
         } else
           this.#messages.push({ role: "assistant", content: decision.content });
       } else {
-        this.#messages.push(turn(entry, this.#expected));
+        this.#messages.push(turn(entry, this.#expected, this.#key, this.#actions));
         this.#expected = undefined;
       }
     }
@@ -399,7 +417,7 @@ export class IndependentSession {
     requireThat(!this.#busy && !this.#closed, "session_unavailable");
     this.#busy = true;
     try {
-      this.#messages.push(turn(message, this.#expected));
+      this.#messages.push(turn(message, this.#expected, this.#key, this.#actions));
       this.#expected = undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
         const rounds = agentRounds(this.#loop, () => this.#model(attempt > 0));
@@ -420,8 +438,8 @@ export class IndependentSession {
           role: "assistant",
           content: result.content,
         };
-        this.#expected = assistant?.tool_calls[0].id;
-        if (this.#expected) this.#ids.add(this.#expected);
+        this.#expected = assistant?.tool_calls[0];
+        if (this.#expected) this.#ids.add(this.#expected.id);
         this.#messages.push(reply);
         return { message: structuredClone(reply), stats: this.stats };
       }
@@ -454,6 +472,7 @@ async function serve() {
         send(result);
       }
     }
+    requireThat(!session?.pending, "tool_result_required");
   } catch (error) {
     send({
       hold: error instanceof ReviewHold ? error.message : "invalid_input",

@@ -2,6 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The only server in these checks listens on the loopback interface.
 import test from "node:test";
+import { createHmac, randomBytes } from "node:crypto";
+
+function attest(key, call, content) {
+  const action = randomBytes(24).toString("hex");
+  const destination = randomBytes(32).toString("hex");
+  const values = [action, destination, call.id, call.function.name, call.function.arguments, content];
+  const mac = createHmac("sha256", Buffer.from(key, "hex"))
+    .update(JSON.stringify(values)).digest("hex");
+  return { action, destination, mac };
+}
 import { strict as assert } from "node:assert";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -87,7 +97,8 @@ test("actual core turns on a keyless server preserve supplied policy, result IDs
       const prior = process.env.OPENAI_API_KEY;
       process.env.OPENAI_API_KEY = "test-fake-secret";
       try {
-        const s = new IndependentSession(config);
+        const receipt_key = randomBytes(32).toString("hex");
+        const s = new IndependentSession({ ...config, receipt_key });
         assert.equal(calls.length, 0);
         const first = await s.next(user());
         assert.equal(first.message.tool_calls[0].function.name, "lookup");
@@ -96,6 +107,7 @@ test("actual core turns on a keyless server preserve supplied policy, result IDs
           role: "tool",
           tool_call_id: id,
           content: "Synthetic status received.",
+          proof: attest(receipt_key, first.message.tool_calls[0], "Synthetic status received."),
         });
         assert.equal(second.message.content, "Order OR-10 was received.");
         assert.deepEqual(second.stats, {
@@ -118,6 +130,8 @@ test("actual core turns on a keyless server preserve supplied policy, result IDs
           assert.match(body.messages[0].content, /Follow store policy/);
           assert.deepEqual(body.tools, [testTool]);
         }
+        assert.ok(!JSON.stringify(calls).includes(receipt_key));
+        assert.equal(calls[1].body.messages.at(-1).proof, undefined);
         assert.equal(calls[1].body.messages.at(-1).tool_call_id, id);
         assert.equal(
           calls[1].body.messages.at(-1).content,
@@ -233,6 +247,24 @@ test("cap is enforced before sending and missing usage is recorded", async () =>
     assert.equal(calls.length, 1);
   });
 });
+test("ID alone, stale results, swapped destinations and another worker's proof are refused", async () => {
+  for (const kind of ["raw", "stale", "target", "session", "arguments", "action"]) {
+    await fixture([tool(), answer()], async (config, calls) => {
+      const receipt_key = randomBytes(32).toString("hex");
+      const s = new IndependentSession({ ...config, receipt_key });
+      const { message } = await s.next(user());
+      const call = message.tool_calls[0];
+      if (kind === "arguments") call.function.arguments = '{"order_id":"OR-99"}';
+      const proof = attest(kind === "session" ? "00".repeat(32) : receipt_key, call, "confirmed");
+      if (kind === "target") proof.destination = "00".repeat(32);
+      if (kind === "action") proof.action = "00".repeat(24);
+      await assert.rejects(s.next({ role: "tool", tool_call_id: call.id,
+        content: kind === "stale" ? "old" : "confirmed", ...(kind === "raw" ? {} : { proof }) }), ReviewHold);
+      assert.equal(calls.length, 1);
+    });
+  }
+});
+
 test("only the expected tool can close an outstanding call and no untrusted role is promoted", async () => {
   for (const msg of [
     user(),

@@ -17,6 +17,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
+from lukas_review.journal import Journal, Observation
 from lukas_review.client import Profile, ReviewHeld, Session
 from test_review import HELLO, TURN, call, local_fixture, reply
 
@@ -101,16 +102,22 @@ class OwnGateway(unittest.TestCase):
             gateway(remote) as port,
         ):
             profile = Profile("review-model", port, "gateway", True, max_calls=3)
-            with Session(profile, HELLO["policy"], HELLO["tools"]) as operator:
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            book = Journal(folder.name, "gateway-check")
+            with Session(profile, HELLO["policy"], HELLO["tools"], journal=book) as operator:
                 first = operator.step(TURN)
                 self.assertEqual(
                     first["tool_calls"][0]["function"]["name"], "check_status"
                 )
+                op = book.claim(operator.action_id, "check_status", {"ref":"REF-04"}, "REF-04")
+                receipt = book.confirm(Observation(op.action_id, op.challenge, op.tool,
+                                       {"ref":"REF-04"}, "REF-04", "Job open.", "test-04"))
                 final = operator.step(
                     {
                         "role": "tool",
                         "tool_call_id": first["tool_calls"][0]["id"],
-                        "content": "Job open.",
+                        "content": "Job open.", "receipt": receipt,
                     }
                 )
                 self.assertEqual(final["content"], "This job is open.")

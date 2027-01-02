@@ -11,6 +11,7 @@ import os
 from dataclasses import replace
 
 from .client import Profile, ReviewHeld, Session, decode, encode, require
+from .journal import Journal, digest
 
 # The upstream package loads .env files at import. Set these in the launcher
 # before importing any τ² module. Never run the host next to real credentials.
@@ -105,6 +106,23 @@ class LukasAgent(LLMAgent):
         self._session = None
         self._state = None
         self._closed = False
+        self._journal = self._authorize = self._ticket = self._receipt = None
+
+    def bind_host(self, journal, authorize):
+        """Install the trusted runner sidecar before get_init_state, never via model options."""
+        require(self._session is None and not self._closed and type(journal) is Journal
+                and self._journal is None and callable(authorize), "invalid_host_binding")
+        self._journal, self._authorize = journal, authorize
+
+    @property
+    def dispatch_ticket(self):
+        return self._ticket
+
+    def confirm(self, observation):
+        """The executor supplies observed evidence before delivering its ToolMessage."""
+        require(self._ticket is not None and not self._closed
+                and observation.action_id == self._ticket.action_id, "unexpected_receipt")
+        self._receipt = self._journal.confirm(observation)
 
     def set_seed(self, seed):
         require(self._session is None and not self._closed, "task_already_started")
@@ -120,6 +138,7 @@ class LukasAgent(LLMAgent):
             self.system_prompt,
             [t.openai_schema for t in self.tools],
             frames,
+            journal=self._journal,
         )
         return self._state
 
@@ -140,8 +159,24 @@ class LukasAgent(LLMAgent):
                 isinstance(message, (UserMessage, ToolMessage)), "unexpected_host_role"
             )
             before = self.stats
-            result = self._session.step(_frame(message))
+            frame = _frame(message)
+            if isinstance(message, ToolMessage):
+                require(self._receipt is not None, "receipt_required")
+                frame["receipt"] = self._receipt
+            result = self._session.step(frame)
+            self._ticket = self._receipt = None
             answer = _assistant(result, before, self.stats)
+            if answer.tool_calls:
+                call = answer.tool_calls[0]
+                require(self._authorize is not None, "host_approval_required")
+                approved = self._authorize(call.name, decode(encode(call.arguments)))
+                require(type(approved) is tuple and len(approved) == 3, "host_approval_required")
+                tool, arguments, destination = approved
+                require(tool == call.name and digest(arguments) == digest(call.arguments),
+                        "approval_changed")
+                self._ticket = self._journal.claim(
+                    self._session.action_id, tool, arguments, destination
+                )
             state.messages.extend([message, answer])
             return answer, state
         except BaseException:

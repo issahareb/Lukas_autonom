@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import unittest
+import tempfile
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
+from lukas_review.journal import Journal, Observation
 from lukas_review.client import Profile, ReviewHeld, Session, decode, encode
 
 
@@ -120,13 +122,17 @@ TURN = {"role": "user", "content": "Look up REF-04."}
 
 
 class PublicBridge(unittest.TestCase):
-    def run_driver(self, frames, port, *flags):
+    def run_driver(self, frames, port, *flags, trusted=False):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        book = Journal(temporary.name, "test-task")
         cmd = [
             sys.executable,
             "-I",
             "-S",
             "-B",
             str(BASE / "review.py"),
+            "--journal-dir", temporary.name, "--task-id", "test-task",
             "--port",
             str(port),
             "--max-calls",
@@ -146,6 +152,18 @@ class PublicBridge(unittest.TestCase):
                 "HTTP_PROXY": "http://127.0.0.1:1",
             },
         ):
+            if trusted:
+                with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as proc:
+                    proc.stdin.write(encode(frames[0]) + encode(frames[1]))
+                    proc.stdin.flush()
+                    ready, first = proc.stdout.readline(), proc.stdout.readline()
+                    ticket = book.claim(decode(first)["action_id"], "check_status",
+                                        {"ref": "REF-04"}, "REF-04")
+                    receipt = book.confirm(Observation(ticket.action_id, ticket.challenge,
+                        "check_status", {"ref":"REF-04"}, "REF-04", "Job open.", "test-04"))
+                    out, err = proc.communicate(encode(frames[2] | {"receipt": receipt}), timeout=20)
+                    return subprocess.CompletedProcess(cmd, proc.returncode, ready + first + out, err)
             return subprocess.run(
                 cmd,
                 check=False,
@@ -170,11 +188,11 @@ class PublicBridge(unittest.TestCase):
                         },
                     ],
                     port,
-                    *flags,
+                    *flags, trusted=True,
                 )
                 self.assertEqual(res.returncode, 0)
                 ready, first, last = map(decode, res.stdout.splitlines())
-                self.assertEqual(ready, {"ready": True, "schema": "lukas.agent.v1"})
+                self.assertEqual(ready, {"ready": True, "schema": "lukas.agent.v2"})
                 self.assertEqual(first["message"]["tool_calls"][0]["id"], "call_1")
                 self.assertEqual(last["message"], reply("This job is open."))
                 self.assertEqual(last["stats"]["calls"], 2)
@@ -297,11 +315,14 @@ class PublicBridge(unittest.TestCase):
             decode(b'{"port": 1,"port": 2}')
         with self.assertRaises(ReviewHeld):
             encode({"value": float("nan")})
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
         with local_fixture([call("check_status", {"ref": "REF-04"})]) as (
             port,
             requests,
         ):
-            with Session(Profile("test", port), "Synthetic example.", CATALOG) as s:
+            with Session(Profile("test", port), "Synthetic example.", CATALOG,
+                         journal=Journal(folder.name, "wrong-id")) as s:
                 s.step(TURN)
                 with self.assertRaisesRegex(ReviewHeld, "^tool_result_required$"):
                     s.step(
