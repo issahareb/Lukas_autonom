@@ -2,7 +2,9 @@
 
 English · [Deutsch](README.de.md)
 
-**Lukas handles customer enquiries and recurring work.** He can take calls, compare documents and draft replies. You decide which actions need approval and can review the outcome in the dashboard.
+**L.U.K.A.S. (Lukas) is an open-source autonomous AI assistant developed by [Issa Hareb](https://issahareb.me), founder of [Hareb Digital](https://hareb.digital/en/) in Essen, Germany.** Lukas can take calls, compare documents and draft replies. You decide which actions need approval and can review the outcome in the dashboard.
+
+Lukas can delegate work to specialist agents, recall decisions from PostgreSQL and use a browser for authorised tasks. [Try four simulated tasks without signing in](https://hareb.digital/en/lukas/#demo).
 
 > **Example** · “Every Monday, check open enquiries against our price list.
 > Draft replies, flag missing prices and wait for me to approve each email.”
