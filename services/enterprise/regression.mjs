@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Integration fixture. Only a disposable, loopback Postgres database is permitted.
 import "./review-evidence.test.mjs";
+import "./runtime-ready.test.mjs";
+import { observeRuntime } from "./runtime-ready.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -163,7 +165,7 @@ try {
       "services/enterprise/supervisor.mjs",
     ],
     {
-      stdio: ["ignore", "inherit", "inherit"],
+      stdio: ["ignore", "inherit", "inherit", "ipc"],
       env: {
         PATH: process.env.PATH,
         PORT: "18087",
@@ -187,14 +189,8 @@ try {
       },
     },
   );
-  for (let i = 0; i < 80; i++) {
-    if (child.exitCode !== null) throw Error("Server failed");
-    try {
-      if ((await fetch(base + "/health")).ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  assert.equal((await fetch(base + "/health")).status, 200);
+  const ready = observeRuntime(child, base);
+  await ready(0);
   assert.equal(payloads.length, 0, "Startup contacted the configured model endpoint");
   assert.equal((await q(
     `SELECT 1 FROM ${ns}.enterprise_releases WHERE revision=$1`,
@@ -314,7 +310,10 @@ try {
         await checkPreview(english,"Approve and run");
         assert.match(await english.innerText("#identity"), /owner/i);
         assert.match(await english.innerText("#agentCards"), /Analysis & strategy/);
-        assert.match(await english.innerText("#usageLimits"), /40 tasks per day.*10 per person/);
+        assert.match(
+          await english.innerText("#usageLimits"),
+          /^Today you have 10 of 10 tasks left\. The installation has 40 of 40 left\. Each task allows up to 5 model rounds\./,
+        );
         await english.click("#teamNav");
         assert.match(await english.innerText("#accountCapacity"), /Accounts in use/);
         assert.equal(await english.locator("#personRole").inputValue(), "employee");
@@ -878,7 +877,7 @@ try {
   const callsBeforeRestart = payloads.length;
   const approved = await post("restart", { preview: true });
   await post("restart", approved, owner, 202);
-  await new Promise((r) => setTimeout(r, 1600));
+  await ready(1);
   assert.equal((await state()).user.role, "owner");
   await post("restart", approved, owner, 403);
   assert.equal(payloads.length, callsBeforeRestart, "Model called during restart");

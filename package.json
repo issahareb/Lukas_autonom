@@ -50,8 +50,8 @@
     "htmlparser2@10.1.0": { "domutils": "4.1.2" },
     "@esbuild-kit/core-utils": { "esbuild": "0.25.12" },
     "@tailwindcss/typography": { "postcss-selector-parser": "6.1.6" },
-    "test-exclude": { "glob": "^15.0.5", "minimatch": "^11.0.25" },
+    "test-exclude": { "glob": "^15.0.20", "minimatch": "^11.0.25" },
     "typedoc": { "minimatch": "^11.0.25" },
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.3"
   }
 }
