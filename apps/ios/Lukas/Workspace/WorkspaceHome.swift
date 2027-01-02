@@ -168,6 +168,7 @@ struct DeskHome: View {
                         NavigationLink { ResultLinks(model: model) } label: { Label(t("Share results", "Ergebnisse teilen"),systemImage:"square.and.arrow.up") }
                         NavigationLink { FlowLibrary(model:model) } label: { Label(t("Workflows & integrations", "Abläufe & Integrationen"), systemImage:"point.3.connected.trianglepath.dotted") }
                         NavigationLink { SkillStore(model:model) } label: { Label(t("Skill marketplace", "Skill-Marktplatz"),systemImage:"storefront") }
+                        NavigationLink { DeskMemoryOptions(model:model) } label: { Label(t("Memory & skills","Gedächtnis & Skills"),systemImage:"brain") }
                         NavigationLink { DeskPreferences(model:model) } label: { Label(t("Knowledge & preferences", "Wissen & Einstellungen"),systemImage:"slider.horizontal.3") }
                     }
                     discovery(state)
@@ -233,6 +234,11 @@ struct DeskHome: View {
         let topics = s.settings.topics.split(separator:",").map { $0.trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
         let match: (String) -> Bool = { text in topics.isEmpty || topics.contains { text.localizedCaseInsensitiveContains($0) } }
         Section(t("For you", "Für dich")) {
+            if model.owner {
+                NavigationLink { DeskNewsEditor(model:model) } label: {
+                    Label(t("Post news","Neuigkeit veröffentlichen"),systemImage:"square.and.pencil")
+                }
+            }
             ForEach(s.feed.filter { match($0.topic+" "+$0.title) }.prefix(8)) { story in
                 DisclosureGroup(story.title) {
                     Text(story.summary)
