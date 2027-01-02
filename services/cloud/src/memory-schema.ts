@@ -29,6 +29,10 @@ CREATE INDEX IF NOT EXISTS facts_words ON facts USING gin(to_tsvector('simple'::
 CREATE INDEX IF NOT EXISTS facts_preferences ON facts(account_id,id DESC) WHERE cardinality(style_keys)>0;
 CREATE INDEX IF NOT EXISTS facts_style_pending ON facts(id) WHERE style_keys IS NULL;
 CREATE INDEX IF NOT EXISTS facts_vector_pending ON facts(id) WHERE memory_bits IS NULL;
+CREATE INDEX IF NOT EXISTS facts_owner_pending ON facts(account_id,id) WHERE memory_bits IS NULL;
+-- The worker never holds a database connection while encoding. No account data is stored here.
+CREATE TABLE IF NOT EXISTS memory_encoder_lease (
+  singleton boolean PRIMARY KEY CHECK (singleton), token uuid NOT NULL, expires_at timestamptz NOT NULL);
 
 -- Locality-sensitive hashing. Include the owner so unrelated tenants do not share large posting
 -- lists. A hash collision only adds a candidate: every read also checks owner and Hamming distance.

@@ -79,6 +79,33 @@ private final class OpenedChat: @unchecked Sendable {
     func keep(_ detail: ConversationDetail, mark: String?) { lock.withLock { last = mark.map { ($0, detail) } } }
 }
 
+/// An explicit request to attach the extracted text. Never fall back to a
+/// regular upload if this endpoint or its free compute is unavailable.
+public enum AttachmentExtraction: String, Sendable, Identifiable {
+    case ocr, whisper
+
+    public var id: String { rawValue }
+    public static let maxBytes = 1_400_000
+
+    public func permits(_ account: LukasCloud.Account?) -> Bool {
+        guard let account, account.aiAllowed != false, let modal = account.modal else { return false }
+        return modal.available.contains(rawValue) && modal.enabled.contains(rawValue)
+    }
+
+    public func mimeType(forExtension suffix: String) -> String? {
+        switch (self, suffix.lowercased()) {
+        case (.ocr, "png"): "image/png"
+        case (.ocr, "jpg"), (.ocr, "jpeg"): "image/jpeg"
+        case (.ocr, "pdf"): "application/pdf"
+        case (.whisper, "m4a"): "audio/mp4"
+        case (.whisper, "wav"): "audio/wav"
+        case (.whisper, "mp3"): "audio/mpeg"
+        case (.whisper, "webm"): "audio/webm"
+        default: nil
+        }
+    }
+}
+
 /// The user's own Lukas, over the same private API the dashboard uses. The hosted Lukas speaks it
 /// too: there the code is the session of the account.
 public final class HTTPLukas: LukasService {
@@ -409,14 +436,32 @@ public final class HTTPLukas: LukasService {
     }
 
     public func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile] {
+        try await upload(files, to: conversation, extracting: nil)
+    }
+
+    func upload(_ files: [FileToSend], to conversation: Int, extracting mode: AttachmentExtraction?) async throws -> [ChatFile] {
+        if let mode {
+            guard files.count == 1, let file = files.first, !file.data.isEmpty,
+                  file.data.count <= AttachmentExtraction.maxBytes,
+                  mode.mimeType(forExtension: (file.name as NSString).pathExtension) == file.mimeType else {
+                throw LukasError.notLukas
+            }
+        }
         let boundary = "lukas-\(UUID().uuidString)"
-        var request = request("POST", "/attachments/\(conversation)")
+        let suffix = mode.map { "/extract/\($0.rawValue)" } ?? ""
+        var request = request("POST", "/attachments/\(conversation)\(suffix)")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 300
         request.httpBody = Multipart.body(files, boundary: boundary)
         let (head, data) = try await transport.load(request, limit: 1024 * 1024)
         try ServerLine.check(head, data)
-        return try decoded([ChatFile].self, data)
+        let result = try decoded([ChatFile].self, data)
+        if mode != nil {
+            guard result.count == 1, result.first?.mimeType == "text/plain", result.first?.messageId == nil else {
+                throw LukasError.notLukas
+            }
+        }
+        return result
     }
 
     public func removeAttachment(_ id: Int) async throws { _ = try await call("DELETE", "/attachments/file/\(id)") }

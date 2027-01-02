@@ -617,13 +617,22 @@ public final class ChatModel {
     // MARK: Files
 
     public func attach(_ files: [FileToSend]) async {
+        await attach(files, extracting: nil)
+    }
+
+    public func attach(_ files: [FileToSend], extracting mode: AttachmentExtraction?) async {
         guard !files.isEmpty, !isUploading else { return }
         onFlow?(.uploadStarted)
         isUploading = true
         defer { isUploading = false }
         do {
             let id = try await conversation()
-            pending += try await service.upload(Array(files.prefix(5)), to: id)
+            if let mode {
+                guard pending.count < 5, !isBusy, let server = service as? HTTPLukas else { throw LukasError.notLukas }
+                pending += try await server.upload(files, to: id, extracting: mode)
+            } else {
+                pending += try await service.upload(Array(files.prefix(5)), to: id)
+            }
             onFlow?(.uploaded)
         } catch {
             onFlow?(.uploadFailed)

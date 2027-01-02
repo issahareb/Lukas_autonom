@@ -56,6 +56,16 @@ struct SettingsView: View {
                             }
                         } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: { if app.ringsAtOnce { Text(atOnce) } }
                         Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
+                        if let cloud = app.cloud, let account = app.account, let modal = account.modal,
+                           !modal.available.isEmpty || !modal.enabled.isEmpty {
+                            Section {
+                                NavigationLink {
+                                    ModalPermissions(cloud: cloud, accountID: account.id)
+                                } label: {
+                                    Label(t("Optional processing with Modal", "Optionale Verarbeitung mit Modal"), systemImage: "cpu")
+                                }
+                            }
+                        }
                         OwnSection()
                     } else if !app.isDemo {
                         Section(t("Your data", "Deine Daten")) { MemoryImportLink() }
@@ -143,6 +153,68 @@ struct SettingsView: View {
         guard wanted else { app.reminds = false; app.ringsAtOnce = false; Reminders.cancel(); Push.end(); return }
         Task {
             if await Reminders.allow() { app.reminds = true; Reminders.plan(); Push.begin() } else { asksForNotifications = true }
+        }
+    }
+}
+
+private struct ModalPermissions: View {
+    @Environment(AppState.self) private var app
+    let cloud: LukasCloud
+    let accountID: UUID
+    @State private var changing: String?
+    @State private var failure: String?
+
+    var body: some View {
+        Form {
+            if let account = app.account, account.id == accountID, let grant = account.modal {
+                Section {
+                    Text(t("Choose which data Lukas may send to Modal. Processing runs in the European Economic Area. Modal may store technical logs in the US. You can turn each permission off for future requests.",
+                           "Du entscheidest, welche Daten Lukas an Modal senden darf. Die Verarbeitung läuft im Europäischen Wirtschaftsraum. Modal kann technische Protokolle in den USA speichern. Jede Freigabe lässt sich für künftige Anfragen widerrufen."))
+                }
+                Section {
+                    option("background", t("Website previews and scheduled summaries", "Website-Vorschauen und geplante Zusammenfassungen"), grant)
+                    option("embed", t("Index saved memories", "Gespeicherte Erinnerungen für die Suche aufbereiten"), grant)
+                } header: { Text(t("Automatic processing", "Automatische Verarbeitung")) }
+                footer: {
+                    Text(t("Lukas sends the website text, the text supplied in a scheduled summary or the memory being indexed, depending on your selection.",
+                           "Je nach Freigabe übermittelt Lukas den Webseitentext, den Text im geplanten Auftrag oder die jeweilige Erinnerung."))
+                }
+                Section {
+                    option("whisper", t("Transcribe audio", "Audio transkribieren"), grant)
+                    option("ocr", t("Extract text from photos and PDFs", "Text aus Bildern und PDFs erkennen"), grant)
+                } header: { Text(t("Selected files", "Ausgewählte Dateien")) }
+                footer: {
+                    Text(t("Select a file in the chat’s plus menu and confirm each transfer. Only the extracted text is attached.",
+                           "Wähle die Datei im Plus-Menü des Chats und bestätige jede Übertragung einzeln. Nur der erkannte Text wird angehängt."))
+                }
+                if let failure { Text(failure).foregroundStyle(.red) }
+            }
+        }
+        .navigationTitle("Modal")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func option(_ operation: String, _ label: String, _ grant: LukasCloud.ModalPermission) -> some View {
+        if grant.available.contains(operation) || grant.enabled.contains(operation) {
+            Toggle(isOn: Binding(get: { grant.enabled.contains(operation) }, set: { enabled in
+                guard changing == nil, !app.isLocked, app.account?.id == accountID else { return }
+                changing = operation
+                failure = nil
+                Task {
+                    defer { changing = nil }
+                    do {
+                        try await cloud.allowModal(operation, enabled: enabled, revision: grant.revision)
+                        await app.readAccount()
+                    } catch { failure = SignInChoices.explain(error) }
+                }
+            })) {
+                HStack {
+                    Text(label)
+                    if changing == operation { ProgressView() }
+                }
+            }
+            .disabled(changing != nil)
+            .accessibilityIdentifier("modal-permission-" + operation)
         }
     }
 }

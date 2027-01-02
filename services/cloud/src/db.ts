@@ -6,6 +6,7 @@ import pg from "pg";
 import { actionSchema } from "./action-book";
 import { workspaceSchema } from "./workspace/schema";
 import { memorySchema } from "./memory-schema";
+import { modalSchema } from "./modal-budget";
 import { fundingSchema } from "./pool-funding";
 import { poolSchema } from "./pool-schema";
 import { communitySchema } from "./community-schema";
@@ -276,6 +277,7 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       await client.query(workspaceSchema);
       await client.query(poolSchema);
       await client.query(fundingSchema);
+      await client.query(modalSchema);
     });
   } catch (error) {
     await pool.end();

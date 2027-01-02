@@ -213,6 +213,9 @@ struct CommunityDesk: View {
                 if let n = p.meterGaps { LabeledContent(t("Missing readings","Fehlende Messungen"), value: String(n)) }
             }
         }
+        if let credits = stats.pool.modal {
+            ModalCreditsSection(cloud: cloud, credits: credits) { await load() }
+        }
         if let costs = stats.costs {
             Section(t("Metered costs · UTC month", "Erfasste Kosten · UTC-Monat")) {
                 if costs.isEmpty { Text(t("No paid entries yet.", "Noch keine kostenpflichtigen Einträge.")) }
@@ -291,6 +294,78 @@ private struct PoolCostRow: View {
             }
         } label: {
             LabeledContent(name + " · " + bucket, value: money(line.booked + line.estimated + line.pending))
+        }
+    }
+}
+
+private struct ModalCreditsSection: View {
+    let cloud: LukasCloud
+    let credits: LukasCloud.Outcomes.ComputeCredits
+    let refresh: () async -> Void
+    @State private var running = false
+    @State private var confirm = false
+    @State private var score: LukasCloud.ModalScore?
+    @State private var failed = false
+
+    private func usd(_ micros: Int) -> String {
+        (Double(micros) / 1_000_000).formatted(.currency(code: "USD").precision(.fractionLength(2...4)))
+    }
+    private func title(_ operation: String) -> String {
+        switch operation {
+        case "background": return t("Background", "Hintergrund")
+        case "whisper": return "Whisper"
+        case "embed": return t("Memory", "Gedächtnis")
+        case "ocr": return t("Text recognition", "Texterkennung")
+        case "benchmark": return "Benchmark"
+        default: return operation
+        }
+    }
+
+    var body: some View {
+        Section {
+            if !credits.active { Text(t("Paused", "Pausiert")).foregroundStyle(.secondary) }
+            LabeledContent(t("Confirmed allowance", "Bestätigtes Guthaben"), value: usd(credits.allowanceMicros))
+            LabeledContent(t("Reserved", "Gebunden"), value: usd(credits.boundMicros))
+            LabeledContent(t("Available for new jobs", "Für neue Aufträge verfügbar"), value: usd(credits.leftMicros))
+            ForEach(credits.byOperation) { line in
+                LabeledContent(title(line.operation), value: usd(line.boundMicros))
+                Text(t("\(line.completed) finished, \(line.pending) pending, \(line.unknown) unconfirmed",
+                       "\(line.completed) abgeschlossen, \(line.pending) offen, \(line.unknown) unbestätigt")).font(.caption)
+            }
+            if let score = score ?? credits.lastBenchmark {
+                Text(score.model).font(.caption)
+                LabeledContent(t("Last run", "Letzter Lauf"), value: "\(score.correct)/\(score.total) · \(score.elapsedMs) ms")
+                Text(score.comparison.model).font(.caption)
+                LabeledContent(t("Comparison", "Vergleich"), value: "\(score.comparison.correct)/\(score.comparison.total) · \(score.comparison.elapsedMs) ms")
+            }
+            if failed { Text(t("No confirmed result. No automatic retry.", "Kein bestätigtes Ergebnis. Keine automatische Wiederholung.")).foregroundStyle(.orange) }
+            Button { confirm = true } label: {
+                if running { ProgressView() }
+                else { Text(t("Run model benchmark", "Modell-Benchmark starten")) }
+            }
+            .disabled(!credits.canBenchmark || running)
+            .confirmationDialog(t("Use free Modal credits for seven synthetic examples per model?", "Modal-Gratisguthaben für sieben synthetische Beispiele je Modell verwenden?"), isPresented: $confirm, titleVisibility: .visible) {
+                Button(t("Start", "Starten")) { run() }
+                Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+            }
+        } header: { Text(t("Modal · compute credits", "Modal · Gratisguthaben")) }
+        footer: {
+            Text(t("The amounts are conservative reservations for this billing cycle. They do not count as subscription costs or verified savings.",
+                   "Die Beträge sind vorsichtige Reservierungen im Abrechnungszeitraum. Sie zählen weder als Abokosten noch als nachgewiesene Ersparnis."))
+        }
+    }
+
+    private func run() {
+        guard !running, credits.canBenchmark else { return }
+        running = true
+        failed = false
+        score = nil
+        let requestID = UUID()
+        Task {
+            defer { running = false }
+            do { score = try await cloud.modalBenchmark(requestID: requestID) }
+            catch { failed = true }
+            await refresh()
         }
     }
 }
