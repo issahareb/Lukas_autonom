@@ -285,6 +285,9 @@ struct JourneyConsent: View {
     private var recorder: JourneyRecorder { .shared }
     var body: some View {
         Form {
+            Section {
+                NavigationLink(t("Product comparisons", "App-Vergleiche")) { StudySettings(cloud:cloud) }
+            }
             Section(t("Service metrics", "Betriebskennzahlen")) {
                 Text(t("For up to 90 days the service keeps request timings, model choices, retries and error counts linked to your account and the messages. Deleting a chat removes its turn metrics. This is separate from sharing a session.",
                        "Der Dienst speichert bis zu 90 Tage lang Antwortzeiten, Modellwahl, Versuche und Fehlerzahlen mit Bezug zu Konto und Nachrichten. Das Löschen eines Chats entfernt seine Anfragemessungen. Diese Daten sind von der Sitzungsfreigabe getrennt.")).font(.footnote)

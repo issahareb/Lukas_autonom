@@ -701,6 +701,7 @@ export class Chats {
       if(answerId) void recordActivity(this.pool,account,"message_saved").catch(()=>{});
       send({ content });
       const nextMessage = groundedPreview(proposedReply, content);
+      if (turn.sample) turn.sample.preview = !!(answerId && nextMessage);
       if (answerId && nextMessage)
         send({ replyPreview: { conversationID: turn.conversation, messageID: answerId, text: nextMessage } });
     }

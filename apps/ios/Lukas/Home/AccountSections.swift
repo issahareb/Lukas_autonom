@@ -92,6 +92,11 @@ struct AccountSections: View {
                     }.accessibilityIdentifier("tester-comparison")
                 }
                 if let cloud = app.cloud, account.guest == nil {
+                    if account.productStudy != nil {
+                        NavigationLink { StudySettings(cloud: cloud).id(account.id) } label: {
+                            Label(t("Product comparisons", "App-Vergleiche"), systemImage: "slider.horizontal.3")
+                        }
+                    }
                     NavigationLink { JourneyConsent(cloud: cloud, account: account.id).id(account.id) } label: {
                         Label(t("Share usage", "Nutzung teilen"), systemImage: "hand.raised")
                     }

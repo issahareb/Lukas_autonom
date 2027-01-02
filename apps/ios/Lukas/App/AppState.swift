@@ -10,6 +10,11 @@ import SwiftUI
 @MainActor @Observable
 final class AppState {
     static let shared = AppState()
+    @ObservationIgnored var productSignals = Set<String>()
+    func clearProductStudy() {
+        account?.productStudy = nil
+        productSignals.removeAll()
+    }
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
     let homeWeather = HomeWeather()
@@ -366,6 +371,7 @@ final class AppState {
         if self.service != nil { homeWeather.setVisible(false); homeWeather.setEnabled(false) }
         self.service = service
         diagnostics.enable(false)
+        productSignals.removeAll()
         diagnostics = LocalDiagnostics()
         JourneyRecorder.shared.stop(background: true)
         JourneyRecorder.shared.notice = nil
@@ -400,7 +406,13 @@ final class AppState {
         let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
         if choosesModel { model.choice = choice }
         if !service.isDemo {
-            model.onFlow = { [weak journal = diagnostics] event in journal?.record(event) }
+            model.onFlow = { [weak self, weak journal = diagnostics] event in
+                journal?.record(event)
+                guard let self, self.diagnostics === journal else { return }
+                if event == .leftWhileBusy || event == .stopRequested {
+                    self.productSignal(.progress,event.rawValue)
+                }
+            }
         }
         model.onSeen = { [weak self] in self?.conversations?.saw($0) }
         // Without questions left the text stays in the field, and the sign-in comes up. It can be closed each time.

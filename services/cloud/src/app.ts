@@ -40,6 +40,7 @@ import { learnedRoutes, sharePages } from "./learned";
 import { Guests } from "./guests";
 import { deleteAccount, Refused, xReturn, type Identity, type Outcome } from "./identity";
 import { PhoneRequests, application, decision, validId } from "./phone-requests";
+import { offerTrial, productRoutes } from "./product-trials";
 import { journeyRoutes } from "./journey";
 import { overview, detail, eventFor, recordActivity, resetQuota, saveComparison } from "./operator-insights";
 import { Invites } from "./invites";
@@ -188,6 +189,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     next(await invites.isOwner(who(req))?undefined:missing(req));
   });
   app.use("/api/cloud/journeys",limit(90,MINUTE,"privacy-journeys"));
+  app.use("/api/cloud/product-trials",limit(45,MINUTE,"product-participation"));
+  productRoutes(app,pool,who);
   journeyRoutes(app,pool,who,days);
   app.get(stats,async(req,res)=>{
     const after=String(req.query.after??"");
@@ -247,6 +250,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
+      productStudy: await offerTrial(pool,account).catch(()=>null),
       personalKnowledge: await chats.personalStatus(account),
       ...(await hasPersonalHistory(pool,account) ? { personalHistory: true } : {}),
       mailbox: row.mailbox, storage: { used: await usedStorage(pool, account), ...capacity(plan), ...(capacity(plan).maxFile ? { chatLimit: plan.storage, chatUsed: await chatStorage(pool,account) } : {}) }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, phoneRequests: acceptsLines && row.ways.length > 0 && row.guest === null, owner,
@@ -471,6 +475,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      productStudies: await list("SELECT trial,arm,consent,entered,build,test_account FROM product_trials WHERE person=$1"),
+      productPreviews: await list("SELECT p.request FROM product_trials t JOIN product_previews p USING(ticket) WHERE t.person=$1"),
+      productSignals: await list("SELECT t.trial,s.event,s.at FROM product_trials t JOIN product_signals s USING(ticket) WHERE t.person=$1"),
       usageSessions: await list("SELECT id,started,last_at,consent,replay,build,closed FROM journey_sessions WHERE account_id=$1"),
       usageTimeline: await list("SELECT e.* FROM journey_events e JOIN journey_sessions s ON s.id=e.session_id WHERE s.account_id=$1 ORDER BY e.session_id,seq"),
       turnMetrics: await list("SELECT * FROM journey_turns WHERE account_id=$1 ORDER BY at"),

@@ -47,6 +47,30 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let preview = studyPreview, app.productArm(.followup) == "B", !hasFocus {
+                HStack(spacing:8) {
+                    Button {
+                        guard studyPreview == preview, chat.draft.isEmpty, !hasFocus,
+                              app.productArm(.followup) == "B" else { return }
+                        dismissedReply = preview
+                        chat.draft = preview.text
+                        hasFocus = true
+                        app.productSignal(.followup,"inserted")
+                    } label: {
+                        Label { Text(verbatim:preview.text).lineLimit(3).multilineTextAlignment(.leading) }
+                            icon: { Image(systemName:"arrow.turn.down.right") }
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }.accessibilityIdentifier("study-followup")
+                    Button {
+                        dismissedReply = preview
+                        app.productSignal(.followup,"dismissed")
+                    } label: { Image(systemName:"xmark").frame(width:44,height:44) }
+                        .accessibilityLabel(t("Hide","Ausblenden"))
+                }
+                .padding(.leading,12).font(.subheadline)
+                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))
+                .onAppear { app.productSignal(.followup,"visible") }
+            }
             if hasFocus, !commands.isEmpty { CommandList(commands: commands, choose: choose).transition(.opacity.combined(with: .offset(y: 8))) }
             let waiting = chat.waiting.filter { $0.state != .sending }
             if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }
@@ -93,6 +117,9 @@ struct Composer: View {
         .padding(.horizontal, 12)
         .animation(still ? nil : .snappy(duration: 0.25), value: commands)
         .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
+        .onChange(of: studyPreview?.messageID,initial:true) { _, id in
+            if id != nil { app.productSignal(.followup,"exposed") }
+        }
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.30)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .onChange(of: addMenu) { _, choice in perform(choice) }
@@ -137,8 +164,17 @@ struct Composer: View {
 
     @State private var dismissedReply: ReplySuggestion?
 
-    private var suggestedReply: ReplySuggestion? {
-        guard hasFocus, !app.isLocked, app.chat === chat, chat.draft.isEmpty,
+    private var suggestedReply: ReplySuggestion? { hasFocus ? eligibleReply : nil }
+
+    private var studyPreview: ReplySuggestion? {
+        guard activeBar, !app.isMeeting, !app.showsPlans, app.voice == nil, app.brain.entry == nil,
+              !app.isConnecting, !app.showsSuggestions, addMenu == .closed, chat.waiting.isEmpty,
+              app.productArm(.followup) != nil else { return nil }
+        return eligibleReply
+    }
+
+    private var eligibleReply: ReplySuggestion? {
+        guard !app.isLocked, app.chat === chat, chat.draft.isEmpty,
               !chat.isBusy, !chat.isLoading, !chat.isUploading, chat.problem == nil,
               chat.pending.isEmpty, chat.waiting.isEmpty, chat.about == nil,
               chat.openApprovals.isEmpty, chat.clarification == nil, chat.handover == nil,
@@ -159,7 +195,9 @@ struct Composer: View {
         guard !value.isEmpty || !chat.draft.isEmpty else { return }
         let current = suggestedReply
         if current == preview { dismissedReply = preview }
-        chat.draft = preview.replacingSpace(value, draft: chat.draft, current: current)
+        let next = preview.replacingSpace(value, draft: chat.draft, current: current)
+        if value == " ", current == preview, next == preview.text { app.productSignal(.followup,"inserted") }
+        chat.draft = next
     }
 
     private var messageField: some View {
@@ -173,6 +211,7 @@ struct Composer: View {
                     .foregroundStyle(.secondary).lineLimit(7)
                     .fixedSize(horizontal: false, vertical: true)
                     .allowsHitTesting(false).accessibilityHidden(true)
+                    .onAppear { if studyPreview != nil { app.productSignal(.followup,"visible") } }
             }
             TextField(label, text: input, prompt: Text(preview == nil ? label : ""), axis: .vertical)
                 .lineLimit(1...7).focused($hasFocus)

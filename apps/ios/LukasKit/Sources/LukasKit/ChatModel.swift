@@ -69,6 +69,7 @@ public final class ChatModel {
     @ObservationIgnored private var stopRequested = false
     public private(set) var confirmedAnswers = 0
     public private(set) var replySuggestion: ReplySuggestion?
+    public private(set) var requestBegan: Date?
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
@@ -295,6 +296,7 @@ public final class ChatModel {
         failedSavedID = nil
         problem = nil
         stopRequested = false
+        requestBegan = Date()
         onFlow?(.started)
         sent = (files, notice)
         let start = ChatTurn(question: text)

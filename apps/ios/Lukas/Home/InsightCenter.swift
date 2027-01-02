@@ -58,6 +58,7 @@ struct InsightCenter: View {
                     usage(r)
                     QualityPanel(report: r)
                     PoolPanel(report: r)
+                    if let product = r.product { ProductPanel(results:product) }
                     experiments(r)
                 } else { ProgressView() }
             }
@@ -180,7 +181,7 @@ struct InsightCenter: View {
         }
     }
     @ViewBuilder private func experiments(_ r: Report) -> some View {
-        Section(t("Experiments · 30-day cohorts","A/B-Tests · 30-Tage-Gruppen")) {
+        Section(t("Plan comparisons · 30-day cohorts","Tarifvergleiche · 30-Tage-Gruppen")) {
             LabeledContent(t("Active","Aktiv"),value:r.trial.isEmpty ? t("Off","Aus") : r.trial)
             ForEach(r.experiments.indices,id:\.self) { i in
                 let a = r.experiments[i]
@@ -376,6 +377,9 @@ private struct InsightAnalysis: View {
             facts.append("Requests=\(q.requests), saved=\(q.saved), failed=\(q.failed), limited=\(q.limited), tool errors=\(q.toolErrors), switches=\(q.switches), positive=\(q.positive), negative=\(q.negative), first text median=\(seconds(q.firstMs))")
         }
         if p.mode != "off" { facts.append("UTC month paid month cost=\(money(p.bookedPerPaidMonthEUR)), target=\(money(p.targetEUR)), remaining=\(money(p.left)), unfunded=\(money(p.unfundedEUR))") }
+        for g in report.product?.groups ?? [] where !g.tester && g.mature > 0 {
+            facts.append("Voluntary \(g.trial) \(g.arm), 24h accounts=\(g.mature), eligible UI seen=\(g.exposed), \(g.outcome), saved=\(g.saved)/\(g.requests), D7=\(g.d7)/\(g.n7), average paid charges booked=\(money(g.booked,"USD")). Descriptive only, no winner.")
+        }
         for wait in report.waits {
             facts.append("First outcome after seconds bucket lower bound \(wait.bucket), -1 unknown: n=\(wait.n), left=\(wait.departed), stopped=\(wait.stopped), background=\(wait.background), saved=\(wait.saved)")
         }
@@ -589,5 +593,108 @@ private struct ReplayFrame: View {
             if events[mid].ms <= time { lo = mid + 1 } else { hi = mid }
         }
         return lo
+    }
+}
+
+private extension LukasCloud.ProductGroups.Group {
+    var outcome: String {
+        switch ProductTest(rawValue:trial) {
+        case .setup: "First saved reply within ten minutes=\(quick)/\(mature)"
+        case .progress: "Stopped requests=\(stopped)/\(requests)"
+        case .followup: "Continued within ten minutes=\(followed)/\(previews)"
+        case nil: ""
+        }
+    }
+}
+
+private struct ProductPanel: View {
+    let results: LukasCloud.ProductGroups
+
+    var body: some View {
+        Section {
+            LabeledContent(t("Active","Aktiv"),value:ProductTest(rawValue:results.active)?.name ?? t("Off","Aus"))
+            if results.groups.isEmpty {
+                Text(t("No participants in the past 90 days.","Keine Teilnahmen in den letzten 90 Tagen."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(results.groups.indices,id:\.self) { i in
+                let g = results.groups[i]
+                if let test = ProductTest(rawValue:g.trial) {
+                    DisclosureGroup {
+                        LabeledContent(t("Assigned","Zugeteilt"),value:String(g.assigned))
+                        LabeledContent(t("24 h complete","24 h vollständig"),value:String(g.mature))
+                        LabeledContent(t("Reached the UI","Ansicht erreicht"),value:fraction(g.exposed,g.mature))
+                        actions(test,g)
+                        quality(g)
+                    } label: {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(test.name + " · " + g.arm + (g.tester ? t(" · Test access"," · Testzugang") : ""))
+                                .font(.headline)
+                            Text(variant(test,g.arm)).font(.caption).foregroundStyle(.secondary)
+                            switch test {
+                            case .setup:
+                                metric(t("Reply in 10 min","Antwort in 10 Min."),g.quick,g.mature)
+                            case .progress:
+                                metric(t("Stopped","Gestoppt"),g.stopped,g.requests)
+                            case .followup:
+                                metric(t("Continued in 10 min","Weiter in 10 Min."),g.followed,g.previews)
+                            }
+                        }.padding(.vertical,4)
+                    }
+                }
+            }
+        } header: {
+            Text(t("App A/B tests · 90 days","A/B-Tests der App · 90 Tage"))
+        } footer: {
+            Text(t("First 24 hours after joining. Day 1 and day 7 each require a complete follow-up day. Test access is classified at enrollment. Small groups and repeated requests can distort the comparison. No automatic winner.",
+                   "Erste 24 Stunden ab Teilnahme. Für Tag 1 und Tag 7 zählt jeweils ein vollständiger Folgetag. Testzugänge werden bei Eintritt getrennt. Kleine Gruppen und viele Anfragen einzelner Konten können das Bild verzerren. Keine automatische Gewinnerwahl."))
+        }
+    }
+
+    private func metric(_ title:String,_ n:Int,_ total:Int) -> some View {
+        Text(title + " · " + fraction(n,total)).font(.subheadline).monospacedDigit()
+    }
+
+    private func variant(_ test:ProductTest,_ arm:String) -> String {
+        switch test {
+        case .setup: arm == "A" ? t("Standard setup","Bisherige Einrichtung") : t("Draft the first task immediately","Erste Aufgabe sofort entwerfen")
+        case .progress: arm == "A" ? t("Current status","Bisheriger Status") : t("Status, time and completed steps","Status, Zeit und erledigte Schritte")
+        case .followup: arm == "A" ? t("Suggestion on focus","Vorschlag im Textfeld") : t("Also visible before focus","Auch vor dem Antippen sichtbar")
+        }
+    }
+
+    @ViewBuilder private func actions(_ test:ProductTest,_ g:LukasCloud.ProductGroups.Group) -> some View {
+        switch test {
+        case .setup:
+            if g.arm == "B" {
+                LabeledContent(t("Opened draft","Entwurf geöffnet"),value:fraction(g.used,g.mature))
+            }
+            Text(t("First saved answer within 10 minutes of joining.","Erste gespeicherte Antwort binnen 10 Minuten ab Teilnahme.")).font(.caption)
+        case .progress:
+            LabeledContent(t("Stop tapped","Stopp angetippt"),value:fraction(g.cancellations,g.mature))
+            LabeledContent(t("Left while waiting","Beim Warten verlassen"),value:fraction(g.departed,g.mature))
+            Text(t("Stops per request. Leaving the view is counted separately per account.","Stopps je Anfrage. Das Verlassen der Ansicht zählt separat je Konto.")).font(.caption)
+        case .followup:
+            LabeledContent(t("Suggestion shown","Vorschlag gesehen"),value:fraction(g.visible,g.mature))
+            LabeledContent(t("Inserted","Übernommen"),value:fraction(g.used,g.mature))
+            if g.arm == "B" { LabeledContent(t("Hidden","Ausgeblendet"),value:fraction(g.dismissed,g.mature)) }
+            Text(t("Next user message in the same chat per answer with a suggestion. The wording can differ.",
+                   "Nächste Nutzernachricht im selben Chat je Antwort mit Vorschlag. Der Wortlaut kann abweichen.")).font(.caption)
+        }
+    }
+
+    @ViewBuilder private func quality(_ g:LukasCloud.ProductGroups.Group) -> some View {
+        LabeledContent(t("Accounts with request","Konten mit Anfrage"),value:fraction(g.activated,g.mature))
+        LabeledContent(t("Accounts with reply","Konten mit Antwort"),value:fraction(g.answered,g.mature))
+        LabeledContent(t("Saved replies","Gespeicherte Antworten"),value:fraction(g.saved,g.requests))
+        LabeledContent(t("Error or limit","Fehler oder Limit"),value:fraction(g.failed,g.requests))
+        LabeledContent(t("Helpful / rated","Hilfreich / bewertet"),value:fraction(g.positive,g.rated))
+        LabeledContent(t("Active reset","Aktiver Reset"),value:fraction(g.resets,g.mature))
+        LabeledContent(t("Day 1","Tag 1"),value:fraction(g.d1,g.n1))
+        LabeledContent(t("Day 7","Tag 7"),value:fraction(g.d7,g.n7))
+        Text(t("Paid usage per account · 24 h","Bezahlte Nutzung je Konto · 24 h")).font(.caption).foregroundStyle(.secondary)
+        LabeledContent(t("Booked","Gebucht"),value:money(g.booked,"USD"))
+        LabeledContent(t("Estimated","Geschätzt"),value:money(g.estimated,"USD"))
+        LabeledContent(t("Held","Reserviert"),value:money(g.held,"USD"))
     }
 }

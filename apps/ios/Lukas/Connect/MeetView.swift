@@ -14,6 +14,7 @@ struct MeetView: View {
     @State private var hasRestored = false
     @State private var leaving = false
     @State private var saveFailed = false
+    @State private var firstTask = ""
     private let cloud: LukasCloud
     @State private var other: OtherAI?
     @State private var hasCopied = false
@@ -33,6 +34,17 @@ struct MeetView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(meeting.answered, id: \.self) { step in answer(step).transition(.opacity.combined(with: .offset(y: 26))) }
+                        if meeting.step == .name, meeting.answered.isEmpty, !meeting.isBusy,
+                           app.account?.productStudy?.name == ProductTest.setup.rawValue {
+                            StudyChoice(cloud:cloud,setup:true)
+                            if let arm = app.productArm(.setup) {
+                                Group {
+                                    if arm == "B" { quickStart }
+                                    else { Color.clear.frame(height:1) }
+                                }
+                                .onAppear { app.productSignal(.setup,"exposed") }
+                            }
+                        }
                         now.padding(.top, meeting.answered.isEmpty ? 6 : 12)
                         Color.clear.frame(height: 1).id("end")
                     }
@@ -81,6 +93,33 @@ struct MeetView: View {
               let account = app.account else { return }
         saveFailed = !Keychain.saveSetup(.init(server: cloud.address.url.absoluteString,
                                               account: account.id, draft: meeting.draft))
+    }
+
+    @ViewBuilder private var quickStart: some View {
+        if let chat = app.chat, chat.draft.isEmpty, chat.conversationId == nil, !chat.isBusy,
+           chat.pending.isEmpty, !chat.isUploading, chat.waiting.isEmpty {
+            VStack(alignment:.leading,spacing:10) {
+                Text(t("What can I do for you first?", "Was soll ich zuerst für dich tun?")).font(.headline)
+                TextField(t("Your first task", "Deine erste Aufgabe"),text:$firstTask,axis:.vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(1...4).accessibilityIdentifier("study-first-task")
+                Button(t("Continue in chat", "Im Chat weiter"),systemImage:"arrow.right") {
+                    let text = firstTask.trimmingCharacters(in:.whitespacesAndNewlines)
+                    guard app.cloud === cloud, app.chat === chat, chat.draft.isEmpty,
+                          chat.conversationId == nil, !chat.isBusy, chat.pending.isEmpty, !text.isEmpty,
+                          !leaving, app.productArm(.setup) == "B" else { return }
+                    app.productSignal(.setup,"draftOpened")
+                    chat.draft = text
+                    app.tab = .chat
+                    later()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(firstTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                Text(t("Review and send it yourself. Setup can wait.",
+                       "Du prüfst und sendest selbst. Die Einrichtung kannst du später fortsetzen."))
+                    .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+            }
+        }
     }
 
     private func later() {

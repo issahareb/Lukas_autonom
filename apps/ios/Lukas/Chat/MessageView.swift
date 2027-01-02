@@ -269,6 +269,13 @@ private struct EntryView: View {
 
 /// The running answer: what was asked, what Lukas is doing and what he has written so far.
 struct TurnView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var phase
+    private var measuredArm: String? {
+        guard app.tab == .chat, app.chat === chat, !app.showsChats, !app.showsTools, !app.isMeeting,
+              !app.showsPlans, app.voice == nil, phase == .active else { return nil }
+        return app.productArm(.progress)
+    }
     let chat: ChatModel
     let turn: ChatTurn
     let open: (ChatFile) -> Void
@@ -284,7 +291,24 @@ struct TurnView: View {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {
                     HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true, follows: false).frame(width: 44, height: 44)
-                    Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
+                        if measuredArm == "B", let began = chat.requestBegan {
+                            let completed = turn.entries.reduce(0) { n, entry in
+                                if case .step(let step) = entry, step.ok { return n + 1 }
+                                return n
+                            }
+                            HStack(spacing:6) {
+                                Text(began, style:.timer).monospacedDigit()
+                                if completed > 0 { Text(t("· \(completed) steps completed","· \(completed) Schritte erledigt")) }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("study-live-progress")
+                        }
+                    }
+                    .onChange(of:measuredArm,initial:true) { _, arm in
+                        if arm != nil { app.productSignal(.progress,"exposed") }
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 .environment(\.chatReaction, turn.phase == .starting || turn.phase == .thinking ? turn.reaction : nil)

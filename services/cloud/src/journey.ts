@@ -6,6 +6,7 @@ import type pg from "pg";
 import { inTransaction, type Db } from "./db";
 import { outcomes } from "./community";
 import { budgetSummary, costBreakdown } from "./portfolio";
+import { markPreview, productMetrics } from "./product-trials";
 import { currentTrial, metrics } from "./workspace/experiments";
 
 export const journeySchema = `
@@ -66,7 +67,7 @@ export function validBatch(list:unknown,replay:boolean,previous:number):list is 
 }
 
 export type RoutingSample = {attempts:number; errors:number; switches:number; previous?:string;
-  first?:number; response?:number; stopped?:boolean; toolErrors?:number};
+  preview?:boolean; first?:number; response?:number; stopped?:boolean; toolErrors?:number};
 export function measuredRoute(s:RoutingSample|undefined,model:string,ok:boolean) {
   if(!s)return;
   s.attempts++;
@@ -92,6 +93,7 @@ export async function finishTurn(db:Db,request:number,turn:{
     ON CONFLICT DO NOTHING`,[request,s.response??null,turn.account,turn.startedAt,result,model,
       Math.max(0,Date.now()-turn.startedAt.getTime()),s.first??null,s.attempts,s.switches,s.toolErrors??0,
       s.errors,turn.own?null:turn.micros/1e6,build]);
+  if(s.preview)await markPreview(db,turn.account,request);
 }
 
 const root="/api/cloud/journeys";
@@ -274,5 +276,5 @@ async function report(db:Db,days:number,account:string) {
     FROM observations GROUP BY 1`,[days])).rows;
   return {total,screens,paths,actions,heat,waits,versions,quality,active,patterns,
     cohort:await outcomes(db),pool:await budgetSummary(db,account),costs:await costBreakdown(db),
-    trial:currentTrial(),experiments:await metrics(db)};
+    product:await productMetrics(db),trial:currentTrial(),experiments:await metrics(db)};
 }

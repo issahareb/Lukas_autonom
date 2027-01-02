@@ -88,6 +88,7 @@ public final class LukasCloud: Sendable {
         public var owner: Bool?
         public var canGrantPlans: Bool?
         public var temporaryPlan: Bool?
+        public var productStudy: ProductStudy?
         /// Whether this service can write news. Everything else about it: `news()`.
         public var news: Bool?
         /// The AI providers this account pays itself, the one in use first. nil: this service keeps no keys.
@@ -1029,6 +1030,7 @@ extension LukasCloud {
         }
         public let waits: [Wait]
         public let patterns: [Pattern]
+        public let product: ProductGroups?
         public let trial: String, experiments: [Experiment]
     }
     public func beginJourney(replay: Bool, build: Int) async throws -> UUID {
@@ -1054,5 +1056,39 @@ extension LukasCloud {
     }
     public func timeline(_ id: UUID, after: Int) async throws -> Timeline {
         try await line.get("/cloud/operator/journeys/sessions/" + id.uuidString.lowercased(), query: ["after":String(after)])
+    }
+}
+
+extension LukasCloud {
+    public struct ProductStudy: Decodable, Equatable, Sendable {
+        public let name: String
+        public let arm: String?
+        public let ticket: UUID?
+        public let expiry: Date?
+        public let eligible: Bool
+    }
+    public struct ProductGroups: Decodable, Sendable {
+        public struct Group: Decodable, Sendable {
+            public let trial, arm: String
+            public let tester: Bool
+            public let assigned, mature, exposed, visible, used, departed, cancellations, dismissed: Int
+            public let quick, resets, activated, answered, n1, d1, n7, d7: Int
+            public let requests, saved, failed, stopped, positive, rated, previews, followed: Int
+            public let booked, estimated, held: Double?
+        }
+        public let active: String
+        public let groups: [Group]
+    }
+    public func joinStudy(_ name: String, build: Int) async throws {
+        _ = try await line.call("POST", "/cloud/product-trials",
+                                body: ["trial":name, "consent":1, "build":build])
+    }
+    public func leaveStudies() async throws {
+        _ = try await line.call("DELETE", "/cloud/product-trials")
+    }
+    public func studySignal(_ study: ProductStudy, event: String) async throws {
+        guard let ticket = study.ticket, let expiry = study.expiry, expiry > Date() else { return }
+        _ = try await line.call("POST", "/cloud/product-trials/signal",
+                                body: ["trial":study.name, "event":event, "ticket":ticket.uuidString.lowercased()])
     }
 }
