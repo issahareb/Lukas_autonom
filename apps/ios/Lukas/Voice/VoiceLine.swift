@@ -59,6 +59,7 @@ final class VoiceLine: NSObject, VoiceWire, WKScriptMessageHandler, WKNavigation
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
         switch body["kind"] as? String {
+        case "ready": signal?(.ready)
         case "offer": if let sdp = body["sdp"] as? String { signal?(.offer(sdp)) }
         case "event": if let text = body["text"] as? String { signal?(.event(text)) }
         case "level": signal?(.level(mine: body["mine"] as? Double ?? 0, his: body["his"] as? Double ?? 0))

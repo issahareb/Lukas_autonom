@@ -9,6 +9,7 @@ struct SpokenChatPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @State private var talk = SpokenChat()
+    @State private var waitingSince = Date()
     let chat: ChatModel
 
     private var title: String {
@@ -16,9 +17,12 @@ struct SpokenChatPage: View {
         case .ready: t("Talk to Lukas", "Mit Lukas sprechen")
         case .starting: t("Connecting…", "Verbindung wird aufgebaut …")
         case .connectingVideo: t("Waiting for video", "Warte auf Video")
-        case .listening: t("Listening", "Ich höre zu")
+        case .listening: talk.device.checking ?? t("Listening", "Ich höre zu")
         case .review: t("Share this picture?", "Dieses Bild teilen?")
-        case .waiting: t("Waiting for Lukas", "Lukas arbeitet")
+        case .waiting:
+            if talk.localReply { t("Review request","Freigabe prüfen") }
+            else if talk.live { t("Analysing video","Video wird ausgewertet") }
+            else { VoiceWorkView.phase(chat) }
         case .reading: t("Lukas is speaking", "Lukas spricht")
         case .stopped: t("Conversation ended", "Gespräch beendet")
         }
@@ -37,6 +41,17 @@ struct SpokenChatPage: View {
                     Text(title).font(.title2.weight(.semibold)).multilineTextAlignment(.center).accessibilityIdentifier("spoken-status")
                     if let message = talk.notice { Text(message).foregroundStyle(.secondary) }
                     if !talk.running { setup }
+                    if talk.device.review != nil, scene == .active, !app.isLocked {
+                        VoiceReviewCard(device:talk.device)
+                    } else if !talk.live && !talk.localReply && (talk.phase == .waiting || talk.phase == .reading) {
+                        if talk.phase == .waiting {
+                            Text(waitingSince,style:.timer).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        VoiceWorkView(chat:chat,finished:talk.phase == .reading)
+                    }
+                    if !talk.running && (chat.turn?.frontier?.isOpen == true || chat.recoveredCard?.isOpen == true || !chat.openApprovals.isEmpty || chat.clarification != nil || chat.handover != nil) {
+                        Button(t("Review in chat","Im Chat prüfen")) { dismiss() }.buttonStyle(.bordered)
+                    }
                     if talk.source == .screen && (talk.live ? talk.phase == .connectingVideo : talk.phase == .listening) {
                         if talk.live {
                             Text(t("Start the iOS broadcast below. Stop from the system recording indicator or here.", "Starte unten die iOS-Übertragung. Beende sie über die Aufnahmeanzeige von iOS oder hier."))
@@ -65,7 +80,9 @@ struct SpokenChatPage: View {
                     }
                     if talk.phase == .reading {
                         Button(t("Skip and listen", "Überspringen und zuhören")) { talk.interruptReading() }.buttonStyle(.bordered)
-                        Text(talk.answer).multilineTextAlignment(.leading)
+                        if !talk.localReply || scene == .active && !app.isLocked {
+                            Text(talk.answer).multilineTextAlignment(.leading)
+                        }
                     }
                     if talk.running {
                         Text(talk.useBackground ? t("Background audio on · up to 5 minutes", "Hintergrundton aktiv · bis zu 5 Minuten") : t("Only while open", "Nur bei geöffneter App"))
@@ -83,12 +100,24 @@ struct SpokenChatPage: View {
                 }
             }
             .toolbar {
+                if !talk.running && !app.isDemo {
+                    ToolbarItem(placement:.primaryAction) {
+                        NavigationLink { VoicePreferences() } label: { Label(t("Voice chat settings","Sprachchat-Einstellungen"),systemImage:"gearshape") }
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(t("Close", "Schließen")) { talk.stop(); dismiss() }
                 }
             }
         }
         .interactiveDismissDisabled(talk.running)
+        .onChange(of:talk.phase) { _,phase in if phase == .waiting { waitingSince = Date() } }
+        .onChange(of:talk.running,initial:true) { _,running in
+            if !running && talk.source == .microphone { talk.useBackground = app.backgroundVoice && !app.locksWithFaceID }
+        }
+        .onChange(of:app.backgroundVoice) { _,value in
+            if !talk.running && talk.source == .microphone { talk.useBackground = value && !app.locksWithFaceID }
+        }
         .onChange(of: scene) { _, value in talk.scene(value, app: app) }
         .onChange(of: app.isLocked) { _, locked in if locked { talk.stop(); dismiss() } }
         .onChange(of: app.chat.map { ObjectIdentifier($0) }) { _, _ in talk.stop(); dismiss() }
@@ -115,7 +144,9 @@ struct SpokenChatPage: View {
             Text(t("The iPhone transcribes your voice locally. After a pause, your words are sent as a normal chat message. Chat history, model settings and usage limits apply. Lukas reads each reply aloud and listens again.",
                    "Das iPhone erkennt Sprache lokal. Nach einer Pause gehen deine Worte als normale Nachricht in diesen Chat. Verlauf, Modellwahl und Verbrauchslimits gelten weiter. Lukas liest die Antwort vor und hört danach wieder zu."))
             }
-            Picker(t("Source", "Quelle"), selection: Binding(get: { talk.source }, set: { talk.choose($0) })) {
+            Picker(t("Source", "Quelle"), selection: Binding(get: { talk.source }, set: { talk.choose($0)
+                if !talk.running && $0 == .microphone { talk.useBackground = app.backgroundVoice && !app.locksWithFaceID }
+            })) {
                 Text(t("Voice", "Sprache")).tag(SpokenChat.Source.microphone)
                 Text(t("Camera", "Kamera")).tag(SpokenChat.Source.camera)
                 if !app.locksWithFaceID { Text(t("Screen", "Bildschirm")).tag(SpokenChat.Source.screen) }

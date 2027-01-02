@@ -72,6 +72,13 @@ struct SettingsView: View {
                             NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
                         }
                     }
+                    if !app.isDemo && !app.isSignedOut {
+                        Section {
+                            NavigationLink { VoicePreferences() } label: {
+                                Label(t("Voice chat","Sprachchat"),systemImage:"waveform")
+                            }.accessibilityIdentifier("settings-voice")
+                        }
+                    }
                     Section(t("About the app", "Über die App")) {
                         if !app.isDemo {
                             NavigationLink(t("Diagnostics", "Diagnose")) { DiagnosticsView(journal: app.diagnostics) }

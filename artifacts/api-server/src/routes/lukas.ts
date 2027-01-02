@@ -37,7 +37,7 @@ import { packZip } from "../lib/zip";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { z } from "zod";
 import { logger } from "../lib/logger";
-import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
+import { createLiveWebRtcSession, closeLiveSession, iphoneActivity } from "../lib/ai/live-session";
 
 const router = Router();
 for (const [group, paths] of [
@@ -620,6 +620,7 @@ router.post("/lukas/live-session", async (req, res) => {
     if (res.destroyed || setup.signal.aborted) return;
     const session = await createLiveWebRtcSession({
       sdp: parsed.data.sdp,
+      iphoneVoice:req.body?.iphoneVoice===true,
       instructions, connectionSignal: setup.signal,
       visibility: "private",
       allowTools: true,
@@ -640,6 +641,15 @@ router.post("/lukas/live-session", async (req, res) => {
       error: localizedCopy.voiceConnectionCouldNotSet,
     });
   }
+});
+
+router.post("/lukas/live-session/:sessionId/activity", (req,res)=>{
+  res.setHeader("Cache-Control","no-store");
+  const parsed=LiveClose.safeParse(req.body);
+  const report=parsed.success && moduleEnabled("voice")
+    ? iphoneActivity(String(req.params.sessionId),parsed.data.closeToken) : undefined;
+  if(!report)return void res.sendStatus(404);
+  res.json(report);
 });
 
 router.post("/lukas/live-session/:sessionId/close", async (req, res) => {

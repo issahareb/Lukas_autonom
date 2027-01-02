@@ -79,6 +79,7 @@ public protocol LukasService: AnyObject, Sendable {
 
     /// Answers the phone's half of a voice connection with the other half.
     func openVoice(_ sdp: String) async throws -> VoiceConnection
+    func voiceActivity(_ connection: VoiceConnection) async throws -> VoiceActivity?
     func closeVoice(_ connection: VoiceConnection) async
 
     /// Lukas' browser, for the person who looks or takes the wheel.
@@ -99,6 +100,7 @@ public protocol LukasService: AnyObject, Sendable {
 }
 
 extension LukasService {
+    public func voiceActivity(_ connection: VoiceConnection) async throws -> VoiceActivity? { nil }
     public func actionReviews(in conversation: Int) async throws -> [ActionReview] { [] }
     public func review(_ action: ActionReview, as outcome: ReviewOutcome) async throws { throw LukasError.notLukas }
     public func wear(accent hex: UInt32) async throws {}

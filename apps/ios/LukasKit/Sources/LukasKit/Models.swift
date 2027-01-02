@@ -312,6 +312,8 @@ public struct OutgoingMessage: Equatable, Sendable {
     public var notice: Int?
     public var language: String
     public var choice: ModelChoice
+    /// Use the voice presentation of this chat turn. Carries no additional permissions.
+    public var iphoneVoice = false
     /// Written before the last answer was there. It cannot be the yes to anything in it.
     public var hasWaited: Bool
     /// Names this turn, so that "stop" never hits a newer one.

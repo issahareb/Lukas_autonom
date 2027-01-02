@@ -275,7 +275,9 @@ struct Composer: View {
 
     private func startVoice() {
         AnswerReader.shared.stop()
-        if app.isHosted { spokenChat = true }
+        // WebKit can suspend microphone capture when its window is hidden.
+        // Opt in before starting so the native session owns audio throughout.
+        if app.isHosted || (!app.isDemo && app.backgroundVoice && !app.locksWithFaceID) { spokenChat = true }
         else if !app.isDemo && !app.agreedToVoice { asksForVoice = true }
         else { app.voice = CGPoint(x: button.midX, y: button.midY) }
     }

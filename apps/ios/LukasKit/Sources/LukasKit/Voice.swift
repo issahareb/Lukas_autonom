@@ -44,7 +44,19 @@ public struct VoiceTranscript: Equatable, Sendable {
     }
 }
 
+public struct VoiceActivity: Decodable, Equatable, Sendable {
+    public struct Row: Decodable, Equatable, Identifiable, Sendable {
+        public let id: Int
+        public let kind, target, state: String
+    }
+    public let phase: String
+    public let seconds: Int
+    public let rows: [Row]
+}
+
 public enum VoiceSignal: Equatable, Sendable {
+    /// Only after accepting the remote answer and opening the data channel.
+    case ready
     /// The phone's half of the connection.
     case offer(String)
     /// A message of the voice model, as JSON.
@@ -74,6 +86,12 @@ public enum VoiceSignal: Equatable, Sendable {
 
     public private(set) var phase = Phase.connecting
     public private(set) var transcript = VoiceTranscript()
+    public private(set) var activity: VoiceActivity?
+    public private(set) var statusUnavailable = false
+    public private(set) var receivedInput = false
+    @ObservationIgnored private var statusTask: Task<Void,Never>?
+    @ObservationIgnored private var statusService: (any LukasService)?
+    @ObservationIgnored private var started = false
     public var isMuted = false { didSet { if isMuted != oldValue { wire?.mute(isMuted) } } }
     /// For drawing, many times a second. Nobody observes them.
     @ObservationIgnored public private(set) var mine = 0.0
@@ -88,6 +106,7 @@ public enum VoiceSignal: Equatable, Sendable {
 
     public convenience init(service: any LukasService, wire: any VoiceWire) {
         self.init(open: { try await service.openVoice($0) }, close: { await service.closeVoice($0) }, wire: wire)
+        statusService = service
     }
     init(open: @escaping @Sendable (String) async throws -> VoiceConnection, close: @escaping @Sendable (VoiceConnection) async -> Void, wire: any VoiceWire) {
         self.open = open
@@ -98,7 +117,8 @@ public enum VoiceSignal: Equatable, Sendable {
     public var isOver: Bool { switch phase { case .ended, .failed: true; default: false } }
 
     public func start(patience limit: Duration = .seconds(45)) {
-        guard patience == nil, !isOver else { return }
+        guard !started, !isOver else { return }
+        started = true
         patience = Task { [weak self] in
             try? await Task.sleep(for: limit)
             if !Task.isCancelled { self?.finish(.failed(.slow)) }
@@ -111,6 +131,7 @@ public enum VoiceSignal: Equatable, Sendable {
     private func hear(_ signal: VoiceSignal) {
         guard !isOver else { return }
         switch signal {
+        case .ready: if connection != nil { ready() }
         case .offer(let sdp): Task { await connect(sdp) }
         case .event(let text): read(text)
         case .level(let mine, let his): measure(mine, his)
@@ -119,14 +140,41 @@ public enum VoiceSignal: Equatable, Sendable {
         }
     }
 
+    private func ready() {
+        patience?.cancel()
+        if phase == .connecting { phase = .listening }
+    }
+
+    private func watch(_ connection:VoiceConnection) {
+        guard let service = statusService, !service.isDemo else { return }
+        statusTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let report = try await service.voiceActivity(connection)
+                    guard !Task.isCancelled, self?.isOver == false else { return }
+                    self?.activity = report
+                    self?.statusUnavailable = report == nil
+                    if report == nil { return }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.activity = nil
+                    self?.statusUnavailable = true
+                    if case LukasError.server(status:404, message:_) = error { return }
+                }
+                do { try await Task.sleep(for:.milliseconds(1500)) } catch { return }
+            }
+        }
+    }
+
     private func connect(_ sdp: String) async {
-        guard connection == nil else { return }
+        guard !isOver, connection == nil else { return }
         do {
             let connection = try await open(sdp)
             // Hung up while it was ringing. The session exists and costs money until somebody ends it.
             guard !isOver else { return await close(connection) }
             self.connection = connection
             wire?.accept(connection.sdp)
+            watch(connection)
         } catch LukasError.server(status: _, message: let message) {
             finish(.failed(.refused(message)))
         } catch { finish(.failed(.lost)) }
@@ -145,11 +193,13 @@ public enum VoiceSignal: Equatable, Sendable {
     private func read(_ text: String) {
         guard let event = try? JSONDecoder().decode(Event.self, from: Data(text.utf8)) else { return }
         switch event.type {
-        case "session.started":
-            patience?.cancel()
-            if phase == .connecting { phase = .listening }
+        case "session.started": ready()
         case "session.input_transcript.delta", "session.output_transcript.delta":
             guard let delta = event.delta, let start = event.start_ms, let end = event.end_ms else { return }
+            if !delta.isEmpty {
+                ready()
+                if event.type.contains("input") { receivedInput = true }
+            }
             transcript.add(delta, isMine: event.type.contains("input"), start: start, end: end, id: event.event_id)
         case "session.closed": finish(.ended)
         case "error": finish(.failed(.refused(event.error?.message.map { String($0.prefix(300)) })))
@@ -160,6 +210,7 @@ public enum VoiceSignal: Equatable, Sendable {
     private func measure(_ mine: Double, _ his: Double) {
         self.mine = isMuted ? 0 : min(1, max(0, mine))
         self.his = min(1, max(0, his))
+        if phase == .connecting, connection != nil, self.his > 0.03 { ready() }
         guard phase == .listening || phase == .speaking else { return }
         let now = ContinuousClock.now
         if self.his > 0.03 { lastHeard = now }
@@ -173,6 +224,9 @@ public enum VoiceSignal: Equatable, Sendable {
         guard !isOver else { return }
         self.phase = phase
         patience?.cancel()
+        statusTask?.cancel()
+        statusTask = nil
+        activity = nil
         mine = 0
         his = 0
         wire?.stop()

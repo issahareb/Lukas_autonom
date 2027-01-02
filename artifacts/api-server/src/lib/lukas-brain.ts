@@ -100,6 +100,7 @@ export async function runLukasTurn(opts: {
   onScopedRound?: (round: Pick<LukasModelResult, "content" | "toolCalls" | "usage" | "finishReason">,
     results: string[]) => void;
   onModelUsed?: (name:string)=>void;
+  iphoneWork?: import("./ai/iphone-work").IPhoneWork;
   onToolStep?: (step: ToolStep) => Promise<void>;
   hasPendingUpdate?: () => boolean;
   /** Stop future model/tool work when the caller leaves or the task expires. */
@@ -163,7 +164,7 @@ export async function runLukasTurn(opts: {
       routingTask,
     })) + workProgressContext() + calendarContext(opts.userText)) + (opts.systemPromptExtra ? "\n\n" + opts.systemPromptExtra : "");
   opts.signal?.throwIfAborted();
-  let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
+  let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { iphoneVoice:!!opts.iphoneWork, stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
   opts.signal?.throwIfAborted();
   const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: "system", content: opts.systemPromptOverride != null || !tools.length ? systemPrompt : systemPrompt + readPlanningHint },
@@ -227,6 +228,7 @@ export async function runLukasTurn(opts: {
     // Heavy task -> Premium model (never with a fixed profile).
     const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, difficulty, source);
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
+    opts.iphoneWork?.thinking();
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
       allowFallback: !fixedRoute,
@@ -279,6 +281,7 @@ export async function runLukasTurn(opts: {
       }
       const input = checked.input;
       const workStep = await startWorkStep(tc);
+      const complete=opts.iphoneWork?.start(tc.name,input);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
@@ -291,7 +294,7 @@ export async function runLukasTurn(opts: {
           lease,
           child,
           receiptBook,
-          voice: opts.voice,
+          voice: opts.voice, iphoneVoice:!!opts.iphoneWork,
           rawUserMessage: opts.userText,
           turnStartedAt,
           progressKey: opts.progressKey,
@@ -380,6 +383,10 @@ export async function runLukasTurn(opts: {
             autonom: opts.ohneZieleUndTagebuch === true,
           });
         }
+      }
+      if (complete) {
+        const value=String(message.content??"").trim();
+        complete(!!value && !isFailure(value) && !/"(?:ok|success)"\s*:\s*false/.test(value.slice(0,100)),value);
       }
       if (opts.onToolStep) {
         const resultText = String(message.content ?? "");

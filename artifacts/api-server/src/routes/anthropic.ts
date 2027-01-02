@@ -60,6 +60,7 @@ import { callLukasModel, requestEffort, type LukasModelResult } from "../lib/ai/
 import type { StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
 import { selfImage } from "../lib/self-image";
 import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
+import { voiceAnswer } from "../lib/ai/iphone-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { MessageModel, ToolStep } from "@workspace/db";
 import type { Response } from "express";
@@ -467,7 +468,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "");
 
     // Only the chat model proposes a follow-up. The voice pass must never generate metadata.
-    const systemPrompt = basePrompt + (preview.enabled ? replyPreviewInstruction : "");
+    const iphoneVoice=privateTurn && req.headers["x-lukas-voice"]==="1";
+    const systemPrompt = basePrompt + (preview.enabled ? replyPreviewInstruction : "") +
+      (iphoneVoice?"\nSpoken request. Give the result or a specific blocker. Use github_read_path with pull for PRs. Never announce work you have not started. No repeated holding messages. App settings require an on-device review.":"");
     let expression = "neutral";
     for (const message of history) for (const step of (message.steps ?? []) as ToolStep[]) {
       if (!step.ok || !["set_expression", "mcp_call"].includes(step.tool)) continue;
@@ -483,6 +486,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
 
     const language = thoughtLanguage(req.body.sprache);
     const copy = language === "en" ? english : localizedCopy;
+    let gitRead=false,gitFailure=false;
     const stepsValue: ToolStep[] = [];
     const videoFiles = pendingAttachments.filter(a => attachmentKind(a.mimeType,a.filename) === "video");
     const hasVideo = videoFiles.length>0;
@@ -672,7 +676,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
-    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided, interactive: true });
+    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided, interactive: true, iphoneVoice:iphoneVoice && !guided });
     // Allowed on the card in this chat: run exactly that action first, then let the model go on.
     const approved = await approvedCall(req.body.freigabe, convId);
     if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);
@@ -943,7 +947,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
           const film = observedName === "motion_video";
           const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
-            signal,
+            signal, iphoneVoice:iphoneVoice && !guided,
             motionVideo: (order, stop) => motionVideoTool(order, {
               conversationId: convId, language, signal: stop,
               allow: () => turn.video(currentRoute ?? routeNow(iteration), (language === "en" ? motionEn : motionDe).reason),
@@ -972,6 +976,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
             throw Error("Workspace command interrupted. Outcome unknown. Verify before repeating.");
           const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
           if (toolResult === staged) read?.commit();
+          if(iphoneVoice && toolCall.name.startsWith("github_") && !isFailure(toolResult)) {
+            if(!/\b(?:prs?\b|pull[\s-]*requests?)/i.test(content) ||
+               (toolCall.name==="github_read_path" && input.pull!==undefined && toolResult.includes('"files":[')))
+              gitRead=true;
+          }
           outcomes.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Remember output — see lib/learning.ts. No model call, no interpretation, just what
@@ -1215,6 +1224,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
      */
     if (imageMissing && fullResponse) fullResponse = withImageOmission(fullResponse, sentImage);
     fullResponse = protectWorkspaceText(fullResponse);
+    if(iphoneVoice && !guided && fullResponse && !stoppedValue()) {
+      gitFailure=stepsValue.some(step=>step.tool.startsWith("github_") && !step.ok);
+      fullResponse=voiceAnswer(content,fullResponse,gitRead,gitFailure,language==="en");
+    }
     const answer =
       fullResponse ||
       localizedCopy.answerDidNotGetReplyMessage +

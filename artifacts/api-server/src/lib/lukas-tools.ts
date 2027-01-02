@@ -76,6 +76,7 @@ async function readDiagnose(hours: number): Promise<string> {
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
 export type ToolContext = {
+  iphoneVoice?: boolean;
   onFormQuestion?: (visible: boolean) => void;
   onAmbiguousTarget?: () => void;
   onHumanCheck?: (session:string) => void;
@@ -482,7 +483,7 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean; interactive?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean; interactive?: boolean; iphoneVoice?:boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   // Do not reintroduce tools from a previous turn or discovery for an
   // explicit, self-contained chat draft. Keep the workspace contract separate.
@@ -495,7 +496,10 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);
+  const phoneGit=opts.iphoneVoice && !isolated && moduleEnabled("github") &&
+    /\b(git\s*hub|repo(?:s|sitory)?|pull[\s-]*requests?|prs?\b)/i.test(task??"");
   const chosen = selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean);
+  if(phoneGit) for(const key of ["github_read_path","github_list_repos"])if(!chosen.includes(key))chosen.push(key);
   // A question from a person can always be about something current. Without the search he could only say that he does not know.
   if (opts.interactive && !isolated && chosen.length && !chosen.includes("web_search") && mayNeedWeb(task ?? "")) chosen.push("web_search");
   // Reuse the stable tool prefix within one conversation.
@@ -527,6 +531,16 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     t.type === "function" && t.function.name === "mcp_call"
       ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
   ));
+  if (!discovered && phoneGit) {
+    const {pullFields}=await import("./ai/voice-pull");
+    return withPolicyHint(selected.map(t=>{
+      if(t.type!=="function" || t.function.name!=="github_read_path")return t;
+      const params=t.function.parameters??{};
+      return {...t,function:{...t.function,description:(t.function.description??"")+
+        " For a pull request use repo and pull, without paths. Report exact missing access or partial coverage.",
+        parameters:{...params,properties:{...(params.properties as Record<string,unknown>),...pullFields}}}};
+    }));
+  }
   if (!discovered) return withPolicyHint(selected);
   const wanted = new Set(discovered.slice(0, 8));
   if (noSms) wanted.delete("send_sms");

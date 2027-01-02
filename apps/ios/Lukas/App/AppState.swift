@@ -137,6 +137,10 @@ final class AppState {
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
+    /// Native microphone conversations only. No camera or screen consent.
+    var backgroundVoice = UserDefaults.standard.bool(forKey:"spokenBackground") {
+        didSet { defaults.set(backgroundVoice,forKey:"spokenBackground") }
+    }
     /// The sound goes directly to OpenAI. The app asks once for each server.
     var agreedToVoice = false { didSet { defaults.set(agreedToVoice, forKey: "voiceAgreed") } }
     /// His Lukas rings the phone himself, instead of the app looking from time to time.
@@ -309,6 +313,7 @@ final class AppState {
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
         defaults.removeObject(forKey: "agreed")
+        backgroundVoice = false
         agreedToVoice = false
         agree(to: candidate.providers)
         // Another server has other models.
@@ -429,6 +434,7 @@ final class AppState {
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
+        backgroundVoice = false
         ringsAtOnce = false; agreedToVoice = false; Push.end()
         choice = ModelChoice()
         approvalTap = nil

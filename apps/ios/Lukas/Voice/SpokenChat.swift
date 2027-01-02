@@ -10,6 +10,9 @@ final class SpokenChat {
     enum Source { case microphone, camera, screen }
     private(set) var phase = Phase.ready
     private(set) var source = Source.microphone
+    let device = VoiceDevice()
+    private(set) var localReply = false
+    private var openingApp = false
     var useBackground = false
     var live = false
     private(set) var transmitting = false
@@ -60,7 +63,11 @@ final class SpokenChat {
     func scene(_ now: ScenePhase, app: AppState) {
         if now == .background {
             guard running else { return }
-            if !useBackground || app.locksWithFaceID || source == .camera || phase == .starting {
+            if localReply && openingApp && (device.deciding || device.review == nil) && useBackground && !app.locksWithFaceID {
+                backgroundDeadline = .now + .seconds(300)
+                return
+            }
+            if localReply || !useBackground || app.locksWithFaceID || source == .camera || phase == .starting {
                 stop(t("Conversation stopped in the background.", "Gespräch im Hintergrund beendet."))
                 return
             }
@@ -88,7 +95,7 @@ final class SpokenChat {
     private func idle(_ chat: ChatModel) -> Bool {
         !chat.isBusy && !chat.isLoading && !chat.isUploading && chat.draft.isEmpty &&
         chat.pending.isEmpty && chat.about == nil && chat.waiting.isEmpty &&
-        chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil
+        chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil && chat.recoveredCard?.isOpen != true
     }
 
     func start(_ app: AppState, chat: ChatModel) {
@@ -105,6 +112,8 @@ final class SpokenChat {
             notice = t("Sign in to LUKAS Cloud for live video.", "Melde dich für Livevideo bei LUKAS Cloud an.")
             return
         }
+        device.reset()
+        localReply = false
         AnswerReader.shared.stop()
         notice = nil
         question = ""
@@ -162,7 +171,39 @@ final class SpokenChat {
                     try await listen()
                     try Task.checkCancellation()
                     guard allowed(app, chat), idle(chat) else { throw PhoneProblem.approval }
+                    if question.isEmpty { continue }
                     if SpokenTurn.isStop(question) { throw PhoneProblem.stopped }
+                    if source == .microphone, !live {
+                        let reply = await device.hear(question,app:app,chat:chat)
+                        try Task.checkCancellation()
+                        guard revision == key, allowed(app,chat), idle(chat) else { throw PhoneProblem.stopped }
+                        if let reply {
+                            localReply = true
+                            answer = reply
+                            if let item = device.review {
+                                openingApp = item.field == .open
+                                phase = .waiting
+                                try await reader.speak(reply)
+                                while device.review != nil {
+                                    try await Task.sleep(for:.milliseconds(120))
+                                    guard revision == key, allowed(app,chat), idle(chat) else { throw PhoneProblem.stopped }
+                                    device.expire()
+                                }
+                                try Task.checkCancellation()
+                                guard revision == key, allowed(app,chat), idle(chat) else { throw PhoneProblem.stopped }
+                                if item.field == .background { useBackground = app.backgroundVoice && !app.locksWithFaceID }
+                                if app.locksWithFaceID { useBackground = false }
+                                answer = device.response ?? t("Nothing changed.","Nichts geändert.")
+                            }
+                            phase = .reading
+                            try await reader.speak(answer)
+                            try await Task.sleep(for:.milliseconds(300))
+                            answer = ""
+                            openingApp = false
+                            localReply = false
+                            continue
+                        }
+                    }
                     if live {
                         try await askVideo(app, chat: chat, key: key)
                         continue
@@ -280,6 +321,8 @@ final class SpokenChat {
             try await Task.sleep(for: .milliseconds(100))
             if failed { throw PhoneProblem.chat }
             if !question.isEmpty && (final || ContinuousClock.now - lastChange >= .milliseconds(1500)) { return }
+            if source == .microphone, useBackground, backgroundDeadline != nil, question.isEmpty,
+               ContinuousClock.now - start > .seconds(2), (final || ContinuousClock.now - start > .seconds(29)) { return }
             if final || ContinuousClock.now - start > .seconds(50) ||
                (question.isEmpty && ContinuousClock.now - start > .seconds(30)) { throw PhoneProblem.timeout }
         }
@@ -327,17 +370,22 @@ final class SpokenChat {
         }
         try Task.checkCancellation()
         chat.draft = text
-        chat.send()
+        chat.send(iphoneVoice:true)
         guard chat.isBusy else { throw PhoneProblem.chat }
         sent = true
         let deadline = ContinuousClock.now + .seconds(120)
         while chat.isBusy || chat.isLoading {
             try await Task.sleep(for: .milliseconds(180))
             guard allowed(app, chat) else { throw PhoneProblem.stopped }
+            if chat.turn?.frontier?.isOpen == true || chat.recoveredCard?.isOpen == true || !chat.openApprovals.isEmpty {
+                sent = false
+                throw PhoneProblem.approval
+            }
             if ContinuousClock.now > deadline { throw PhoneProblem.timeout }
         }
         sent = false
-        guard allowed(app, chat), chat.problem == nil, idle(chat) else { throw PhoneProblem.approval }
+        guard chat.problem == nil else { throw PhoneProblem.chat }
+        guard allowed(app, chat), idle(chat) else { throw PhoneProblem.approval }
         guard let reply = SpokenTurn.answer(chat.messages, after: previous, question: text) else { throw PhoneProblem.chat }
         answer = reply
         phase = .reading
@@ -347,6 +395,9 @@ final class SpokenChat {
 
     func stop(_ message: String? = nil) {
         revision = UUID()
+        device.reset()
+        localReply = false
+        openingApp = false
         run?.cancel()
         run = nil
         pump?.cancel()
@@ -362,7 +413,8 @@ final class SpokenChat {
         live = false
         limit?.cancel()
         limit = nil
-        if sent, activeChat?.isBusy == true { activeChat?.stop() }
+        if sent, activeChat?.isBusy == true, activeChat?.turn?.frontier?.isOpen != true,
+           activeChat?.recoveredCard?.isOpen != true, activeChat?.openApprovals.isEmpty == true { activeChat?.stop() }
         sent = false
         activeChat = nil
         reader.stop()
