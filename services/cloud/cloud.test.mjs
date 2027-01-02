@@ -169,7 +169,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer", "ws"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "machines", "vault", "vault-storage", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "machines", "vault", "vault-storage", "vault-cost", "vault-backup", "vault-maintenance", "action-book", "forms", "apple-store", "chat", "personal-link", "config", "workbench", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "video", "workspace/maintenance", "workspace/settlement", "workspace/checkout", "memory", "memory-encoder"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { forgetSearches } from "../../artifacts/api-server/src/lib/search-choice";
 export { nimbleResearch } from "../../artifacts/api-server/src/lib/nimble-research";
 export { reserveNimble } from "@workspace/lukas-core/research/nimble-grant";
@@ -5525,7 +5525,9 @@ test("Nimble research for all accounts, with a single durable grant", async t =>
 test("Personal storage: logical limits, final partial block, byte mutations", async () => {
   const mb = 1024 ** 2;
   assert.deepEqual(Object.values(m.allowances).map(p => [p.total/mb,p.maxFile/mb]),
-    [[500,20],[25*1024,500],[100*1024,2048]]);
+    [[500,500],[25*1024,25*1024],[100*1024,100*1024]]);
+  assert.equal(m.partSize(100*1024*mb,25599),4*mb);
+  assert.equal(m.partSize(100*1024*mb,25600),0);
   assert.equal(m.partSize(2**31,511),4*mb);
   assert.equal(m.partSize(2**31,512),0);
   assert.equal(m.partSize(4*mb+7,1),7);
@@ -5566,7 +5568,69 @@ test("Vault HTTP: reservations, retries, deduplication, deletion, archive and ac
     };
     const data = Buffer.from("synthetic block"), start = async (user) =>
       "/"+(await (await send(user,"","POST",{name:"same.txt",bytes:data.length},201)).json()).id;
-    await send(0,"","POST",{name:"a",bytes:20*1024**2+1},413);
+    const quota=500*1024**2;
+    await send(0,"","POST",{name:"a",bytes:quota+1},413);
+    const large=await (await send(0,"","POST",{name:"single",bytes:quota},201)).json();
+    await send(0,"","POST",{name:"over",bytes:1},507);
+    await send(0,"/"+large.id,"DELETE",undefined,204);
+
+    // One byte per entry, identical names and timestamps. No real bucket or credentials.
+    await pool.query(`INSERT INTO vault_files(id,account_id,name,bytes,ready,touched)
+      SELECT gen_random_uuid(),$1,'copy.txt',1,true,'2027-01-01 11:00:00.123456+00'
+      FROM generate_series(1,10000)`,[people[0]]);
+    const tickets=[];
+    for (let i=0;i<8;i++) tickets.push(await start(0));
+    await send(0,"","POST",{name:"ninth",bytes:1},429);
+    for (const ticket of tickets) await send(0,ticket,"DELETE",undefined,204);
+    const list=async (body,person=0) => (await send(person,"/list","POST",body,200)).json();
+    const first=await list({});
+    assert.equal(first.files.length,100);
+    assert.ok(first.next);
+    assert.deepEqual(await list({},1),{files:[],next:null});
+    await send(1,"/list","POST",{cursor:first.next},400);
+    await send(0,"/list","POST",{sort:"name",cursor:first.next},400);
+    await send(0,"/list","POST",{query:"copy",cursor:first.next},400);
+    for (const body of [{limit:0},{limit:101},{limit:1.2},{sort:"bad"},{scope:"bad"},{cursor:"?"},{query:["copy"]}])
+      await send(0,"/list","POST",body,400);
+    await send(0,"/"+first.files.at(-1).id,"DELETE",undefined,204);
+    const ids=new Set(first.files.map(f=>f.id));
+    let cursor=first.next;
+    while(cursor) {
+      const result=await list({cursor});
+      for (const f of result.files) { assert.ok(!ids.has(f.id)); ids.add(f.id); }
+      cursor=result.next;
+    }
+    assert.equal(ids.size,10000);
+    await pool.query(`INSERT INTO vault_files(id,account_id,name,bytes,ready,archived)
+      VALUES(gen_random_uuid(),$1,'Z_100%.txt',7,true,true),
+            (gen_random_uuid(),$1,'A_100%.txt',9,true,false),
+            (gen_random_uuid(),$1,'A_100%.txt',9,true,false),
+            (gen_random_uuid(),$1,'hidden.txt',9,false,false),
+            (gen_random_uuid(),$2,'other.txt',100,true,false)`,people);
+    assert.equal((await list({query:"_100%.TXT"})).files.length,3);
+    assert.equal((await list({scope:"archive"})).files[0].name,"Z_100%.txt");
+    assert.equal((await list({scope:"active",query:"100%"})).files.length,2);
+    assert.equal((await list({query:"hidden"})).files.length,0);
+    for (const sort of ["name","size"]) {
+      const options={sort,query:"100%",limit:1};
+      const one=await list(options), two=await list({...options,cursor:one.next});
+      const three=await list({...options,cursor:two.next});
+      assert.notEqual(one.files[0].id,two.files[0].id);
+      assert.deepEqual([one,two,three].map(p=>p.files[0].bytes),[9,9,7]);
+      assert.equal(three.next,null);
+    }
+    assert.equal((await (await send(0,"","GET",undefined,200)).json()).length,10002);
+    await pool.query("DELETE FROM vault_files WHERE account_id=ANY($1::uuid[])",[people]);
+    // Exercise the final five-digit slot without allocating a 100 GiB fixture.
+    const big=randomUUID();
+    await pool.query("INSERT INTO vault_files(id,account_id,name,bytes) VALUES($1,$2,'large',$3)",
+      [big,people[0],25599*m.PART+data.length]);
+    await send(0,"/"+big+"/25599","PUT",data,204);
+    await send(0,"/"+big+"/25600","PUT",data,400);
+    await pool.query("UPDATE vault_files SET ready=true WHERE id=$1",[big]);
+    assert.deepEqual(Buffer.from(await (await send(0,"/"+big+"/25599","GET",undefined,200)).arrayBuffer()),data);
+    await send(0,"/"+big,"DELETE",undefined,204);
+    objects.clear();
     await send(0,"","POST",{name:"../a",bytes:1},400);
     // Two writers compete for the last logical byte. No large payload needed.
     const seed=randomUUID();
@@ -5657,4 +5721,62 @@ test("Only a clean and verified regional base can become a new personal computer
   isolated=true;domains=[{}];await assert.rejects(machines.start());
   assert.equal(removed.length,5);
   assert.equal(checks.length,3,"starting or restoring never installs packages");
+});
+
+test("EU vault: restricted endpoint, authenticated backup format, isolated path", async()=>{
+  const env={LUKAS_FILES_PROFILE:"ovh-eu",LUKAS_FILES_REGION:"eu-west-par",LUKAS_FILES_KEY:"fixture",
+    LUKAS_FILES_SECRET:"dummy",LUKAS_FILES_URL:"https://s3.eu-west-par.io.cloud.ovh.net/fixture"};
+  assert.ok(m.objectStore(env));
+  for (const suffix of ["?key=secret","#test","/extra","/../oops"]) {
+    assert.throws(()=>m.objectStore({...env,LUKAS_FILES_URL:env.LUKAS_FILES_URL+suffix}));
+  }
+  assert.throws(()=>m.objectStore({...env,LUKAS_FILES_REGION:"us-east-1"}));
+  assert.throws(()=>m.objectStore({...env,LUKAS_FILES_TIERING:"on"}));
+  assert.throws(()=>m.backupConfig(env));
+  const key=Buffer.alloc(32,23), path="blocks/"+randomUUID(), data=Buffer.from("synthetic");
+  const sealed=m.sealVault(key,path,data);
+  assert.deepEqual(m.openVaultCopy(key,path,sealed),data);
+  assert.throws(()=>m.openVaultCopy(key,path+"2",sealed));
+  assert.throws(()=>m.openVaultCopy(Buffer.alloc(32),path,sealed));
+  sealed[12]^=1;
+  assert.throws(()=>m.openVaultCopy(key,path,sealed));
+});
+
+test("Vault: one pooled estimate across duplicate PUTs, deletion and UTC rollover",async()=>{
+  const previous=process.env.LUKAS_FILES_PROFILE;
+  const db=await pool.connect();
+  try {
+    process.env.LUKAS_FILES_PROFILE="ovh-eu";
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(726513912)");
+    await m.initializeVaultCost(db);
+    const key=randomUUID();
+    await m.recordPut(db,key,1000000,false);
+    await m.recordPut(db,key,1000000,false);
+    await m.recordRead(db,key,1000000,2000000,true);
+    await m.syncVaultCost(db,1,true);
+    const first=(await m.vaultReport(db)).meter;
+    assert.equal(Number(first.puts),1);
+    assert.equal(Number(first.railway),1000000);
+    assert.equal(Number(first.edge),2000000);
+    assert.equal(first.estimated,true);
+    await m.syncVaultCost(db,1,true);
+    assert.equal((await m.vaultReport(db)).meter.chargeId,first.chargeId);
+    const {rows:[bill]}=await db.query("SELECT account_id,model,paid,held FROM charges WHERE id=$1",[first.chargeId]);
+    assert.deepEqual(bill,{account_id:null,model:"storage",paid:true,held:false});
+    await db.query("UPDATE vault_inventory SET cold_at=now() WHERE object_id=$1",[key]);
+    await db.query("DELETE FROM vault_inventory WHERE object_id=$1",[key]);
+    await m.syncVaultCost(db,1,true);
+    assert.ok((await m.vaultReport(db)).meter.projection.lines.activeArchive>0);
+    // Synthetic close across more than one UTC month, without touching the application clock.
+    await db.query("UPDATE vault_stock SET since=(date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 second'");
+    await m.syncVaultCost(db,1,true);
+    const prior=await db.query("SELECT FROM vault_month WHERE closed AND month<date_trunc('month',now() AT TIME ZONE 'UTC')::date");
+    assert.ok(prior.rowCount);
+  } finally {
+    await db.query("ROLLBACK");
+    db.release();
+    if(previous===undefined) delete process.env.LUKAS_FILES_PROFILE;
+    else process.env.LUKAS_FILES_PROFILE=previous;
+  }
 });

@@ -8,10 +8,12 @@ import type { Db } from "./db";
 
 const MiB = 1024 ** 2;
 export const PART = 4 * MiB;
+// maxFile is still the client capability flag. Personal files share one byte budget.
+const storage = (total: number) => ({ total, maxFile: total });
 export const allowances = {
-  free: { total: 500 * MiB, maxFile: 20 * MiB },
-  pro: { total: 25 * 1024 * MiB, maxFile: 500 * MiB },
-  max: { total: 100 * 1024 * MiB, maxFile: 2048 * MiB },
+  free: storage(500 * MiB),
+  pro: storage(25 * 1024 * MiB),
+  max: storage(100 * 1024 * MiB),
 };
 export const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const compress = promisify(gzip), decompress = promisify(gunzip);
@@ -29,13 +31,29 @@ export async function unpack(data: Buffer, compressed: boolean, hash: string) {
 export function objectStore(env = process.env) {
   const { LUKAS_FILES_URL: base, LUKAS_FILES_KEY: accessKeyId, LUKAS_FILES_SECRET: secretAccessKey,
     LUKAS_FILES_REGION: region } = env;
+  if (env.LUKAS_FILES_PROFILE && env.LUKAS_FILES_PROFILE!=="ovh-eu") throw Error("Invalid vault profile");
+  const ovh=env.LUKAS_FILES_PROFILE==="ovh-eu";
+  if (ovh && (!accessKeyId || !secretAccessKey || !base || !region ||
+      !["eu-west-par","eu-south-mil"].includes(region) ||
+      !new RegExp("^https://s3[.]"+region+"[.]io[.]cloud[.]ovh[.]net/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]/?$").test(base) ||
+      env.LUKAS_FILES_TIERING==="on" || !["railway","pair"].includes(env.LUKAS_FILES_TRANSFER??"railway") ||
+      !["railway","worker"].includes(env.LUKAS_FILES_BACKUP_ROUTE??"railway")))
+    throw Error("Incomplete OVH 3-AZ vault configuration");
   if (!base || !accessKeyId || !secretAccessKey || !region) return;
   let url: URL;
   try { url = new URL(base); } catch { throw Error("Invalid private object endpoint"); }
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw Error("Invalid private object endpoint");
   const client = new AwsClient({ service: "s3", region, accessKeyId, secretAccessKey, retries: 0 });
-  async function send(method: string, key: string, body?: Buffer) {
+  async function send(method: string, key: string, body?: Buffer, archive=false) {
     const headers: Record<string,string> = {};
+    if (ovh && (body || archive)) {
+      headers["x-amz-server-side-encryption"]="AES256";
+      if (archive) {
+        headers["x-amz-storage-class"]="GLACIER_IR";
+        headers["x-amz-copy-source"]=url.pathname.replace(/\/$/,"")+"/vault/v1/"+key;
+        headers["x-amz-metadata-directive"]="REPLACE";
+      }
+    }
     if (body && env.LUKAS_FILES_TIERING === "on") headers["x-amz-storage-class"] = "INTELLIGENT_TIERING";
     const response = await client.fetch(base!.replace(/\/+$/, "") + "/vault/v1/" + key, {
       method, headers, body: body && new Uint8Array(body), redirect: "error", signal: AbortSignal.timeout(45_000),
@@ -47,6 +65,18 @@ export function objectStore(env = process.env) {
     return response;
   }
   return {
+    async archive(key:string, size:number) {
+      if (!ovh) throw Error("Active Archive requires OVH 3-AZ");
+      const current=await send("HEAD",key);
+      if (current.headers.get("x-amz-storage-class")!=="GLACIER_IR") {
+        const response=await send("PUT",key,undefined,true);
+        const xml=await response.text();
+        if (!xml.includes("CopyObjectResult") || xml.includes("<Error")) throw Error("Archive copy failed");
+      }
+      const head=await send("HEAD",key);
+      if (head.headers.get("x-amz-storage-class")!=="GLACIER_IR" ||
+          Number(head.headers.get("content-length"))!==size) throw Error("Unconfirmed archive class");
+    },
     async put(key: string, bytes: Buffer) { await (await send("PUT", key, bytes)).body?.cancel(); },
     async remove(key: string) { await (await send("DELETE", key)).body?.cancel(); },
     async get(key: string) {
@@ -72,6 +102,10 @@ CREATE TABLE IF NOT EXISTS vault_files (
   touched timestamptz NOT NULL DEFAULT now(), archived boolean NOT NULL DEFAULT false,
   UNIQUE (account_id,id));
 CREATE INDEX IF NOT EXISTS vault_owner ON vault_files(account_id,touched);
+CREATE INDEX IF NOT EXISTS vault_pending ON vault_files(account_id) WHERE NOT ready;
+CREATE INDEX IF NOT EXISTS vault_recent ON vault_files(account_id,touched,id) WHERE ready;
+CREATE INDEX IF NOT EXISTS vault_by_name ON vault_files(account_id,lower(name),id) WHERE ready;
+CREATE INDEX IF NOT EXISTS vault_by_size ON vault_files(account_id,bytes,id) WHERE ready;
 CREATE TABLE IF NOT EXISTS vault_parts (
   account_id uuid NOT NULL, file_id uuid NOT NULL, slot integer NOT NULL,
   object_id uuid NOT NULL, hash text NOT NULL, compressed boolean NOT NULL,
@@ -89,7 +123,7 @@ CREATE OR REPLACE TRIGGER release_part AFTER DELETE ON vault_parts FOR EACH ROW 
 
 // A failed upload has a cleanup record before the first external write. A shared
 // chunk stays alive until its last reference (including unfinished uploads) goes away.
-export async function maintainVault(db: Db, store = objectStore()) {
+export async function maintainVault(db: Db, store: Pick<NonNullable<ReturnType<typeof objectStore>>,"remove"> | undefined = objectStore()) {
   if (!store) return;
   await db.query("DELETE FROM vault_files WHERE NOT ready AND touched < now()-interval '24 hours'");
   await db.query("UPDATE vault_files SET archived=true WHERE ready AND NOT archived AND touched<now()-interval '90 days'");
@@ -103,6 +137,7 @@ export async function maintainVault(db: Db, store = objectStore()) {
     if ((await db.query(`DELETE FROM vault_garbage WHERE object_id=$1 AND EXISTS
         (SELECT 1 FROM vault_parts WHERE object_id=$1 LIMIT 1 FOR SHARE)`,[object_id])).rowCount) continue;
     await store.remove(object_id);
+    if (process.env.LUKAS_FILES_PROFILE==="ovh-eu") await db.query("DELETE FROM vault_inventory WHERE object_id=$1",[object_id]);
     await db.query("DELETE FROM vault_garbage WHERE object_id=$1",[object_id]);
   }
 }

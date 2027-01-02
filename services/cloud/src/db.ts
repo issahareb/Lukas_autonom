@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { phoneSchema } from "./phone-requests";
+import { initializeVaultCost, pricedVault, vaultCostSchema, syncVaultCost } from "./vault-cost";
 import { vaultSchema } from "./vault-storage";
 import pg from "pg";
 import { actionSchema } from "./action-book";
@@ -276,6 +277,14 @@ export async function openDb(connectionString: string): Promise<pg.Pool> {
       await client.query(workspaceSchema);
       await client.query(poolSchema);
       await client.query(fundingSchema);
+      await client.query(vaultCostSchema);
+      if (pricedVault()) {
+        const profile=pooling();
+        if (!profile) throw Error("OVH storage needs an explicit pool mode and currency");
+        await client.query("SELECT pg_advisory_xact_lock(726513912)");
+        await initializeVaultCost(client);
+        await syncVaultCost(client,profile.rate,true);
+      }
     });
   } catch (error) {
     await pool.end();

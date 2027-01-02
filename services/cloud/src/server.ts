@@ -13,7 +13,8 @@ import { Chats } from "./chat";
 import { Computers } from "./computer";
 import { personalSettings, personalReader, PersonalKnowledge } from "./personal-link";
 import { readConfig } from "./config";
-import { maintainVault } from "./vault-storage";
+import { maintainVault, objectStore } from "./vault-storage";
+import { startVaultMaintenance } from "./vault-maintenance";
 import { openDb, sweep } from "./db";
 import { Identity } from "./identity";
 import { Jobs } from "./jobs";
@@ -28,7 +29,10 @@ import { outside } from "./tools";
 
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
-const config = readConfig(), pool = await openDb(config.databaseUrl);
+const config = readConfig();
+objectStore(); // Reject a partially configured deployment before initializing the ledger.
+const pool = await openDb(config.databaseUrl);
+const stopVault=startVaultMaintenance(pool);
 const stopIndexing = startIndexing(pool);
 const web = outside(config.braveKey, config.nimble ? nimbleResearch(pool) : undefined);
 const machines = enabled("computer") && config.computers ? railwayMachines(config.computers) : undefined;
@@ -71,6 +75,7 @@ const end = async () => {
   ending = true;
   timers.forEach(clearInterval);
   stopIndexing();
+  await stopVault();
   listening.close();
   await stopVideo();
   // Running answers get their moment, also when a new version takes over.

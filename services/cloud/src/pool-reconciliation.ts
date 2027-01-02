@@ -75,6 +75,11 @@ export async function reconcile(pool:pg.Pool,event:string,item:Adjustment,
       throw Error("Matching exposure release required");
     }
     let id:string,delta=item.actual;
+    if(!external && (await db.query("SELECT FROM vault_month WHERE charge_id=$1 AND NOT closed",[item.charge])).rowCount)
+      throw Error("Vault month still open");
+    if(external && item.category==="storage" && (await db.query(
+      "SELECT FROM vault_month WHERE month=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date AND charge_id IS NOT NULL",
+      [item.serviceAt])).rowCount) throw Error("Settle the existing vault charge by ID");
     if(external){
       if(!expenseCategories.includes(item.category)) throw Error("Invalid expense category");
       id=(await db.query(`INSERT INTO charges(model,plan,pot,at,settled_at,micros,paid,input,cached,output,background)

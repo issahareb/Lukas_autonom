@@ -9,6 +9,8 @@ import { usedStorage } from "./files";
 import { validId } from "./phone-requests";
 import { planOf, type Plan } from "./plans";
 import type { Config } from "./config";
+import { vaultPage } from "./vault-list";
+import { recordPut, recordRead } from "./vault-cost";
 import { allowances, digest, objectStore, pack, PART, unpack } from "./vault-storage";
 
 export function capacity(plan: Plan) {
@@ -20,8 +22,8 @@ export function partSize(bytes: number, slot: number) {
     ? Math.min(PART, bytes - slot * PART) : 0;
 }
 
-export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config, who: (req: Request) => string,
-  store = objectStore()) {
+export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Pick<Config,"grants">, who: (req: Request) => string,
+  store: Pick<NonNullable<ReturnType<typeof objectStore>>,"put"|"get"|"remove"> | undefined = objectStore(), edge=false) {
   if (!store) return;
   const backend = store;
   const root = "/api/cloud/vault", item = root + "/:id", chunk = item + "/:slot";
@@ -33,10 +35,29 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
     return fn(db);
   });
   const limits = async (db: pg.PoolClient, account: string) => allowances[(await planOf(db,account,config.grants)).plan.name];
+  // Keep search strings and cursor data out of URL/access logs.
+  app.post(root + "/list", async (req, res) => {
+    res.json(await vaultPage(pool, who(req), req.body));
+  });
   app.use(item, (req, _res, next) => next(validId(req.params.id) ? undefined : missing()));
-  app.get(root, async (req,res) => {
-    const { rows } = await pool.query("SELECT id,name,bytes::float8 AS bytes,archived FROM vault_files WHERE account_id=$1 AND ready ORDER BY touched DESC",[who(req)]);
-    res.json(rows);
+  // Older apps expect a JSON array. Stream bounded batches with backpressure.
+  app.get(root, async (req, res) => {
+    const account = who(req);
+    let cursor: string | undefined;
+    res.type("application/json");
+    do {
+      const { files, next } = await vaultPage(pool, account, { cursor });
+      if (res.destroyed) return;
+      const chunk = (cursor ? (files.length ? "," : "") : "[") + JSON.stringify(files).slice(1, -1);
+      if (!next) { res.end(chunk + "]"); return; }
+      if (!res.write(chunk)) {
+        await new Promise<void>(resolve => {
+          const done = () => { res.off("drain", done); res.off("close", done); resolve(); };
+          res.once("drain", done).once("close", done);
+        });
+      }
+      cursor = next;
+    } while (!res.destroyed);
   });
   app.post(root, async (req,res) => {
     const { name, bytes } = req.body ?? {}, account = who(req), id = randomUUID();
@@ -44,10 +65,10 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
         /[\/\\\x00-\x1f\x7f]/.test(name) || Buffer.byteLength(name)>255 || !Number.isSafeInteger(bytes) || bytes<=0) throw invalid();
     await locked(account, async db => {
       const policy = await limits(db,account);
-      if (bytes > policy.maxFile) throw new Declined(413, "File too large");
+      if (bytes > policy.total) throw new Declined(413, "File too large");
       if (await usedStorage(db,account) + bytes > policy.total) throw full();
-      const { rows:[n] } = await db.query("SELECT count(*)::int AS files,count(*) FILTER(WHERE NOT ready)::int AS pending FROM vault_files WHERE account_id=$1",[account]);
-      if (n.pending>=8 || n.files>=10000) throw full();
+      const pending = await db.query("SELECT 1 FROM vault_files WHERE account_id=$1 AND NOT ready LIMIT 8",[account]);
+      if (pending.rows.length >= 8) throw new Declined(429, "Too many uploads in progress");
       await db.query("INSERT INTO vault_files(id,account_id,name,bytes) VALUES($1,$2,$3,$4)",[id,account,name,bytes]);
     });
     res.status(201).json({ id, partSize: PART });
@@ -64,7 +85,7 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
   app.put(chunk, express.raw({ type:"application/octet-stream", limit:PART, inflate:false }), async (req,res) => {
     const account=who(req), { id,slot }=req.params;
     const body: unknown = req.body;
-    if (typeof slot !== "string" || !/^(0|[1-9]\d{0,3})$/.test(slot) || !Buffer.isBuffer(body)) throw invalid();
+    if (typeof slot !== "string" || !/^(0|[1-9]\d{0,4})$/.test(slot) || !Buffer.isBuffer(body)) throw invalid();
     const index=Number(slot), data=Buffer.from(body);
     if (data.byteLength===0 || data.byteLength>PART) throw invalid();
     const hash=digest(data), key=randomUUID();
@@ -89,6 +110,7 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
     });
     if (!await attach()) {
       const packed=await pack(data);
+      await recordPut(pool,key,packed.bytes.length,edge);
       await backend.put(key,packed.bytes);
       await attach(packed.compressed);
     }
@@ -101,7 +123,7 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
       if (!file) throw missing();
       if (file.ready) return;
       const policy=await limits(db,account);
-      if (file.bytes>policy.maxFile || await usedStorage(db,account)>policy.total) throw full();
+      if (await usedStorage(db,account)>policy.total) throw full();
       const count=await db.query("SELECT count(*)::int AS n FROM vault_parts WHERE account_id=$1 AND file_id=$2",[account,id]);
       if (count.rows[0].n!==Math.ceil(file.bytes/PART)) throw new Declined(409,"Incomplete upload");
       await db.query("UPDATE vault_files SET ready=true,touched=now() WHERE account_id=$1 AND id=$2",[account,id]);
@@ -110,12 +132,14 @@ export function vaultRoutes(app: express.Express, pool: pg.Pool, config: Config,
   });
   app.get(chunk,async(req,res)=>{
     const account=who(req),{id,slot}=req.params;
-    if (typeof slot !== "string" || !/^\d{1,4}$/.test(slot)) throw invalid();
+    if (typeof slot !== "string" || !/^\d{1,5}$/.test(slot)) throw invalid();
     const { rows:[part] }=await pool.query(`SELECT object_id,compressed,hash FROM vault_parts p
       JOIN vault_files f ON f.id=p.file_id AND f.account_id=p.account_id
       WHERE p.account_id=$1 AND p.file_id=$2 AND f.ready AND p.slot=$3`,[account,id,slot]);
     if (!part) throw missing();
-    const data=await unpack(await backend.get(part.object_id),part.compressed,part.hash);
+    const stored=await backend.get(part.object_id);
+    const data=await unpack(stored,part.compressed,part.hash);
+    await recordRead(pool,part.object_id,stored.length,data.length,edge);
     await pool.query("UPDATE vault_files SET touched=now(),archived=false WHERE account_id=$1 AND id=$2 AND ready",[account,id]);
     res.type("application/octet-stream").send(data);
   });
