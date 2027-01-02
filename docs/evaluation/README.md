@@ -2,14 +2,14 @@
 
 [Deutsch](README.de.md) · [Project home](../../README.md)
 
-**[Start here](START.md)** · A smoke test in two minutes, technical checks without a key or model and [twelve tasks for participants](USER-STUDY.md).
+**[Start here](START.md)** · A smoke test, technical checks without a key or model and [twelve tasks for participants](USER-STUDY.md).
 
 ## Which file should I open?
 
 | Audience | Starting point | Decision |
 |---|---|---|
 | Fraunhofer FIT and other independent evaluators | [German proposal (PDF)](LUKAS-Evaluation-DE.pdf) or [English proposal (PDF)](LUKAS-Evaluation-EN.pdf) | Select the scope and acceptance criteria for an independent evaluation. |
-| Security and reliability reviewers | [Complete review kit (ZIP)](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [technical protocol](../engineering/FIT-REVIEW.md) | Reproduce the checks using synthetic data. Record deviations in the blank review sheet. |
+| Security and reliability reviewers | [Technical protocol](../engineering/FIT-REVIEW.md) | Reproduce the checks using synthetic data. Record deviations in your own report. |
 | Ubuntu operator | [30-day assignment](../engineering/UBUNTU-30-DAYS.md) | Check isolation, recovery, permissions and retention in a dedicated environment. |
 | Studies with participants | [Twelve tasks with answers](USER-STUDY.md) | Assess answer quality, clarity and human control. |
 | Pilot company | [Business trial guide](../engineering/BUSINESS-PILOT.md) | Measure time, errors and cost per completed case against an agreed baseline. |
@@ -17,8 +17,8 @@
 
 ## Evidence status
 
-These are project-authored proposals and internal tests for [review-rc.1](https://github.com/issahareb/Lukas_autonom/releases/tag/review-rc.1). They document a [fixed revision](https://github.com/issahareb/Lukas_autonom/tree/1587aea99a1082757a21af5aa2a73f0aa5e4ef4b). Later changes on main require a new assessment. On 29 December 2026 we [repeated the smoke test](START.md#what-we-have-repeated-ourselves) on a newer revision with the same results. No institute has certified or endorsed the system.
+**2 January 2027 edition** for [v0.9.0 · `f7daea40697ecd02d0e4272cc83f7d9dca680018`](https://github.com/issahareb/Lukas_autonom/tree/f7daea40697ecd02d0e4272cc83f7d9dca680018). Only self-hosted Personal and Enterprise installations are in scope. The iPhone app, L.U.K.A.S. Cloud and subsequent changes are excluded.
 
-The feedback check measures context selection. The two-cluster recovery used synthetic data on one host. The short access check cannot establish 30 days of uptime. Answer quality, a real recovery exercise and external validation remain open.
+The [2 January internal checks](START.md#internal-checks-on-2-january-2027) include the successful [Ubuntu smoke test](results/ubuntu-smoke-2027-01-02.json). The npm findings for the tag and the follow-up on the proposed fix are recorded separately. The feedback check measures only which notes reach the model context. These are project results. No assessment or certification by Fraunhofer FIT is claimed.
 
-[Verify the downloads with SHA-256](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/SHA256SUMS). A checksum helps detect changed files. Independent reviewers should keep their own build and original logs.
+Use the [sample files from this edition](material/en) for the tasks. The previous [review-rc.1 kit](https://github.com/issahareb/Lukas_autonom/releases/tag/review-rc.1) and its checksums cover an older revision.

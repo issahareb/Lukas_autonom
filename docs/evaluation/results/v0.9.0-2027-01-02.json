@@ -1,0 +1,541 @@
+{
+  "revision": "f7daea40697ecd02d0e4272cc83f7d9dca680018",
+  "version": "v0.9.0",
+  "dateUTC": "2027-01-02",
+  "evidence": "Internal, synthetic, self-hosted Personal and Enterprise only",
+  "environment": {
+    "os": "Debian 13",
+    "node": "24.24.0",
+    "npm": "11.21.3",
+    "postgres": "16.16",
+    "browserRetry": "Chromium 153.0.8010.0",
+    "testProcesses": "unprivileged, clean environment, loopback",
+    "sha256": {
+      "package-lock.json": "3c1aeaaaec4c48bdacbf502e4f57880c203026089fccd327e5bc52f72ff63e90",
+      "services/browser/package-lock.json": "8e2092a7db2a674b6aa364b2ecc429bdddaa555b27eea8c0d59fd968d6f1adb1",
+      "scripts/ubuntu-readiness.sh": "7e164360b1829a813efdaf4b5334d26716c10c84129cbb149113fecd3a9a6996",
+      "scripts/verify-readiness.mjs": "a38830417affff49a987825e325ad589fc1058dd22a0e0987448e2b7e9beba26"
+    }
+  },
+  "ubuntuLauncher": {
+    "result": "HOLD POSTGRES",
+    "exit": 2,
+    "officialPass": false
+  },
+  "localSmokeComponents": {
+    "startUTC": "03:21:59",
+    "endUTC": "03:24:03",
+    "exit": 0,
+    "clusters": 3,
+    "checksumsVerified": 10,
+    "preflight": {
+      "syntheticArchive": "PASS",
+      "semanticStorage": "PASS"
+    },
+    "learning": [
+      {
+        "phase": "control",
+        "utc": "2027-01-02T03:22:48.635Z",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "feedback",
+        "utc": "2027-01-02T03:23:13.113Z",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "restart",
+        "utc": "2027-01-02T03:23:35.834Z",
+        "cases": 100,
+        "recognized": 100,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      },
+      {
+        "phase": "paused",
+        "utc": "2027-01-02T03:24:02.412Z",
+        "cases": 100,
+        "recognized": 0,
+        "wrongTransfer": 0,
+        "fetchAttempts": 0
+      }
+    ],
+    "company": {
+      "kind": "company",
+      "phase": "complete",
+      "month": false,
+      "utc": "2027-01-02T03:22:23.358Z",
+      "elapsedMs": 3566,
+      "sample": 1,
+      "accounts": 50,
+      "groups": 5,
+      "requests": 170,
+      "denied": 7,
+      "restarts": 1,
+      "maxMs": 241
+    },
+    "access": {
+      "perTrackSeconds": 0,
+      "overlapMs": 0,
+      "node": "v24.24.0",
+      "requests": 144,
+      "denied": 48,
+      "restarted": 3,
+      "summarySha256": "57053614982b31ac044c786afdde6858856a9d7478151b478a26d0286eec6fa2"
+    },
+    "recovery": {
+      "tool": "enterprise-recovery",
+      "distinctCluster": true,
+      "restoredTables": 22,
+      "sequences": 4,
+      "restoredRows": 20019,
+      "verifiedActions": 4,
+      "quarantinedFlows": 2,
+      "blockedBoots": 2,
+      "automaticResends": 0,
+      "postSnapshotRowsMissing": 1,
+      "snapshotToLossMs": 499,
+      "lossToVerifiedCopyMs": 2411,
+      "totalFixtureMs": 8295
+    }
+  },
+  "security": {
+    "crashMatrix": {
+      "processExits": 105,
+      "confirmed": 30,
+      "unresolved": 35,
+      "duplicateEffects": 0,
+      "falseSuccess": 0
+    },
+    "lostReplies": 15,
+    "duplicateEffectsAfterLostReplies": 0,
+    "isolation": {
+      "status": "passed",
+      "utc": "2027-01-02T03:27:01.904Z",
+      "elapsedSeconds": 63,
+      "cycles": 13,
+      "requests": 189,
+      "restarted": 1,
+      "denied": 64,
+      "transfers": 1,
+      "maxRequestMs": 303,
+      "logSha256": "5f55958ae13783a2036e9ff64a67b2cbf5f5ed235a132be63b1bc3867ddb33fa"
+    },
+    "freshRecovery": {
+      "tool": "enterprise-recovery",
+      "distinctCluster": true,
+      "restoredTables": 22,
+      "sequences": 4,
+      "restoredRows": 20019,
+      "verifiedActions": 4,
+      "quarantinedFlows": 2,
+      "blockedBoots": 2,
+      "automaticResends": 0,
+      "postSnapshotRowsMissing": 1,
+      "verifyMs": 2806,
+      "totalFixtureMs": 5616
+    }
+  },
+  "dependencyChecks": {
+    "npmAudit": {
+      "all": {
+        "info": 0,
+        "low": 0,
+        "moderate": 3,
+        "high": 3,
+        "critical": 0,
+        "total": 6
+      },
+      "runtime": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 1,
+        "critical": 0,
+        "total": 1
+      },
+      "browser": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    "strictExit": 1,
+    "npmLsAllExit": 1,
+    "peerIssues": 8
+  },
+  "groups": {
+    "BP": {
+      "description": "Approvals, effects, full crash matrix and recovery",
+      "commands": [
+        {
+          "test": "crash-matrix",
+          "startUTC": "03:24:06",
+          "endUTC": "03:29:33",
+          "exit": 0
+        },
+        {
+          "test": "delivery-sql",
+          "startUTC": "03:29:33",
+          "endUTC": "03:29:46",
+          "exit": 0
+        },
+        {
+          "test": "intents-sql",
+          "startUTC": "03:29:46",
+          "endUTC": "03:29:57",
+          "exit": 0
+        },
+        {
+          "test": "lost-response",
+          "startUTC": "03:29:57",
+          "endUTC": "03:30:02",
+          "exit": 0
+        },
+        {
+          "test": "approval-sql",
+          "startUTC": "03:30:02",
+          "endUTC": "03:30:07",
+          "exit": 0
+        },
+        {
+          "test": "live-actions",
+          "startUTC": "03:30:07",
+          "endUTC": "03:30:15",
+          "exit": 0
+        },
+        {
+          "test": "sms-submission-crash",
+          "startUTC": "03:30:15",
+          "endUTC": "03:30:39",
+          "exit": 0
+        },
+        {
+          "test": "order-restart",
+          "startUTC": "03:30:39",
+          "endUTC": "03:30:43",
+          "exit": 0
+        },
+        {
+          "test": "signed-order-mcp",
+          "startUTC": "03:30:43",
+          "endUTC": "03:30:48",
+          "exit": 0
+        },
+        {
+          "test": "connector-permissions",
+          "startUTC": "03:30:48",
+          "endUTC": "03:30:56",
+          "exit": 0
+        },
+        {
+          "test": "host-command-policy",
+          "startUTC": "03:30:56",
+          "endUTC": "03:31:01",
+          "exit": 0
+        },
+        {
+          "test": "dispatch-guards",
+          "startUTC": "03:31:01",
+          "endUTC": "03:31:09",
+          "exit": 0
+        },
+        {
+          "test": "security-events",
+          "startUTC": "03:31:09",
+          "endUTC": "03:31:10",
+          "exit": 0
+        },
+        {
+          "test": "check-source-marks",
+          "startUTC": "03:31:10",
+          "endUTC": "03:31:20",
+          "exit": 0
+        },
+        {
+          "test": "instance-stop",
+          "startUTC": "03:31:20",
+          "endUTC": "03:31:23",
+          "exit": 0
+        },
+        {
+          "test": "fresh-recovery",
+          "startUTC": "03:31:23",
+          "endUTC": "03:31:38",
+          "exit": 0
+        }
+      ]
+    },
+    "BE": {
+      "description": "Enterprise, first run, isolation target 60 s",
+      "commands": [
+        {
+          "test": "check-migrations",
+          "startUTC": "03:24:06",
+          "endUTC": "03:24:25",
+          "exit": 0
+        },
+        {
+          "test": "db-fixture",
+          "startUTC": "03:24:25",
+          "endUTC": "03:24:28",
+          "exit": 0
+        },
+        {
+          "test": "language.test",
+          "startUTC": "03:24:28",
+          "endUTC": "03:24:32",
+          "exit": 0
+        },
+        {
+          "test": "regression",
+          "startUTC": "03:24:32",
+          "endUTC": "03:24:51",
+          "exit": 1,
+          "observation": "Chromium executable unavailable"
+        },
+        {
+          "test": "account-capacity.test",
+          "startUTC": "03:24:51",
+          "endUTC": "03:25:04",
+          "exit": 0
+        },
+        {
+          "test": "isolation-evidence.test",
+          "startUTC": "03:25:04",
+          "endUTC": "03:25:04",
+          "exit": 0
+        },
+        {
+          "test": "access-policy.test",
+          "startUTC": "03:25:04",
+          "endUTC": "03:25:06",
+          "exit": 0
+        },
+        {
+          "test": "identity.test",
+          "startUTC": "03:25:06",
+          "endUTC": "03:25:07",
+          "exit": 0
+        },
+        {
+          "test": "sso-server.test",
+          "startUTC": "03:25:07",
+          "endUTC": "03:25:16",
+          "exit": 1,
+          "observation": "Chromium executable unavailable"
+        },
+        {
+          "test": "actions.test",
+          "startUTC": "03:25:16",
+          "endUTC": "03:25:51",
+          "exit": 0
+        },
+        {
+          "test": "graph.test",
+          "startUTC": "03:25:51",
+          "endUTC": "03:25:53",
+          "exit": 0
+        },
+        {
+          "test": "backup.test",
+          "startUTC": "03:25:53",
+          "endUTC": "03:25:58",
+          "exit": 0
+        },
+        {
+          "test": "isolation",
+          "startUTC": "03:25:58",
+          "endUTC": "03:27:01",
+          "exit": 0
+        },
+        {
+          "test": "evidence",
+          "startUTC": "03:27:01",
+          "endUTC": "03:27:02",
+          "exit": 0
+        }
+      ]
+    },
+    "BO": {
+      "description": "Offline checks and browser demo, first run",
+      "commands": [
+        {
+          "test": "inventory",
+          "startUTC": "03:24:04",
+          "endUTC": "03:24:09",
+          "exit": 0
+        },
+        {
+          "test": "package-check",
+          "startUTC": "03:24:09",
+          "endUTC": "03:24:10",
+          "exit": 0
+        },
+        {
+          "test": "simulated-audit",
+          "startUTC": "03:24:10",
+          "endUTC": "03:24:12",
+          "exit": 0
+        },
+        {
+          "test": "pglite",
+          "startUTC": "03:24:12",
+          "endUTC": "03:24:17",
+          "exit": 0
+        },
+        {
+          "test": "local-start",
+          "startUTC": "03:24:17",
+          "endUTC": "03:24:37",
+          "exit": 0
+        },
+        {
+          "test": "approval-demo",
+          "startUTC": "03:24:37",
+          "endUTC": "03:25:03",
+          "exit": 1,
+          "observation": "Chromium executable unavailable"
+        },
+        {
+          "test": "ssh-transport",
+          "startUTC": "03:25:03",
+          "endUTC": "03:25:07",
+          "exit": 0
+        },
+        {
+          "test": "policy-consistency",
+          "startUTC": "03:25:07",
+          "endUTC": "03:25:09",
+          "exit": 0
+        },
+        {
+          "test": "consent",
+          "startUTC": "03:25:09",
+          "endUTC": "03:25:14",
+          "exit": 0
+        },
+        {
+          "test": "safeguards",
+          "startUTC": "03:25:14",
+          "endUTC": "03:25:15",
+          "exit": 0
+        },
+        {
+          "test": "network-guard",
+          "startUTC": "03:25:15",
+          "endUTC": "03:25:15",
+          "exit": 0
+        },
+        {
+          "test": "browser-control",
+          "startUTC": "03:25:15",
+          "endUTC": "03:25:17",
+          "exit": 0
+        },
+        {
+          "test": "browser-service",
+          "startUTC": "03:25:17",
+          "endUTC": "03:25:17",
+          "exit": 0
+        },
+        {
+          "test": "phone",
+          "startUTC": "03:25:17",
+          "endUTC": "03:25:19",
+          "exit": 0
+        },
+        {
+          "test": "runtime-settings",
+          "startUTC": "03:25:19",
+          "endUTC": "03:25:20",
+          "exit": 0
+        },
+        {
+          "test": "moltbook",
+          "startUTC": "03:25:20",
+          "endUTC": "03:25:29",
+          "exit": 0
+        },
+        {
+          "test": "emergency-stop",
+          "startUTC": "03:25:29",
+          "endUTC": "03:25:30",
+          "exit": 0
+        },
+        {
+          "test": "daily-budget",
+          "startUTC": "03:25:30",
+          "endUTC": "03:25:30",
+          "exit": 0
+        }
+      ]
+    },
+    "BC": {
+      "description": "Browser checks repeated with Chromium 153 and a clean database",
+      "commands": [
+        {
+          "test": "db-fixture",
+          "startUTC": "03:26:25",
+          "endUTC": "03:26:28",
+          "exit": 0
+        },
+        {
+          "test": "regression",
+          "startUTC": "03:26:28",
+          "endUTC": "03:27:08",
+          "exit": 1,
+          "observation": "Connection refused after fixed 1.6 s restart wait"
+        },
+        {
+          "test": "sso-server.test",
+          "startUTC": "03:27:08",
+          "endUTC": "03:27:37",
+          "exit": 0
+        },
+        {
+          "test": "approval-demo",
+          "startUTC": "03:27:37",
+          "endUTC": "03:28:06",
+          "exit": 0
+        }
+      ]
+    },
+    "BR": {
+      "description": "Enterprise regression repeated alone with Chromium 153 and a clean database",
+      "commands": [
+        {
+          "test": "db-fixture",
+          "startUTC": "03:31:42",
+          "endUTC": "03:31:43",
+          "exit": 0
+        },
+        {
+          "test": "regression",
+          "startUTC": "03:31:43",
+          "endUTC": "03:32:13",
+          "exit": 0
+        }
+      ]
+    }
+  },
+  "notMeasured": [
+    "24-hour isolation",
+    "30-day run",
+    "Docker command boundary",
+    "Production recovery",
+    "Participant study",
+    "Model answer quality",
+    "Code coverage",
+    "Mutation score"
+  ]
+}
