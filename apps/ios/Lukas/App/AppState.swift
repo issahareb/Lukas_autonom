@@ -187,6 +187,16 @@ final class AppState {
 
     var isDemo: Bool { service?.isDemo == true }
     var isHosted: Bool { cloud != nil }
+
+    /// The chat endpoint is independent of the editor and of model providers.
+    var runtimeLabel: String {
+        if isDemo { return t("Lukas demo on this iPhone", "Lukas-Demo auf diesem iPhone") }
+        guard !isSignedOut, let host = address?.url.host(), !host.isEmpty else {
+            return t("No Lukas server connected", "Kein Lukas-Server verbunden")
+        }
+        if isHosted { return t("Lukas runs in the cloud · \(host)", "Lukas läuft in der Cloud · \(host)") }
+        return t("Lukas runs on \(host)", "Lukas läuft auf \(host)")
+    }
     /// What signs a page of the own server in.
     var serverCode: String? { isHosted || isDemo ? nil : Keychain.read() }
 

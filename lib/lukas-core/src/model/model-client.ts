@@ -19,6 +19,7 @@ import { trackUsageWrite, type UsageSource } from "../usage/source";
 import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-window";
 import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
+import { currentActivity, type ModelPurpose } from "./model-activity";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
 import { prefixChange, withLaterEffort, withLaterTools, withoutLaterEffort, withoutLaterTools } from "./request-prefix";
@@ -78,6 +79,8 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  purpose?: ModelPurpose;
+  selectionReason?: "raised" | "premium" | "budget";
   onHealth?: (route: ModelRoute, ok: boolean, elapsed: number) => void;
   /** Optional cloud admission for each actual route, including fallback and retry. */
   beforeAttempt?: (route: ModelRoute, inputTokens:number, outputTokens:number, attemptId:string) => Promise<void>;
@@ -1380,12 +1383,35 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       }
       // Only counters enter the context telemetry, never the customer key or text.
       startedAt=Date.now(); dispatched=true;
-      const reply = await measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
-        hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
-        phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
-        : route.provider === "google" ? await callGoogle(p)
-        : route.provider === "local" ? await callLocal(p)
-        : await callOpenAI(p));
+      const finish = currentActivity()?.begin({
+        modell: p.route.provider + ":" + p.route.model, eigenerServer: !!p.route.base,
+        denktiefe: requestEffort(p) ?? null,
+        purpose: p.purpose === "chat" && p.messages.at(-1)?.role === "tool" ? "results" :
+          p.purpose ?? (p.videoReview ? "video" : p.webSearch ? "search" :
+          p.quelle === "unteragent" ? "helper" : p.quelle === "ausgabe" ? "polish" :
+          p.quelle === "chat" ? "chat" : "other"),
+        reason: phase === "fallback" ? "fallback" :
+          ["leere_antwort", "nachschlag", "stream_compatibility"].includes(phase) ? "retry" : p.selectionReason,
+      });
+      let reply: LukasModelResult;
+      try {
+        reply = await measureModelCall({ attemptId, route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
+          hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
+          phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+          : route.provider === "google" ? await callGoogle(p)
+          : route.provider === "local" ? await callLocal(p)
+          : await callOpenAI(p));
+      } catch (error) {
+        finish?.("failed");
+        throw error;
+      }
+      if (finish) {
+        // Display requests, never imply that the host approved or executed a tool.
+        const names = new Set(declared?.flatMap(t => t.type === "function" ? [t.function.name] : []));
+        finish(reply.finishReason === "refusal" || reply.finishReason === "content_filter" ? "refused"
+          : isEmptyAnswer(reply) ? "empty" : isTruncated(reply) || reply.finishReason === "incomplete" ? "partial" : "returned",
+          reply.toolCalls.map(call => call.name).filter(name => names.has(name)));
+      }
       traceTurn("reply",{attemptId,content:reply.content,calls:reply.toolCalls,finishReason:reply.finishReason});
       return reply;
     };

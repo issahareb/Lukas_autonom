@@ -35,6 +35,7 @@ public enum ChatEvent: Equatable, Sendable {
     case restart(checking: Bool)
     case toolStarted(tool: String, input: String)
     case step(WorkStep)
+    case modelUse(Message.ModelUse)
     case model(name: String, depth: ThinkingDepth?, ownServer: Bool)
     case frontier(FrontierCard)
     case progress(String)
@@ -59,6 +60,7 @@ public enum ChatEvent: Equatable, Sendable {
         if let id = object["savedMessageId"] as? Int { events.append(.saved(messageId: id)) }
         if let joined = object["hinzugefuegt"] as? [String: Any], let key = joined["key"] as? String, let id = joined["messageId"] as? Int { events.append(.joined(key: key, messageId: id)) }
         if object["runde"] != nil { events.append(.round) }
+        if let use = decode("modelUse", as: Message.ModelUse.self), use.index > 0 { events.append(.modelUse(use)) }
         if let model = text("modell") { events.append(.model(name: model, depth: text("denktiefe").flatMap(ThinkingDepth.init), ownServer: flag("eigenerServer"))) }
         if let card = decode("frontier", as: FrontierCard.self) { events.append(.frontier(card)) }
         if let progress = text("videoProgress") { events.append(.progress(progress)) }
@@ -95,6 +97,7 @@ public struct ChatTurn: Equatable, Sendable {
     public private(set) var replyPreview: ReplySuggestion?
     public private(set) var entries: [Entry] = []
     public private(set) var runningTool: (tool: String, input: String)?
+    public private(set) var modelUses: [Message.ModelUse] = []
     public private(set) var model: String?
     public private(set) var depth: ThinkingDepth?
     public private(set) var ownServer = false
@@ -118,7 +121,7 @@ public struct ChatTurn: Equatable, Sendable {
     public mutating func apply(_ event: ChatEvent) {
         // Metadata belongs only to a completed answer and must never enter the transcript.
         switch event {
-        case .done, .replyPreview: break
+        case .done, .replyPreview, .modelUse: break
         default: replyPreview = nil
         }
         switch event {
@@ -148,6 +151,13 @@ public struct ChatTurn: Equatable, Sendable {
         case .step(let step):
             entries.append(.step(step))
             runningTool = nil
+        case .modelUse(let use):
+            // Helpers can complete in a different order. A replayed start cannot undo completion.
+            if let i = modelUses.firstIndex(where: { $0.index == use.index }) {
+                if modelUses[i].status == "running" { modelUses[i] = use }
+            } else {
+                modelUses.insert(use, at: modelUses.firstIndex { $0.index > use.index } ?? modelUses.count)
+            }
         case .model(let name, let depth, let own):
             model = name
             self.depth = depth
@@ -177,6 +187,7 @@ public struct ChatTurn: Equatable, Sendable {
     public static func == (a: ChatTurn, b: ChatTurn) -> Bool {
         a.question == b.question && a.phase == b.phase && a.savedMessageId == b.savedMessageId && a.reply == b.reply
             && a.entries == b.entries && a.runningTool?.tool == b.runningTool?.tool && a.runningTool?.input == b.runningTool?.input
+            && a.modelUses == b.modelUses && a.depth == b.depth
             && a.model == b.model && a.ownServer == b.ownServer && a.frontier == b.frontier && a.progress == b.progress
             && a.tip == b.tip && a.failure == b.failure && a.isDone == b.isDone && a.replyPreview == b.replyPreview
     }

@@ -26,6 +26,7 @@ import { enabled } from "./modules";
 import { requestsFormFill } from "@workspace/lukas-core/model/task-demand";
 import { ActionBook } from "./action-book";
 import { onlyTextModel } from "@workspace/lukas-core/model/media";
+import { ModelActivity } from "@workspace/lukas-core/model/model-activity";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
@@ -67,7 +68,7 @@ type Turn = {
   modelStep?:number; toolStep?:number; billingId?:string;
   videoId?: string;
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
-  model?: string; output: number; micros: number; finished: Promise<void>;
+  activity?: ModelActivity; output: number; micros: number; finished: Promise<void>;
   /** Nobody waits for it, and it does not take a place from a question. */
   background?: boolean;
   /** Said by the person while he works. Missing: nothing more is taken into this turn. */
@@ -207,8 +208,15 @@ export class Chats {
       const saved = await this.save(question, text, own.rows[0].title);
       if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
       send({ savedMessageId: saved });
-      return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
-        .catch((error) => {
+      const activity = turn.activity = new ModelActivity();
+      activity.start(saved, send);
+      const person = own.rows[0];
+      return { finished: activity.run(() => this.answer(turn, question, text, person, state, potEmpty, send)).then(() => undefined)
+        .catch(async (error) => {
+          const metadata = activity.close();
+          if (metadata) await this.pool.query(
+            "UPDATE messages SET modell=$2 WHERE conversation_id=$1 AND role='user' AND id=ANY($3::int[])",
+            [conversation, JSON.stringify(metadata), activity.questions]).catch(() => logger.debug("Model history unavailable"));
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
           // Its error can repeat what the person wrote.
           if (turn.own) { logger.warn({ provider: turn.own.provider }, "Cloud turn with an own key failed"); return send({ error: refusedKey(error) ? say.ownKeyRefused(OWN[turn.own.provider].name) : say.noModel }); }
@@ -480,6 +488,7 @@ export class Chats {
       for (const { key, text: more } of turn.added?.splice(0) ?? []) {
         const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,interactive) SELECT id,'user',$2,true FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
         if (!saved) return;
+        turn.activity?.questions.push(saved.id);
         messages.push({ role: "user", content: more });
         readStrategy.reset();
         tools.hear(more);
@@ -536,12 +545,14 @@ export class Chats {
         if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
         if (turn.added?.length) { browser = undefined; forms = undefined; writing = false; }
         await hear();
+        let selectionReason: "raised" | "premium" | "budget" | undefined;
         if (writing && !triedReasoning && !saving && !own && !small) {
           triedReasoning = true;
           const larger=usual();
           if (larger.provider===way.route.provider && tier(larger.model)==="gross" && larger.model!==way.route.model) {
             beforeUpgrade=way;
             way={route:larger,pot:this.potOf(larger)};
+            selectionReason = "raised";
           }
         }
         if (browser && escalationCause(browser.difficulty()) && round < plan.rounds) {
@@ -552,6 +563,7 @@ export class Chats {
           else if (upgrade) {
             beforeUpgrade = way;
             way = upgrade.way;
+            selectionReason = upgrade.stage === "premium" ? "premium" : "raised";
             if (upgrade.stage === "reasoning") {
               triedReasoning = true;
               browser = new BrowserProgress();
@@ -564,23 +576,26 @@ export class Chats {
         // reservation lost a race, fall back without replaying any tool.
         if (!held && beforeUpgrade) {
           way = beforeUpgrade;
+          selectionReason = "budget";
           beforeUpgrade = undefined;
           browser = undefined;
           offered = offer(way);
           held = await this.reserve(turn, way, messages, offered, longest);
         }
         // The strong models have used their part. The small one finishes the work.
-        if (!held && way.pot === "strong") { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
+        if (!held && way.pot === "strong") { selectionReason = "budget"; way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
         if (!held && round === 1) throw new Spent();
         // Nothing left in the middle of the work: one closing answer from what is there, without tools.
         const last = round >= plan.rounds || !held || held.pot === "reserve" && round > 1;
-        if (!held) { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
+        if (!held) { selectionReason = "budget"; way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
         if (!held) throw new Spent();
         const { route } = way, maxTokens = held.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
         preview.reset();
         const raw = await this.measured(turn, held!, messages, beforeAttempt => callLukasModel({ beforeAttempt, onHealth:observeRoute,
+          purpose: last ? "final" : "chat",
+          selectionReason: selectionReason ?? (round === 1 && route === best ? "premium" : undefined),
           route, messages, ...(own ? { providerKey: own.key } : {}), ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
           ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
@@ -604,7 +619,6 @@ export class Chats {
             if(next) way={route:next,pot:this.potOf(next)};
           }
         }
-        turn.model = result.route.model;
         send({ modell: result.route.model, eigenerServer: !!result.route.base });
         keepThought();
         // Account for the completed call above, but never start an obsolete action.
@@ -697,9 +711,13 @@ export class Chats {
           content += language === "de" ? "\nDatei konnte wegen des Speicherlimits nicht gespeichert werden." : "\nStorage limit reached. File was not saved.";
         }
       }
-      if (turn.model) await client.query("UPDATE messages SET modell=$2 WHERE id=(SELECT max(id) FROM messages WHERE conversation_id=$1 AND role='user')", [turn.conversation, JSON.stringify({ modell: turn.model, denktiefe: null, auto: true })]);
-      const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
-        [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+      const metadata = turn.activity?.close();
+      const modelJSON = metadata ? JSON.stringify(metadata) : null;
+      if (modelJSON) await client.query(
+        "UPDATE messages SET modell=$2 WHERE conversation_id=$1 AND role='user' AND id=ANY($3::int[])",
+        [turn.conversation, modelJSON, turn.activity?.questions]);
+      const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip,modell) SELECT id,'assistant',$2,$3,$4,$5 FROM conversations WHERE id=$1 RETURNING id",
+        [turn.conversation, content, JSON.stringify(steps), tip ?? null, modelJSON]);
       // Automatic import consent can change while the provider streams the answer.
       if (saved && selected && !selected.inspectionOnly && !stopped) await client.query(
         `INSERT INTO skill_uses(message,skill,revision) SELECT $1,id,revision FROM learned_skills
@@ -732,7 +750,7 @@ export class Chats {
         if (!held) return;
         let written = 0;
         const result = await this.measured(turn, held, messages, beforeAttempt => callLukasModel({ beforeAttempt, onHealth:observeRoute,
-          route: way.route, messages, ...(turn.own ? { providerKey: turn.own.key } : {}), ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
+          purpose: "helper", route: way.route, messages, ...(turn.own ? { providerKey: turn.own.key } : {}), ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
           onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
         }), () => written);
         if (!result.toolCalls.length || last) return reported(result.content.trim());

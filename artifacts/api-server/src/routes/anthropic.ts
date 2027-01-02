@@ -61,7 +61,8 @@ import type { StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
 import { selfImage } from "../lib/self-image";
 import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
-import type { MessageModel, ToolStep } from "@workspace/db";
+import type { ToolStep } from "@workspace/db";
+import { ModelActivity } from "@workspace/lukas-core/model/model-activity";
 import type { Response } from "express";
 import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
@@ -82,7 +83,10 @@ import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
 
 /** A finished answer and the films made for it belong together, also when the turn was stopped. */
-const saveAnswer = (row: typeof messages.$inferInsert) => db.transaction(async (tx) => {
+const saveAnswer = (activity: ModelActivity, answer: typeof messages.$inferInsert) => db.transaction(async (tx) => {
+  const row = { ...answer, modell: activity.close() ?? null };
+  if (row.modell) await tx.update(messages).set({ modell: row.modell }).where(and(
+    eq(messages.conversationId, row.conversationId), eq(messages.role, "user"), inArray(messages.id, activity.questions)));
   const saved = await tx.insert(messages).values(row).returning({ id: messages.id });
   if (saved[0]) await attachFilms(tx, row.conversationId, saved[0].id);
   return saved;
@@ -229,6 +233,8 @@ async function buildAttachmentParts(
 // provider-dependent. Special model outputs are NOT streamed directly to the UI; only the uniform
 // Lukas output layer is visible.
 router.post("/anthropic/conversations/:id/messages", async (req, res) => withLocalReplay(req.headers?.["x-lukas-turn"], () => withUsageJob("chat", Number(req.params.id), async () => {
+  const activity = new ModelActivity();
+  return activity.run(async () => {
   const turnStartedAt = Date.now();
   /*
    * Signs of life on the line. That's why Lukas did not respond sporadically. On this route, the
@@ -442,6 +448,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     if (privateTurn) closeAdditions = openForAdditions(convId, typeof turnKey === "string" ? turnKey : undefined);
     // Acknowledge only after the selected files and message have committed together.
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ savedMessageId: userMessage.id })}\n\n`);
+    activity.auto = !chosenModel;
+    activity.start(userMessage.id, event => {
+      if (!res.writableEnded && !res.destroyed) res.write("data: " + JSON.stringify(event) + "\n\n");
+    });
     markCurrentInput(userMessage.id, operatorName(), String(content));
     rememberUserMessage(String(content), "dashboard");
 
@@ -538,7 +548,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         const answer = (stopped ? copy.videoStopped : copy[`videoFailure_${reason}`]) + (status ? "\n" + status : "");
         jobStatus(stopped ? "abgebrochen" : "fehler");
         workProgressStatus(stopped ? "cancelled" : "interrupted");
-        await db.insert(messages).values({conversationId:convId,role:"assistant",content:answer,
+        await saveAnswer(activity, {conversationId:convId,role:"assistant",content:answer,
           steps:stepsValue.length ? stepsValue : null});
         if (!res.writableEnded && !res.destroyed) res.write("data: " + JSON.stringify({content:answer}) + "\n\n");
         return true;
@@ -613,6 +623,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         const pending = translatedChunks.get(key);
         if (pending) return pending;
         const translation = callLukasModel({
+          purpose: "translate",
           quelle: "ausgabe", route, allowFallback: !hasVideo, messages: translationMessages(text, target), maxTokens: 2000,
           signal: AbortSignal.timeout(12_000),
         }).then(result => result.toolCalls.length || !reviewComplete(result.finishReason) ? "" : result.content);
@@ -719,6 +730,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     const followAdditions = async () => {
       for (const { key, content: text } of takeAdded(convId)) {
         const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
+        activity.questions.push(row.id);
         current = { id: row.id, text, added: true };
         if (browser) browser = new BrowserProgress();
         markCurrentInput(row.id, operatorName(), text);
@@ -728,15 +740,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         send({ hinzugefuegt: { key, messageId: row.id } });
         logger.info({ conversationId: convId }, "Added message reached the running turn");
       }
-    };
-    // The question remembers which model answered it. Written once per change, never in the way of the answer.
-    let notedModel = "";
-    const noteModel = (model: MessageModel) => {
-      const mark = current.id + JSON.stringify(model);
-      if (mark === notedModel) return;
-      notedModel = mark;
-      void Promise.resolve(db.update(messages).set({ modell: model }).where(eq(messages.id, current.id)))
-        .catch(err => logger.debug({ err }, "Model of the message not saved"));
     };
     const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
     while (loop.canContinue() && !stoppedValue()) {
@@ -786,6 +789,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
         quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route: roundsRoute,
+        purpose: receiptChecked ? "check" : "chat",
+        selectionReason: premium ? "premium" : raised ? "raised" : undefined,
         // A chosen model is never replaced silently.
         allowFallback: !chosenModel && !hasVideo,
         ...depth(),
@@ -816,7 +821,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       const used = result.route ?? roundsRoute;
       if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
       if (result.sentImage) sentImage = true;
-      if (!replay) noteModel({ modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null, auto: !chosenModel, ...(used.base ? { eigenerServer: true } : {}) });
       if (!replay) send({
         modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
         auto: { modell: !chosenModel, denktiefe: !fixedEffort },
@@ -1127,7 +1131,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
       workProgressStatus("cancelled");
       stopWishes.delete(convId);
       // Persist the stop even before the first token or tool step.
-      await saveAnswer({
+      await saveAnswer(activity, {
         conversationId: convId,
         role: "assistant",
         content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
@@ -1165,6 +1169,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
           allowFallback: !chosenModel && !hasVideo,
           ...depth(),
           terminalEvidence: true,
+          purpose: "final",
           messages: completionMessages(convo),
         }), loop.remainingMs());
         if (stoppedValue()) return await saveStoppedTurn();
@@ -1237,7 +1242,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     const translated = Promise.all(translations);
     const inTime = !translations.length || await Promise.race([
       translated.then(() => true), new Promise<boolean>(done => setTimeout(done, 1200, false))]);
-    const [saved] = await saveAnswer({
+    const [saved] = await saveAnswer(activity, {
       conversationId: convId,
       role: "assistant",
       content: answer,
@@ -1267,6 +1272,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     if (finished && !mediaInterrupted) maybeReflect();
   } catch (err: unknown) {
     jobStatus("fehler");
+    const metadata = activity.close();
+    if (metadata && activity.questions.length) {
+      await db.update(messages).set({ modell: metadata }).where(and(
+        eq(messages.conversationId, Number(req.params.id)), eq(messages.role, "user"),
+        inArray(messages.id, activity.questions))).catch(() => logger.debug("Model history unavailable"));
+    }
     const help = providerHelp(err);
     const safeError = help ? new Error(help) : err;
     logger.error({ err: safeError }, "Chat error");
@@ -1294,6 +1305,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withLoc
     closeAdditions?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
+  });
 })));
 
 export default router;

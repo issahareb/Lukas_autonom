@@ -52,7 +52,7 @@ struct WorkbenchView: View {
             case nil: return t("Waiting for confirmation…", "Warte auf Bestätigung …")
             }
         }
-        if !app.isHosted { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
+        if !app.isHosted { return t("Editor on this iPhone", "Editor auf diesem iPhone") }
         if checking { return t("Checking cloud access…", "Cloud-Zugang wird geprüft …") }
         guard let account = app.account, verifiedAccount == account.id else {
             return t("Couldn’t verify access", "Zugang nicht bestätigt")
@@ -81,6 +81,9 @@ struct WorkbenchView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
+                Label(app.runtimeLabel, systemImage: app.isDemo ? "iphone" : "server.rack")
+                    .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("workspace-lukas-server")
                 HStack {
                     Label(status, systemImage: ready ? "desktopcomputer" : "iphone").font(.footnote)
                         .accessibilityIdentifier("workspace-status")
