@@ -14,6 +14,9 @@ function start() {
   child.once("exit", (code) => {
     if (stopping) process.exit(0);
     if (!restart || code !== 0) process.exit(1);
+    // Only the old worker's clean exit proves it can no longer answer /health.
+    // Losing an optional observer must not stop the replacement worker.
+    if (process.connected) process.send("enterprise:restarting", () => {});
     console.log("Enterprise runtime restarting after approval");
     start();
   });

@@ -1,0 +1,113 @@
+name: Ubuntu 24.04 isolated smoke
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ubuntu-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.repository == 'issahareb/Lukas_autonom' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        revision:
+          - f7daea40697ecd02d0e4272cc83f7d9dca680018
+          - ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare the pinned tree as an unprivileged user
+        shell: bash
+        env:
+          REV: ${{ matrix.revision }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd /
+          source /etc/os-release
+          echo "$PRETTY_NAME"
+          [[ $ID == ubuntu && $VERSION_ID == 24.04 && $RUNNER_ENVIRONMENT == github-hosted ]]
+          [[ $REV =~ ^[0-9a-f]{40}$ && ${BASH_VERSION} == 5.2.* ]]
+          [[ $(cat /proc/1/comm) == systemd && $(nproc) -ge 3 ]]
+          awk '/^MemTotal:/ {ok=$2 >= 6291456} END {exit !ok}' /proc/meminfo
+          /usr/lib/postgresql/16/bin/postgres --version | grep ' 16\.'
+          /usr/lib/postgresql/16/bin/pg_dump --version | grep ' 16\.'
+          root=/srv/lukas-review
+          src=$root/source
+          bin="$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin"
+          [[ ! -e $root && ! -L $root ]]
+          sudo useradd --system --user-group --no-create-home --home-dir "$root" --shell /usr/sbin/nologin lukas-review
+          sudo install -d -o lukas-review -g lukas-review -m 0700 "$root" "$root/evidence"
+          as_reviewer() {
+            sudo -u lukas-review /usr/bin/env -i HOME="$root" PATH="$bin" TZ=UTC LANG=C.UTF-8 GIT_TERMINAL_PROMPT=0 "$@"
+          }
+          as_reviewer id
+          as_reviewer node --version | grep '^v24\.'
+          as_reviewer npm --version
+          as_reviewer git init -q "$src"
+          as_reviewer git -C "$src" fetch --no-tags --depth=1 https://github.com/issahareb/Lukas_autonom.git "$REV"
+          as_reviewer git -C "$src" checkout --detach "$REV"
+          test "$(as_reviewer git -C "$src" rev-parse HEAD)" = "$REV"
+          as_reviewer /bin/bash -euc '
+            cd "$1"
+            test -z "$(git status --porcelain)"
+            sha256sum package-lock.json scripts/ubuntu-readiness.sh scripts/verify-readiness.mjs
+            npm ci --ignore-scripts --no-audit --no-fund
+            npm run typecheck:libs
+            node services/enterprise/build.mjs
+            (cd artifacts/api-server && node build.mjs)
+            test -z "$(git status --porcelain)"
+            df -Pk "$2"
+            test "$(df -Pk "$2" | tail -1 | tr -s " " | cut -d" " -f4)" -ge 10485760
+          ' _ "$src" "$root/evidence"
+      - name: Run the unmodified Ubuntu smoke protocol and verify its evidence
+        shell: bash
+        env:
+          REV: ${{ matrix.revision }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd /
+          [[ $REV =~ ^[0-9a-f]{40}$ ]]
+          root=/srv/lukas-review
+          src=$root/source
+          logs=$root/evidence
+          bin="$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin"
+          unit="lukas-review-smoke-${REV:0:12}"
+          echo "$unit $REV"
+          sudo systemd-run --wait --unit="$unit" --service-type=exec \
+            --uid=lukas-review --working-directory="$src" \
+            -p PrivateNetwork=yes -p PrivateTmp=yes -p NoNewPrivileges=yes \
+            -p ProtectSystem=strict -p ProtectHome=yes -p PrivateDevices=yes \
+            -p ProtectKernelTunables=yes -p ProtectControlGroups=yes -p RestrictSUIDSGID=yes \
+            -p ReadWritePaths="$logs" -p KillMode=control-group -p Restart=no \
+            -p UMask=0077 -p MemoryMax=6G -p CPUQuota=300% -p TasksMax=512 \
+            /usr/bin/env -i HOME="$root" PATH="$bin" TZ=UTC LANG=C.UTF-8 GIT_OPTIONAL_LOCKS=0 \
+            /bin/bash scripts/ubuntu-readiness.sh smoke "$logs/smoke" "$REV"
+          # Only aggregate measurements and checksums may leave the review account.
+          sudo -u lukas-review /usr/bin/env -i HOME="$root" PATH="$bin" TZ=UTC LANG=C.UTF-8 GIT_OPTIONAL_LOCKS=0 \
+            /bin/bash -seu -- "$src" "$logs/smoke" "$REV" <<'VERIFY'
+          cd "$1"
+          test "$(git rev-parse HEAD)" = "$3"
+          test -z "$(git status --porcelain)"
+          out=$2
+          (cd "$out" && sha256sum --strict -c SHA256SUMS)
+          test "$(wc -l < "$out/SHA256SUMS")" -eq 10
+          jq -e --arg rev "$3" 'select(.revision == $rev and .result == "PASS" and .mode == "smoke"
+            and (.node|startswith("v24.")) and (.postgres|startswith("16."))) |
+            {revision,mode,result,started,updated,node,postgres}' "$out/status.json"
+          jq -e 'select(.distinctCluster == true and .automaticResends == 0) |
+            {distinctCluster,restoredRows,restoredTables,sequences,verifiedActions,blockedBoots,automaticResends,postSnapshotRowsMissing}' "$out/recovery.json"
+          node scripts/verify-readiness.mjs "$out" smoke
+          node artifacts/api-server/bench/regression/soak-review.mjs "$out/access" 0 --require-common 0
+          jq -c '{phase,cases,recognized,wrongTransfer,fetchAttempts}' "$out/learning.jsonl"
+          sha256sum "$out/status.json" "$out/SHA256SUMS"
+          VERIFY
