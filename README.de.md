@@ -2,7 +2,9 @@
 
 [English](README.md) · Deutsch
 
-**Lukas bearbeitet Kundenanfragen und wiederkehrende Aufgaben.** Er nimmt Anrufe an, vergleicht Dokumente und entwirft Antworten. Du legst fest, wann er deine Freigabe braucht, und prüfst das Ergebnis im Dashboard.
+**L.U.K.A.S. (Lukas) ist ein autonomer KI-Assistent mit offenem Quellcode. [Issa Hareb](https://issahareb.me), Gründer von [Hareb Digital](https://hareb.digital/), entwickelt ihn in Essen.** Lukas nimmt Anrufe an, vergleicht Dokumente und entwirft Antworten. Du legst fest, wann er deine Freigabe braucht, und prüfst das Ergebnis im Dashboard.
+
+Lukas kann Aufgaben an spezialisierte Agenten verteilen, Entscheidungen aus PostgreSQL abrufen und den Browser für erlaubte Schritte nutzen. [Vier Aufgaben ohne Anmeldung in der Simulation ausprobieren](https://hareb.digital/lukas/#demo).
 
 > **Beispiel** · „Gleiche jeden Montag offene Anfragen mit unserer Preisliste ab.
 > Entwirf Antworten, markiere fehlende Preise und warte vor jeder E-Mail auf meine Freigabe.“
