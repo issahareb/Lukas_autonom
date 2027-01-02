@@ -131,12 +131,12 @@ private struct SettingsIndex: View {
 
 /// Search uses locally available features and labels only. Never fetch a profile or index user content.
 enum SettingsPage: String, CaseIterable {
-    case profile, notifications, personalization, lukas, connections, security, privacy, storage, admin, about
+    case profile, lukas, notifications, personalization, connections, security, privacy, storage, admin, about
     enum Grouping: CaseIterable { case account, everyday, protection, support }
     var group: Grouping {
         switch self {
         case .profile: .account
-        case .notifications, .personalization, .lukas, .connections: .everyday
+        case .lukas, .notifications, .personalization, .connections: .everyday
         case .security, .privacy, .storage: .protection
         case .admin, .about: .support
         }
