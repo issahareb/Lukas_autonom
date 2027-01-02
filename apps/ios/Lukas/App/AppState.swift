@@ -12,6 +12,7 @@ final class AppState {
     static let shared = AppState()
     private(set) var diagnostics = LocalDiagnostics()
     let reviewCadence = ReviewCadence()
+    let directPlan = DirectPlanBridge()
 
     /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
     enum Tab: Hashable {
@@ -347,6 +348,7 @@ final class AppState {
     }
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
+        directPlan.close()
         AnswerReader.shared.stop()
         self.service = service
         diagnostics.enable(false)
@@ -392,6 +394,7 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        directPlan.forget(directProfile)
         matchedMessage = nil
         AnswerReader.shared.stop()
         SkillReturn.cancel(forget: true)

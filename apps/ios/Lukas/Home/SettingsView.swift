@@ -24,6 +24,7 @@ struct SettingsView: View {
                     }
                     if app.isHosted {
                         AccountSections()
+                        Section { DirectPlanEntry() }
                         NewsSection()
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)

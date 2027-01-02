@@ -46,6 +46,7 @@ struct LukasApp: App {
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
+            app.directPlan.presented?.phaseChanged(now)
             switch now {
             case .active:
                 app.chat?.resume()
@@ -88,6 +89,9 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.5), value: app.service == nil)
         .onChange(of: app.service == nil) { _, isOut in if isOut { hasLanded = false } else if !hasLanded { app.isArriving = true } }
+        .onChange(of: app.directPlanScope) { _, next in
+            if let session = app.directPlan.presented, session.scope != next { app.directPlan.close() }
+        }
         .statusBarHidden(app.brain.hidesHead)
         .sheet(isPresented: .constant(!app.newProviders.isEmpty && !app.isLocked)) { NewProvidersView() }
         .sheet(isPresented: Binding(get: { app.isConnecting && app.service != nil }, set: { app.isConnecting = $0 })) {

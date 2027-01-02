@@ -5,8 +5,8 @@ import Foundation
 import Network
 import UIKit
 
-/// Personal only. The server prepares the authorization URL after iOS selects
-/// the loopback port. The browser never receives an app-specific URL scheme.
+/// Shared by the device and personal server routes. iOS chooses the loopback
+/// port first. The browser never receives an app-specific URL scheme.
 @MainActor
 enum PersonalPlanLogin {
     private enum Failure: Error { case listener, authorization, browser, timeout }

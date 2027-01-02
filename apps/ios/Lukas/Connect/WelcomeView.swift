@@ -273,6 +273,7 @@ struct WelcomeStage: View {
 
     private var choices: some View {
         VStack(spacing: 10) {
+            DirectPlanEntry()
             if AppState.hosted != nil { SignInChoices() }
             if app.offer?.signIn.invite == true {
                 Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }

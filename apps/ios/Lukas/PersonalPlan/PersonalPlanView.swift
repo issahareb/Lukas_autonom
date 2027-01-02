@@ -435,7 +435,7 @@ private struct PersonalPlanView: View {
 
 /// Read the picker's temporary file inside the import callback. Only a fresh
 /// raster enters the encoder, so EXIF, location and the original file stay out.
-private struct AnalysisPhoto: Transferable, Sendable {
+struct AnalysisPhoto: Transferable, Sendable {
     let id = UUID()
     let jpeg: Data
     let preview: CGImage

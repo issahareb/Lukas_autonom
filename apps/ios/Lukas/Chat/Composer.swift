@@ -58,7 +58,11 @@ struct Composer: View {
                     .simultaneousGesture(TapGesture().onEnded {
                         if hasFocus && !still { playLight() }
                     })
-                if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
+                if app.choosesModel { model }
+                else if app.directPlanScope != nil {
+                    DirectPlanEntry(compact: true, draft: chat.pending.isEmpty && chat.about == nil &&
+                                    !chat.isBusy && !chat.isUploading ? chat.draft : "")
+                } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
         }
