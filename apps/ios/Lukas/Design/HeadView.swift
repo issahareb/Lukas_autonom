@@ -104,8 +104,10 @@ struct HeadView: View {
             probe.mark(.load)
             let loaded = await HeadModel.shared.value
             guard !Task.isCancelled else { return }
-            probe.mark(loaded == nil ? .unavailable : .loaded)
-            model = loaded
+            // Only the home portrait keeps its complete picture if both 3D finishes failed.
+            let portrait = bento != nil && loaded?.canShowBento == false ? nil : loaded
+            probe.mark(portrait == nil ? .unavailable : .loaded)
+            model = portrait
         }
         .accessibilityHidden(true)
     }
@@ -272,16 +274,19 @@ final class HeadModel: @unchecked Sendable {
     }
 
     /// The file has these values too, but not every reader keeps all of them.
-    private static let looks: [(String, @Sendable (SCNMaterial) -> Void)] = [
+    private static let housing: [(String, @Sendable (SCNMaterial) -> Void)] = [
         ("Shell", { surface($0, 0xFBF8F0, roughness: 0.42, coat: 0.55) }),
         ("Rim", { surface($0, 0xE6E2D6, roughness: 0.5) }),
         ("EarLeft", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("EarRight", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("Socket", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
         ("Stem", { surface($0, 0xA3A295, roughness: 0.34, metal: 0.75) }),
+        ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
+    ]
+
+    private static let looks: [(String, @Sendable (SCNMaterial) -> Void)] = housing + [
         // The light of the eyes on the glass is a picture inside the file.
         ("Visor", { surface($0, 0x0A0B09, roughness: 0.16, coat: 1) }),
-        ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
         ("Face", { surface($0, 0xA9C4FF, roughness: 0.3, light: 0.62) }),
     ]
 
@@ -298,14 +303,67 @@ final class HeadModel: @unchecked Sendable {
         }
     }
 
-    /// Draws him once where nobody sees it. The first real drawing then finds everything ready and does not stop the page.
+    // Chosen once by the detached loader, before any view can consume the model.
+    private enum HousingFinish: Sendable { case studio, blinn, picture }
+    private var bentoFinish = HousingFinish.studio
+    fileprivate var canShowBento: Bool { bentoFinish != .picture }
+
+    /// Validate the tile on the existing warm-up render, before the head moves or the camera widens.
     private func warm() {
         #if !targetEnvironment(simulator)
-        let made = makeRig(), renderer = SCNRenderer(device: nil, options: nil)
-        renderer.scene = made.scene
-        renderer.pointOfView = made.camera
-        _ = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+        let renderer = SCNRenderer(device: nil, options: nil)
+        func preview(_ finish: HousingFinish) -> Bool? {
+            let made = makeRig()
+            Self.opaqueHousing(in: made.body, finish: finish)
+            // The USDZ contains all expressions at once. Keep the centre of the visor clear.
+            for part in made.body.childNode(withName: "Face", recursively: true)?.childNodes ?? [] {
+                part.isHidden = !["EyeLeft", "EyeRight", "Mouth_happy"].contains(part.name ?? "")
+            }
+            renderer.scene = made.scene
+            renderer.pointOfView = made.camera
+            let image = renderer.snapshot(atTime: 0, with: CGSize(width: 96, height: 96), antialiasingMode: .multisampling4X)
+            return Self.hasHousingAndVisor(image)
+        }
+        // An unavailable readback alone is no reason to disable live animation.
+        if preview(.studio) == false {
+            bentoFinish = preview(.blinn) == false ? .picture : .blinn
+        }
         #endif
+    }
+
+    /// Sample the front-facing model on transparent pixels, independently of the user's tile colour.
+    /// The side bands sit outside the visor. The bridge above it excludes a pair of detached ears.
+    private static func hasHousingAndVisor(_ image: UIImage) -> Bool? {
+        guard let source = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let side = 96
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        return pixels.withUnsafeMutableBytes { memory -> Bool? in
+            guard let canvas = CGContext(data: memory.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                         bytesPerRow: side * 4, space: space,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return nil }
+            canvas.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+            let rgba = memory.bindMemory(to: UInt8.self)
+            func covers(_ columns: Range<Int>, _ rows: Range<Int>, dark: Bool = false) -> Bool {
+                var matching = 0
+                for y in rows {
+                    for x in columns {
+                        let i = (y * side + x) * 4
+                        guard rgba[i + 3] >= 220 else { continue }
+                        let low = min(rgba[i], rgba[i + 1], rgba[i + 2])
+                        let high = max(rgba[i], rgba[i + 1], rgba[i + 2])
+                        let matches = dark ? high < 135 : (low >= 115 && high - low <= 58)
+                        if matches { matching += 1 }
+                    }
+                }
+                // Allow shaded edges and specular highlights, but not a single glint.
+                return matching * 4 >= columns.count * rows.count
+            }
+            // Accept either vertical orientation of the snapshot.
+            return covers(12..<16, 40..<56) && covers(80..<84, 40..<56)
+                && (covers(40..<56, 25..<29) || covers(40..<56, 67..<71))
+                && covers(44..<52, 40..<56, dark: true)
+        }
     }
 
     typealias Rig = (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode)
@@ -313,12 +371,49 @@ final class HeadModel: @unchecked Sendable {
     // Once published, only the main actor consumes it or creates more rigs.
     private var firstRig: Rig?
 
-    @MainActor func scene() -> Rig {
-        if let firstRig {
-            self.firstRig = nil
-            return firstRig
+    @MainActor func scene(bento: Bool = false) -> Rig {
+        let rig = firstRig ?? makeRig()
+        firstRig = nil
+        if bento { Self.opaqueHousing(in: rig.body, finish: bentoFinish) }
+        return rig
+    }
+
+    /// Only the space around the model should reveal the tile. The cloned nodes
+    /// share geometry with other portraits, so replace it locally before assigning
+    /// solid materials. Leave the visor texture and accent-driven face attached.
+    private static func opaqueHousing(in body: SCNNode, finish: HousingFinish) {
+        let details: [(String, @Sendable (SCNMaterial) -> Void)] = [
+            ("Dot0", { surface($0, 0x8D8C80, roughness: 0.7) }),
+            ("Dot1", { surface($0, 0x8D8C80, roughness: 0.7) }),
+            ("Dot2", { surface($0, 0x8D8C80, roughness: 0.7) }),
+        ]
+        for (name, applySurface) in housing + details {
+            guard let part = body.childNode(withName: name, recursively: true) else { continue }
+            part.enumerateHierarchy { node, _ in
+                node.opacity = 1
+                guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
+                let material = SCNMaterial()
+                applySurface(material)
+                if finish == .blinn {
+                    // This finish needs no environment map. Keep the original ivory and
+                    // orange even in shadow, with modelling from the rig's directional light.
+                    material.lightingModel = .blinn
+                    material.emission.contents = material.diffuse.contents
+                    material.emission.intensity = 0.48
+                    material.diffuse.intensity = 0.52
+                    material.specular.contents = UIColor(white: 0.24, alpha: 1)
+                    material.shininess = 0.4
+                }
+                material.transparent.contents = UIColor.white
+                material.transparencyMode = .aOne
+                material.transparency = 1
+                material.blendMode = .replace
+                material.readsFromDepthBuffer = true
+                material.writesToDepthBuffer = true
+                geometry.materials = [material]
+                node.geometry = geometry
+            }
         }
-        return makeRig()
     }
 
     private func makeRig() -> Rig {
@@ -370,7 +465,7 @@ private struct HeadScene: UIViewRepresentable {
 
     func makeCoordinator() -> HeadPlayer {
         StartupProbe.shared.mark(.build)
-        let player = HeadPlayer(model, deferScene: onStage, drawn: drawn)
+        let player = HeadPlayer(model, deferScene: onStage, bento: bento != nil, drawn: drawn)
         StartupProbe.shared.mark(.built)
         return player
     }
@@ -430,7 +525,7 @@ private struct HeadScene: UIViewRepresentable {
     private var trackingFinger = false
     private var bento: BentoAttention?
     private var turnAfterEyes: Task<Void, Never>?
-    private var returnFromTile: Task<Void, Never>?
+    private var returnToCenter: Task<Void, Never>?
     /// Idle motion stays out of the way of typing and recent gestures.
     private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
@@ -466,8 +561,8 @@ private struct HeadScene: UIViewRepresentable {
 
     private var waitingScene: SCNScene?
 
-    init(_ model: HeadModel, deferScene: Bool = false, drawn: @escaping () -> Void) {
-        let made = model.scene()
+    init(_ model: HeadModel, deferScene: Bool = false, bento: Bool = false, drawn: @escaping () -> Void) {
+        let made = model.scene(bento: bento)
         self.drawn = drawn
         head = made.head
         body = made.body
@@ -683,8 +778,8 @@ private struct HeadScene: UIViewRepresentable {
     private func cancelGlance() {
         turnAfterEyes?.cancel()
         turnAfterEyes = nil
-        returnFromTile?.cancel()
-        returnFromTile = nil
+        returnToCenter?.cancel()
+        returnToCenter = nil
     }
 
     private var freeToLook: Bool {
@@ -699,11 +794,19 @@ private struct HeadScene: UIViewRepresentable {
         let left = old.jobs != nil && new.jobs != nil && old.jobs != new.jobs
         guard right || left || old.working != new.working else { return }
         cancelGlance()
-        watchesUntil = .now + .seconds(1.4)
         look(right ? 0.18 : -0.88, -0.96, seconds: 0.42)
-        returnFromTile = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(1040)) } catch { return }
-            guard let self, !self.trackingFinger, !self.isHeld, self.reaction == nil else { return }
+        restGaze(for: .milliseconds(1040))
+    }
+
+    /// Keep idle glances out of the hold and the whole return (eyes, then head).
+    private func restGaze(for duration: Duration) {
+        returnToCenter?.cancel()
+        let deadline = ContinuousClock.now + duration
+        watchesUntil = deadline + .milliseconds(470)
+        returnToCenter = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, !Task.isCancelled, self.bento?.active == true, !self.waiting,
+                  !self.still, !self.trackingFinger, !self.isHeld else { return }
             self.look(0, 0, seconds: 0.38)
         }
     }
@@ -751,7 +854,8 @@ private struct HeadScene: UIViewRepresentable {
     func follow(_ place: CGPoint, calmly: Bool) {
         guard follows, !waiting, !still, !isHeld, isOnScreen, let window = view.window else { return }
         if bento != nil {
-            guard !isCovered, reaction == nil else { return }
+            // Tap reactions animate the body independently. A new finger still owns the gaze.
+            guard !isCovered, reaction == nil || !calmly else { return }
             cancelGlance()
         }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
@@ -765,9 +869,13 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
-    func releaseFinger() {
+    func releaseFinger(cancelled: Bool) {
         guard trackingFinger else { return }
         trackingFinger = false
+        if !cancelled, bento?.active == true, !waiting, !still, !isHeld, isOnScreen, !isCovered {
+            restGaze(for: .milliseconds(1600))
+            return
+        }
         watchesUntil = .now + .milliseconds(450)
         // The pan recognizer owns the head during a drag. look() still centres the eyes.
         look(0, 0, seconds: still ? 0 : 0.26)
@@ -836,7 +944,14 @@ private struct HeadScene: UIViewRepresentable {
         case .began, .changed:
             cancelGlance()
             isHeld = true
-            if pull.state == .began { hand = StrokeSense(); purr.prepare() }
+            if pull.state == .began {
+                if bento != nil {
+                    trackingFinger = false
+                    animate(0.16) { turnEyes(0, 0); leanInTile(0, 0) }
+                }
+                hand = StrokeSense()
+                purr.prepare()
+            }
             let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
             let isNew = hand.move(to: way.x / size, at: CACurrentMediaTime())
             if isNew { purr.impactOccurred(intensity: 0.5) }
@@ -892,8 +1007,6 @@ private struct HeadScene: UIViewRepresentable {
         taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
         let next: HeadMove
         if bento != nil {
-            cancelGlance()
-            look(0, 0, seconds: still ? 0 : 0.25)
             let choices: [HeadMove] = [.wink, .shy, .nods, .giggle]
             next = choices.filter { $0.name != played.last }.randomElement() ?? .wink
         } else {
